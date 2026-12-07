@@ -27,6 +27,7 @@ type Server struct {
 	web            fs.FS
 	authRate       *rateLimiter
 	hookRate       *rateLimiter // webhook calls per IP
+	tokenRate      *rateLimiter // OAuth token requests per IP
 	proxy          ProxyApplier
 	deployer       Deployer
 	updater        Updater
@@ -54,6 +55,7 @@ type Server struct {
 	authPublicURL  string
 	loginFlows     loginFlows
 	cliGrants      cliGrants    // remote CLI sign-ins waiting for their exchange
+	oauthCodes     oauthCodes   // OAuth approvals waiting for their exchange
 	authHTTPClient *http.Client // injected only by OAuth tests
 
 	logPoll  time.Duration // how often a deployment log stream looks for new lines
@@ -74,6 +76,8 @@ func New(st *store.Store, accounts *account.Service, log *slog.Logger, version s
 		web:      web,
 		authRate: newRateLimiter(10, 5*time.Minute),
 		hookRate: newRateLimiter(60, time.Minute),
+		// OAuth token exchanges and refreshes: an agent refreshes about once an hour.
+		tokenRate: newRateLimiter(60, time.Minute),
 
 		logPoll: 300 * time.Millisecond,
 		stop:    make(chan struct{}),
@@ -161,6 +165,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/cli/authorize", s.requireAuth(sessionOnly(s.limit(s.authRate, s.handleCLIAuthorize))))
 	mux.HandleFunc("POST /api/cli/token", s.limit(s.authRate, s.handleCLIToken))
 	mux.HandleFunc("POST /api/cli/logout", s.requireAuth(s.handleCLILogout))
+
+	// AI agents: the MCP endpoint and the OAuth server that lets them sign in (mcp.go,
+	// oauth.go). Outside /api/: these answer other origins and never read the cookie.
+	mux.HandleFunc("GET /api/mcp", s.requireAuth(s.handleMCPInfo))
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", corsPreflight(s.handleProtectedResourceMetadata))
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", corsPreflight(s.handleProtectedResourceMetadata))
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", corsPreflight(s.handleAuthorizationServerMetadata))
+	mux.HandleFunc("OPTIONS /.well-known/", corsPreflight(nil))
+	mux.HandleFunc("/oauth/register", corsPreflight(postOnly(s.limit(s.authRate, s.handleOAuthRegister))))
+	mux.HandleFunc("/oauth/token", corsPreflight(postOnly(s.limit(s.tokenRate, s.handleOAuthToken))))
+	mux.HandleFunc("/oauth/revoke", corsPreflight(postOnly(s.limit(s.tokenRate, s.handleOAuthRevoke))))
+	mux.HandleFunc("POST /api/oauth/authorize/check", s.requireAuth(sessionOnly(s.handleOAuthAuthorizeCheck)))
+	mux.HandleFunc("POST /api/oauth/authorize", s.requireAuth(sessionOnly(s.limit(s.authRate, s.handleOAuthAuthorize))))
+	mux.HandleFunc("GET /api/oauth/grants", s.requireAuth(sessionOnly(s.handleListOAuthGrants)))
+	mux.HandleFunc("DELETE /api/oauth/grants/{id}", s.requireAuth(sessionOnly(s.handleDeleteOAuthGrant)))
 
 	mux.HandleFunc("GET /api/git-sources", s.requireAuth(s.withGit(s.handleListGitSources)))
 	mux.HandleFunc("POST /api/git-sources/gitlab", s.requireAuth(s.withGit(s.handleAddGitLab)))
@@ -327,6 +346,10 @@ func (s *Server) Handler() http.Handler {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	mux.Handle("/", s.spa())
+
+	// Tool calls go through the same routes, but not through the checks meant for
+	// browsers (same origin, security headers): they never come from one.
+	mux.Handle(mcpPath, s.mcpHandler(s.recoverPanics(s.logRequests(mux))))
 
 	return s.recoverPanics(s.logRequests(securityHeaders(sameOrigin(mux))))
 }

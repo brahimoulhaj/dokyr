@@ -29,6 +29,8 @@ It installs Docker if needed, starts the panel and prints a one-time setup link
 4. Create a project, then deploy apps ([First deploy](docs/first-deploy.md)) and add
    [databases](docs/databases.md) to it.
 5. Set up the panel backup in Settings → Backup ([Backups and restore](docs/backups.md)).
+6. Optionally connect an AI agent (Claude, ChatGPT, Cursor…) to `https://<panel-domain>/mcp`
+   ([AI agents](docs/mcp.md)).
 
 Lost the setup link or the owner password? Use the `dokyr` host command
 ([CLI](docs/cli.md)).
@@ -46,6 +48,7 @@ Later versions install from the panel (Settings → Updates) or over SSH with `d
 | [First deploy](docs/first-deploy.md) | project, app, variables, domain and HTTPS |
 | [Configuration](docs/configuration.md) | `DOKYR_*` environment variables, builds, proxy |
 | [CLI](docs/cli.md) | `dokyr` commands |
+| [AI agents (MCP)](docs/mcp.md) | Claude, ChatGPT, Cursor, VS Code: OAuth or API token, tools |
 | [Users and roles](docs/users-and-roles.md) | invites, permissions, host terminal |
 | [Sign-in methods](docs/sign-in.md) | passkeys, GitHub, active sessions |
 | [Cron jobs](docs/cron-jobs.md) | scheduled commands on the host |

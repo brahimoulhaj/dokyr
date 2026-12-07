@@ -249,6 +249,31 @@ CREATE TABLE notification_channels (
  updated_at TEXT NOT NULL
 );
 
+CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL, -- JSON array of exact redirect URIs
+    metadata_url  INTEGER NOT NULL DEFAULT 0 CHECK (metadata_url IN (0, 1)),
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE oauth_grants (
+    id                  TEXT PRIMARY KEY,
+    client_id           TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id             TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope               TEXT NOT NULL CHECK (scope IN ('read', 'write')),
+    resource            TEXT NOT NULL,
+    access_hash         TEXT NOT NULL UNIQUE,
+    access_expires_at   TEXT NOT NULL,
+    refresh_hash        TEXT NOT NULL UNIQUE,
+    prev_refresh_hash   TEXT, -- the refresh token just rotated out: presenting it again revokes the grant
+    refresh_expires_at  TEXT NOT NULL,
+    last_used_at        TEXT,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
 CREATE TABLE passkeys (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -416,6 +441,12 @@ CREATE INDEX deployments_app_id ON deployments(app_id, id);
 CREATE INDEX events_target ON events(target_type, target_id);
 
 CREATE INDEX metrics_samples_age ON metrics_samples(resolution,ts);
+
+CREATE INDEX oauth_grants_client ON oauth_grants(client_id);
+
+CREATE INDEX oauth_grants_prev_refresh ON oauth_grants(prev_refresh_hash);
+
+CREATE INDEX oauth_grants_user ON oauth_grants(user_id);
 
 CREATE INDEX passkeys_user ON passkeys(user_id);
 

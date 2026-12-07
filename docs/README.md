@@ -11,6 +11,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 - [CLI](cli.md): `dokyr` commands, setup links, owner password recovery.
 - [Remote CLI](remote-cli.md): sign in from your own machine through the browser, list projects.
 - [HTTP API](api.md): API tokens, the API version and what counts as a breaking change, errors.
+- [AI agents (MCP)](mcp.md): connect Claude, ChatGPT, Cursor or VS Code with OAuth or a token; tools and permissions.
 - [Users and roles](users-and-roles.md): invites, the roles table, host terminal confirmation.
 - [Sign-in methods](sign-in.md): passkeys, GitHub sign-in, active sessions.
 - [Cron jobs](cron-jobs.md): scheduled commands on the host.

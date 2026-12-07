@@ -8,6 +8,9 @@ API is open to scripts with an API token (Settings → API tokens, sent as
 answer a browser session only, because they ask for a password, a passkey or a
 passphrase: restoring the panel, handing over ownership, the host terminal.
 
+AI agents reach the same API through the MCP endpoint `/mcp`, with the same permissions:
+see [AI agents (MCP)](mcp.md).
+
 ## API version
 
 `GET /api/meta` needs no sign-in and reports, beside the release (`version`), an

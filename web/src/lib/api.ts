@@ -548,6 +548,22 @@ export const gitBranchesQuery = (sourceId: string, repo: string) => ({
 
 export const tokensQuery = { queryKey: ['tokens'] as const, queryFn: () => api<ApiToken[]>('/tokens') }
 
+/** Where AI agents connect, and whether they can sign in with OAuth there. */
+export type McpInfo = { url: string; oauth: boolean; name: string }
+export const mcpInfoQuery = { queryKey: ['mcp-info'] as const, queryFn: () => api<McpInfo>('/mcp'), staleTime: 60_000 }
+
+/** An application the user connected with OAuth. */
+export type OAuthGrant = {
+  id: string
+  client_id: string
+  client_name: string
+  scope: 'read' | 'write'
+  last_used_at: string | null
+  created_at: string
+  expires_at: string
+}
+export const oauthGrantsQuery = { queryKey: ['oauth-grants'] as const, queryFn: () => api<OAuthGrant[]>('/oauth/grants') }
+
 export const onboardingQuery = {
   queryKey: ['onboarding'] as const,
   queryFn: () => api<{ completed: boolean }>('/onboarding'),

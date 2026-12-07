@@ -32,6 +32,7 @@ const readers: Record<string, QueryKey[]> = {
   alert_rules: [['notifications']],
   settings: [['settings'], ['registry']],
   api_tokens: [['tokens']],
+  oauth_grants: [['oauth-grants']],
   sessions: [['auth', 'sessions']],
   cron_jobs: [['cron-jobs']],
   cron_job_runs: [['cron-jobs']],

@@ -377,5 +377,7 @@ func init() {
 		"with a deploy key, git_repository must be an SSH URL like git@github.com:org/app.git":                                          "مع مفتاح نشر، يجب أن يكون git_repository رابط SSH مثل git@github.com:org/app.git",
 		"your role cannot delete this; ask an admin":                                                                                    "دورك لا يسمح بحذف هذا؛ اطلب ذلك من مدير",
 		"your role cannot do this; ask an admin":                                                                                        "دورك لا يسمح بهذا؛ اطلب ذلك من مدير",
+		"sign-in with OAuth needs the panel on its HTTPS domain":                                                                        "يتطلب تسجيل الدخول عبر OAuth أن تكون اللوحة على نطاق HTTPS الخاص بها",
+		"this authorization request is not valid":                                                                                       "طلب التفويض هذا غير صالح",
 	}
 }

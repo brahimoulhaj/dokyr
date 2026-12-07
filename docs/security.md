@@ -47,8 +47,8 @@ privately to the maintainers rather than in a public issue.
 - Sealed: app and project variables, database credentials, Git tokens and deploy keys, the
   GitHub App key and webhook secret, registry passwords, S3 secret keys, notification
   channel settings, the backup passphrase, deploy webhook tokens.
-- Stored as a SHA-256 hash only: sessions, API tokens, invites, the setup token, registry
-  tokens. Passwords: PBKDF2-SHA256, 600 000 iterations.
+- Stored as a SHA-256 hash only: sessions, API tokens, OAuth access and refresh tokens of
+  AI agents, invites, the setup token, registry tokens. Passwords: PBKDF2-SHA256, 600 000 iterations.
 - Secret variables are never returned by the API, are masked in deployment logs, and reach
   builds as BuildKit secret files. The request log keeps no query strings and masks the
   webhook token.
