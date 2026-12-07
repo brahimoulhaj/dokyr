@@ -27,6 +27,10 @@ type Fake struct {
 	Private   map[string]bool
 	Logins    map[string]string
 	PullAuths []*executor.RegistryAuth
+	// Local images are on the server already: HasImage reports them.
+	Local map[string]bool
+	// Specs are the specs of every container created, in order.
+	Specs []executor.ContainerSpec
 
 	mu         sync.Mutex
 	containers map[string]*executor.Container // by id
@@ -84,6 +88,13 @@ func (f *Fake) PullImage(ctx context.Context, ref string, auth *executor.Registr
 	return nil
 }
 
+// HasImage reports the images in Local.
+func (f *Fake) HasImage(_ context.Context, ref string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Local[ref], nil
+}
+
 func (f *Fake) find(idOrName string) *executor.Container {
 	if c, ok := f.containers[idOrName]; ok {
 		return c
@@ -103,6 +114,7 @@ func (f *Fake) CreateContainer(_ context.Context, spec executor.ContainerSpec) (
 		return "", fmt.Errorf("create container %s: name already in use", spec.Name)
 	}
 	f.seq++
+	f.Specs = append(f.Specs, spec)
 	id := fmt.Sprintf("cid-%04d", f.seq)
 	labels := map[string]string{}
 	for k, v := range spec.Labels {

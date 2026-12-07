@@ -393,5 +393,9 @@ func init() {
 		"request body too large":                                                                                                        "el cuerpo de la solicitud es demasiado grande",
 		"%s names nothing this organisation has":                                                                                        "%s no designa nada de esta organización",
 		"another organisation uses this hostname":                                                                                       "otra organización usa este nombre de host",
+		"app %s: %s":                       "la app %s: %s",
+		"the config must be at most 4 MiB": "la configuración debe ocupar como máximo 4 MiB",
+		"request body must be valid JSON: {\"config\": <config-captain.json>}": "el cuerpo de la solicitud debe ser JSON válido: {\"config\": <config-captain.json>}",
+		"The pull failed (%v); deploying the copy of %s already on the server": "La descarga falló (%v); se despliega la copia de %s que ya está en el servidor",
 	}
 }

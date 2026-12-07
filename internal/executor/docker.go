@@ -430,6 +430,15 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 	return out, nil
 }
 
+// HasImage reports whether the image ref is on the server.
+func (d *Docker) HasImage(ctx context.Context, ref string) (bool, error) {
+	res, err := d.cli.ImageList(ctx, client.ImageListOptions{Filters: make(client.Filters).Add("reference", ref)})
+	if err != nil {
+		return false, fmt.Errorf("list images: %w", err)
+	}
+	return len(res.Items) > 0, nil
+}
+
 func (d *Docker) ListBuildImages(ctx context.Context, resourceID string) ([]Image, error) {
 	res, err := d.cli.ImageList(ctx, client.ImageListOptions{
 		Filters: make(client.Filters).Add("label", d.prefix+".build="+resourceID),

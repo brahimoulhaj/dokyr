@@ -132,6 +132,15 @@ type AppMount struct {
 	Content  string `json:"content"`
 }
 
+// AppPort is a port the app publishes on the server, past the proxy: for what is not
+// HTTP (SMTP, IMAP, a database reached from outside). Only an admin sets one.
+type AppPort struct {
+	HostPort      int    `json:"host_port"`
+	ContainerPort int    `json:"container_port"`
+	Protocol      string `json:"protocol"`          // tcp or udp
+	HostIP        string `json:"host_ip,omitempty"` // empty = every interface
+}
+
 // AppProcess is an extra container of the app: the same image, environment, mounts and
 // limits, with its own command, for a queue worker or a scheduler. It gets no traffic.
 type AppProcess struct {
@@ -142,6 +151,8 @@ type AppProcess struct {
 type App struct {
 	Mounts              []AppMount
 	Processes           []AppProcess // started with every deployment, next to the main container
+	Ports               []AppPort    // published on the server
+	Aliases             []string     // extra names on the shared network, next to the app's own
 	Environment         map[string]string
 	EnvMeta             map[string]EnvVarMeta // scope and secrecy of the variables that are not the default
 	EnvOrder            []string              // the variables as their owner ordered them, comments between: see NormalizeEnvOrder
@@ -169,15 +180,15 @@ type App struct {
 
 const appCols = `id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb,
 	desired_state, COALESCE(current_deployment_id, ''),
-	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths`
+	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases`
 
 func (s *Store) scanApp(row scanner) (App, error) {
 	var a App
-	var environment, mounts, processes, envMeta, envOrder, buildOptions, watchPaths string
+	var environment, mounts, processes, envMeta, envOrder, buildOptions, watchPaths, ports, aliases string
 	var created, updated string
 	err := row.Scan(&a.ID, &a.ProjectID, &a.Name, &a.SourceType, &a.Image, &a.Port, &a.CPULimit, &a.MemoryMB,
 		&a.DesiredState, &a.CurrentDeploymentID,
-		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths)
+		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -213,6 +224,18 @@ func (s *Store) scanApp(row scanner) (App, error) {
 	if a.WatchPaths == nil {
 		a.WatchPaths = []string{}
 	}
+	if err := json.Unmarshal([]byte(ports), &a.Ports); err != nil {
+		return a, fmt.Errorf("app %s ports: %w", a.ID, err)
+	}
+	if a.Ports == nil {
+		a.Ports = []AppPort{}
+	}
+	if err := json.Unmarshal([]byte(aliases), &a.Aliases); err != nil {
+		return a, fmt.Errorf("app %s aliases: %w", a.ID, err)
+	}
+	if a.Aliases == nil {
+		a.Aliases = []string{}
+	}
 	a.CreatedAt, a.UpdatedAt = parseTime(created), parseTime(updated)
 	return a, err
 }
@@ -229,6 +252,9 @@ const (
 // Strategy is how the app deploys: recreate when it mounts a volume or a host directory,
 // rolling otherwise. Inline files are written per deployment, so they do not count.
 func (a App) Strategy() string {
+	if len(a.Ports) > 0 {
+		return StrategyRecreate // a host port is held by one container at a time
+	}
 	for _, m := range a.Mounts {
 		if m.Type == "volume" || m.Type == "bind" {
 			return StrategyRecreate
@@ -294,6 +320,8 @@ type BuildOptions struct {
 type AppInput struct {
 	Mounts       []AppMount
 	Processes    []AppProcess
+	Ports        []AppPort
+	Aliases      []string
 	Environment  map[string]string
 	EnvMeta      map[string]EnvVarMeta
 	EnvOrder     []string
@@ -308,6 +336,18 @@ type AppInput struct {
 	Port         int
 	CPULimit     float64
 	MemoryMB     int64
+}
+
+// jsonList is the stored form of a list setting: "[]" when empty.
+func jsonList[T any](v []T) string {
+	if len(v) == 0 {
+		return "[]"
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
 }
 
 // watchPathsJSON is the stored form of the watch paths: a JSON list, empty for an image app.
@@ -357,10 +397,10 @@ func (s *Store) CreateApp(ctx context.Context, projectID string, in AppInput) (A
 	aid, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO apps (id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb, desired_state,
-			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths)
-		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
+			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases)
+		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
 		aid, in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB, StateStopped,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), projectID)
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), projectID)
 	if err != nil {
 		return App{}, conflict(err)
 	}
@@ -420,10 +460,11 @@ func (s *Store) UpdateApp(ctx context.Context, appID string, in AppInput) (App, 
 		UPDATE apps SET name = ?, source_type = ?, image = ?, port = ?, cpu_limit = ?, memory_limit_mb = ?,
 			git_repository = ?, git_branch = ?, builder = ?, build_context = ?, dockerfile_path = ?,
 			git_source_id = NULLIF(?, ''), environment = ?, updated_at = ?, mounts = ?, start_command = ?,
-			registry_id = NULLIF(?, ''), processes = ?, environment_meta = ?, environment_order = ?, build_options = ?, watch_paths = ?
+			registry_id = NULLIF(?, ''), processes = ?, environment_meta = ?, environment_order = ?, build_options = ?, watch_paths = ?,
+			published_ports = ?, aliases = ?
 		WHERE id = ?`,
 		in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), appID))
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), appID))
 	if err != nil {
 		return App{}, err
 	}
@@ -451,8 +492,10 @@ func (a App) ConfigHash(check HealthCheck) string {
 		Mounts                         []AppMount
 		Processes                      []AppProcess
 		Check                          HealthCheck
+		Ports                          []AppPort `json:",omitempty"`
+		Aliases                        []string  `json:",omitempty"`
 	}{a.SourceType, a.Image, a.RegistryID, a.StartCommand, a.Git, a.Port, a.CPULimit, a.MemoryMB,
-		a.Environment, nonNilMeta(a.EnvMeta), append([]AppMount{}, a.Mounts...), append([]AppProcess{}, a.Processes...), check})
+		a.Environment, nonNilMeta(a.EnvMeta), append([]AppMount{}, a.Mounts...), append([]AppProcess{}, a.Processes...), check, a.Ports, a.Aliases})
 	if err != nil {
 		return ""
 	}

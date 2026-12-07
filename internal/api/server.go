@@ -276,6 +276,7 @@ func (s *Server) Handler() http.Handler {
 	// DELETE, so the rule that keeps maintainers from deleting covers it too.
 	mux.HandleFunc("DELETE /api/projects/{id}/apps", s.requireAuth(sessionOnly(s.limit(s.authRate, s.handleDeleteApps))))
 	mux.HandleFunc("POST /api/projects/{id}/compose", s.requireAuth(s.handleImportCompose))
+	mux.HandleFunc("POST /api/projects/{id}/import/caprover", s.requireAuth(s.handleImportCapRover))
 	mux.HandleFunc("GET /api/templates", s.requireAuth(s.handleListTemplates))
 	mux.HandleFunc("POST /api/apps/{id}/database", s.requireAuth(sessionOnly(s.handleConnectDatabase)))
 	mux.HandleFunc("POST /api/projects/{id}/templates/{template}", s.requireAuth(s.handleCreateFromTemplate))

@@ -1,0 +1,29 @@
+{
+  "customDomain": "example.ma",
+  "hashedPassword": "not-read",
+  "appDefinitions": {
+    "shop-db": {
+      "deployedVersion": 0,
+      "versions": [{"version": 0, "deployedImageName": "pgvector/pgvector:pg16"}],
+      "envVars": [{"key": "POSTGRES_PASSWORD", "value": "x"}],
+      "volumes": [{"containerPath": "/var/lib/postgresql/data", "volumeName": "shop-db-data"}],
+      "ports": [{"containerPort": 5432, "hostPort": 2345}],
+      "instanceCount": 1, "notExposeAsWebApp": true, "containerHttpPort": 80, "customDomain": []
+    },
+    "shop-api": {
+      "deployedVersion": 3,
+      "versions": [{"version": 2, "deployedImageName": "ghcr.io/acme/shop:old"}, {"version": 3, "deployedImageName": "ghcr.io/acme/shop:5df32ad"}],
+      "envVars": [{"key": "DATABASE_URL", "value": "postgres://u:p@srv-captain--shop-db:5432/shop"}, {"key": "WORKERS", "value": 4}],
+      "volumes": [], "ports": [], "instanceCount": 2, "notExposeAsWebApp": false, "containerHttpPort": 8000,
+      "customDomain": [{"publicDomain": "API.shop.ma", "hasSsl": true}]
+    },
+    "placeholder": {"deployedVersion": 0, "versions": [], "envVars": []},
+    "mail": {
+      "deployedVersion": 1,
+      "versions": [{"version": 1, "deployedImageName": "img-captain--mail:1"}],
+      "ports": [{"containerPort": 25, "hostPort": 25}, {"containerPort": 993, "hostPort": 993, "protocol": "TCP"}],
+      "volumes": [{"containerPath": "/opt/data", "volumeName": "mail-data"}],
+      "instanceCount": 1, "containerHttpPort": 8080
+    }
+  }
+}

@@ -355,6 +355,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
 		Ready: proxyReady, OutsideNetwork: !inContainer(), Registry: reg,
+		LocalImages: os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") != "1",
 	})
 	if r, err := deployer.Recover(ctx); err != nil {
 		return err

@@ -78,6 +78,10 @@ func sameProcesses(a, b []store.AppProcess) bool {
 
 // mayChangeApp answers 403 and reports false when the user's role cannot save next over prev.
 func (s *Server) mayChangeApp(w http.ResponseWriter, r *http.Request, prev, next store.AppInput) bool {
+	if msg := s.networkProblem(userFrom(r.Context()), prev, next); msg != "" {
+		writeError(w, http.StatusForbidden, "forbidden", msg)
+		return false
+	}
 	if isAdmin(userFrom(r.Context())) {
 		return true
 	}

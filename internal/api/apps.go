@@ -106,6 +106,8 @@ type appJSON struct {
 	BuildOptions        store.BuildOptions          `json:"build_options"`
 	WatchPaths          []string                    `json:"watch_paths"` // Git apps: a push deploys only when it touches one; empty = every push
 	StartCommand        string                      `json:"start_command"`
+	Ports               []store.AppPort             `json:"ports"`          // published on the server, past the proxy
+	Aliases             []string                    `json:"aliases"`        // extra names on the shared network
 	Template            string                      `json:"template"`       // id of the template the app was created from; "" = none
 	NeedsRedeploy       bool                        `json:"needs_redeploy"` // settings changed since the running deployment; only on GET /api/apps/{id}
 	Strategy            string                      `json:"strategy"`       // rolling or recreate, from the mounts
@@ -128,6 +130,7 @@ func toAppJSON(a store.App) appJSON {
 		GitRepository:       a.Git.Repository, GitBranch: a.Git.Branch, Builder: a.Git.Builder,
 		BuildContext: a.Git.BuildContext, DockerfilePath: a.Git.Dockerfile, BuildOptions: a.Git.Options,
 		StartCommand: a.StartCommand, Template: a.Template,
+		Ports: a.Ports, Aliases: a.Aliases,
 		WatchPaths: a.WatchPaths,
 		Strategy:   a.Strategy(),
 		PushDeploy: a.PushDeploy,
@@ -460,6 +463,8 @@ type appFields struct {
 	BuildOptions     *store.BuildOptions `json:"build_options"`
 	WatchPaths       *[]string           `json:"watch_paths"`
 	StartCommand     *string             `json:"start_command"`
+	Ports            *[]store.AppPort    `json:"ports"`
+	Aliases          *[]string           `json:"aliases"`
 	Port             *int                `json:"port"`
 	CPULimit         *float64            `json:"cpu_limit"`
 	MemoryLimitMB    *int64              `json:"memory_limit_mb"`
@@ -505,6 +510,23 @@ func (f appFields) apply(in store.AppInput) store.AppInput {
 		in.WatchPaths = cleanWatchPaths(*f.WatchPaths)
 	}
 	str(&in.StartCommand, f.StartCommand)
+	if f.Ports != nil {
+		in.Ports = make([]store.AppPort, 0, len(*f.Ports))
+		for _, p := range *f.Ports {
+			p.Protocol = strings.ToLower(strings.TrimSpace(p.Protocol))
+			if p.Protocol == "" {
+				p.Protocol = "tcp"
+			}
+			p.HostIP = strings.TrimSpace(p.HostIP)
+			in.Ports = append(in.Ports, p)
+		}
+	}
+	if f.Aliases != nil {
+		in.Aliases = make([]string, 0, len(*f.Aliases))
+		for _, a := range *f.Aliases {
+			in.Aliases = append(in.Aliases, strings.ToLower(strings.TrimSpace(a)))
+		}
+	}
 	if f.Port != nil {
 		in.Port = *f.Port
 	}
@@ -636,6 +658,10 @@ func validApp(w http.ResponseWriter, in store.AppInput) bool {
 		invalid(w, "start_command must be at most 4096 characters, without NUL")
 	case in.Port < 1 || in.Port > 65535:
 		invalid(w, "port must be between 1 and 65535")
+	case portsProblem(in.Ports) != "":
+		invalid(w, portsProblem(in.Ports))
+	case aliasesProblem(in.Aliases) != "":
+		invalid(w, aliasesProblem(in.Aliases))
 	case in.CPULimit < 0 || in.CPULimit > 256:
 		invalid(w, "cpu_limit must be between 0 (unlimited) and 256 cores")
 	case in.MemoryMB < 0 || (in.MemoryMB > 0 && in.MemoryMB < 6):
@@ -720,7 +746,7 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := store.AppInput{
 		Mounts: a.Mounts, Processes: a.Processes, Environment: a.Environment, EnvMeta: a.EnvMeta, EnvOrder: a.EnvOrder, Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, Git: a.Git, WatchPaths: a.WatchPaths,
-		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB,
+		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB, Ports: a.Ports, Aliases: a.Aliases,
 	}
 	input := in.apply(saved)
 	if !validApp(w, input) || !s.mayChangeApp(w, r, saved, input) || !s.validGitSource(w, r, input) || !s.validRegistry(w, r, input) {
