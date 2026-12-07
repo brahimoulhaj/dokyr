@@ -169,7 +169,80 @@ Buildpacks with a custom builder image stays off for customers.
   which runs under gVisor.
 - The host terminal and cron jobs are platform-only.
 
-## 3. Plans and limits
+## 3. Managed databases and app components (like DigitalOcean App Platform)
+
+What a customer sees: **an app made of components** (web service, worker, static site,
+job), each with a size (512 MB, 1 GB, 2 GB…), and **databases they attach** (PostgreSQL,
+MySQL/MariaDB, Redis), either a slice of a shared cluster (cheap) or an instance of
+their own (bigger plans). Variables like `DATABASE_URL=${db.main.URL}` wire them
+together, as Dokyr already does.
+
+### What already exists and what is new
+
+| Wanted | Today in Dokyr | To add |
+|---|---|---|
+| Web service with a size | App with CPU/memory limits, routes, HTTPS | Sizes as a menu from the plan instead of free numbers |
+| Worker | App processes (`processes`, same image) | Show as a component of its own |
+| Static frontend | Static builder (Caddy serves the output) | Show as a component; cheap size |
+| Job before deploy (migrations) | none | `pre_deploy` command run in a one-off container, deploy stops if it fails |
+| Several replicas | one container per app (rolling deploy) | `replicas` behind the proxy; later on several servers |
+| Own database instance | PostgreSQL / MariaDB instance, several databases and users, backups, Adminer | Count it in the plan |
+| Database in a shared cluster | none | **New: shared clusters** (below) |
+| Redis | none (template only) | **New engine: Redis (Valkey)** |
+| Connection variables | `${db.NAME.URL}`, `${app.NAME.HOST}` | Same for shared databases and Redis |
+
+### Shared clusters (the cheap tier)
+
+The platform runs one cluster per engine (one PostgreSQL, one MariaDB), owned by the
+platform, not by any organisation. A customer "creates a database" there and gets:
+
+- **PostgreSQL**: a database and a role that owns only it; `REVOKE CONNECT ... FROM
+  PUBLIC` on every database so no role connects to another's; `CONNECTION LIMIT` on the
+  role and `statement_timeout` from the plan; no superuser, no `CREATEROLE`, no
+  extensions outside an allowed list. Connections go through PgBouncer so many small
+  customers do not exhaust the server's connections.
+- **MariaDB/MySQL**: a database and a user with privileges on it only;
+  `MAX_USER_CONNECTIONS` and query limits from the plan.
+- **Size**: neither engine limits a database's disk. The panel measures each database
+  (`pg_database_size`, `information_schema`) every few minutes; over the plan it warns,
+  then switches the database to read-only (`default_transaction_read_only` for
+  PostgreSQL, revoking write grants for MariaDB) until the customer upgrades or deletes.
+- **Backups**: per database, as today (dumps per database already exist).
+- **Network**: the cluster sits on a platform data network and joins each organisation
+  network only through a TCP gate (the public-port gate already exists) that lets an
+  organisation reach the cluster port and nothing else. Authentication separates
+  customers; the gate separates networks.
+- **Limits of the model**: a heavy query from one customer slows the others (noisy
+  neighbour). That is why the shared tier is for small and development databases, and
+  why plans move a customer to an instance of their own with one click (dump and
+  restore, which the backup code already does).
+
+### Redis
+
+Redis has users and key prefixes (ACL `~org123:*`) but no memory limit per user, so one
+customer could fill the shared memory and evict everyone's keys. Redis is also tiny to
+run. So: **one small Redis (Valkey) container per customer database**, `maxmemory` from
+the plan (64 MB, 256 MB, 1 GB…), `maxmemory-policy` chosen by the customer, a password,
+dangerous commands renamed (`FLUSHALL` stays theirs to run, `CONFIG`, `DEBUG`,
+`MODULE` off), persistence optional (AOF). It is a new database engine next to
+PostgreSQL and MariaDB in `internal/database`, with `${db.NAME.URL}` giving
+`redis://:password@host:6379`.
+
+### Sizes
+
+The plan sells a pool (e.g. 4 GB RAM, 2 CPU, 20 GB disk). Each component and database
+picks a size from a fixed list, and the API checks the pool (next section). Fixed sizes
+make capacity planning, pricing and the UI simple, like App Platform's instance sizes.
+
+| Size | Memory | CPU |
+|---|---|---|
+| xs | 256 MB | 0.25 |
+| s | 512 MB | 0.5 |
+| m | 1 GB | 1 |
+| l | 2 GB | 1 |
+| xl | 4 GB | 2 |
+
+## 4. Plans and limits
 
 ```
 plans: id, name, price_month, currency,
@@ -193,7 +266,7 @@ Overselling: phase 1 sells reservations (the sum of limits), not usage, so the s
 capacity is the sum of all plans plus a margin. A platform setting caps how much of the
 server can be sold; the sign-up page stops offering plans that no longer fit.
 
-## 4. Metering, billing, suspension
+## 5. Metering, billing, suspension
 
 - Metering already exists (`internal/metrics`, per app and database). Add the
   organisation to each sample, and a daily roll-up per organisation: reserved memory and
@@ -206,7 +279,7 @@ server can be sold; the sign-up page stops offering plans that no longer fit.
   (containers, volumes, backups removed; a final export offered before).
 - Platform admin can suspend, resume, change plan and impersonate (read-only, logged).
 
-## 5. The platform admin
+## 6. The platform admin
 
 A `/platform` area, platform admins only:
 - organisations: plan, status, usage against plan, members, created, revenue;
@@ -217,12 +290,12 @@ A `/platform` area, platform admins only:
 Self-hosted installs keep working: an install with one organisation and no billing is
 today's Dokyr. The commercial parts sit behind a `DOKYR_MULTI_TENANT=1` setting.
 
-## 6. Migration of an existing install
+## 7. Migration of an existing install
 
 One migration creates a default organisation, moves every existing row into it and
 makes today's owner its owner and a platform admin. Nothing changes for them.
 
-## 7. Phase 2: more servers, later
+## 8. Phase 2: more servers, later
 
 Keep phase 1 from blocking it:
 - The organisation, not the server, is the unit: every container, network, volume and
@@ -235,7 +308,7 @@ Keep phase 1 from blocking it:
   and LimitRange, organisation network → NetworkPolicy (deny between namespaces),
   `runsc` → RuntimeClass, disk quota → storage quota, proxy → ingress.
 
-## 8. Milestones
+## 9. Milestones
 
 Each one ends with tests that prove it, like the rest of the code base.
 
@@ -248,9 +321,12 @@ Each one ends with tests that prove it, like the rest of the code base.
 3. **Platform admin**: `platformOnly`, the `/platform` area, sign-up.
 4. **Isolation**: per-organisation networks, runtime and container settings, egress
    rules, builders, registry and storage namespaces, domain verification.
-5. **Plans and limits**: plan table, API checks, disk quotas, capacity cap.
-6. **Billing**: provider, webhooks, statuses, suspension, invoices.
-7. **Beta**: 5–10 friendly customers, plus an outside security test (try to reach
+5. **Plans and limits**: plan table, sizes, API checks, disk quotas, capacity cap.
+6. **Managed databases**: Redis engine, shared PostgreSQL and MariaDB clusters with
+   per-database limits and size checks, move from shared to own instance.
+7. **App components**: workers and static sites as components, pre-deploy jobs, replicas.
+8. **Billing**: provider, webhooks, statuses, suspension, invoices.
+9. **Beta**: 5–10 friendly customers, plus an outside security test (try to reach
    another organisation, the panel, the host).
 
 ## Open questions
