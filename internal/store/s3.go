@@ -56,9 +56,9 @@ func (s *Store) CreateS3Connection(ctx context.Context, in S3Input) (S3Connectio
 	}
 	cid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO s3_connections
-		(id, name, endpoint, region, bucket, prefix, access_key, secret_key, use_ssl, path_style, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		cid, in.Name, in.Endpoint, in.Region, in.Bucket, in.Prefix, in.AccessKey, sealed, in.UseSSL, in.PathStyle, ts, ts)
+		(id, org_id, name, endpoint, region, bucket, prefix, access_key, secret_key, use_ssl, path_style, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cid, ownerOrg(ctx), in.Name, in.Endpoint, in.Region, in.Bucket, in.Prefix, in.AccessKey, sealed, in.UseSSL, in.PathStyle, ts, ts)
 	if err != nil {
 		return S3Connection{}, conflict(err)
 	}
@@ -70,7 +70,7 @@ func (s *Store) GetS3Connection(ctx context.Context, connID string) (S3Connectio
 }
 
 func (s *Store) ListS3Connections(ctx context.Context) ([]S3Connection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+s3Cols+` FROM s3_connections ORDER BY name, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+s3Cols+` FROM s3_connections WHERE (? = '' OR org_id = ?) ORDER BY name, id`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}

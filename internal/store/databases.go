@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"panel/internal/id"
@@ -119,10 +120,10 @@ func (s *Store) ListProjectDBInstances(ctx context.Context, projectID string) ([
 }
 
 func (s *Store) listDBInstances(ctx context.Context, projectID string) ([]DBInstance, error) {
-	query := `SELECT ` + dbInstanceCols + ` FROM db_instances`
-	var args []any
+	query := `SELECT ` + dbInstanceCols + ` FROM db_instances WHERE ` + fmt.Sprintf(projectInOrg, "project_id")
+	args := inOrg(ctx)
 	if projectID != "" {
-		query += ` WHERE project_id = ?`
+		query += ` AND project_id = ?`
 		args = append(args, projectID)
 	}
 	rows, err := s.db.QueryContext(ctx, query+` ORDER BY name, id`, args...)

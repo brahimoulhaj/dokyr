@@ -65,19 +65,24 @@ func TestVolumeBackupsAPI(t *testing.T) {
 	if b := maintainer.must(202, "POST", path, map[string]any{"volume": "web-data", "s3_connection_id": conn}); b["status"] != "running" || stub.started != 1 {
 		t.Fatalf("started = %v", b)
 	}
-	maintainer.must(403, "POST", "/api/volume-backups/b1/restore", nil)
-	maintainer.must(403, "DELETE", "/api/volume-backups/b1", nil)
+	// A real backup: one of another organisation, or none, is not found before any role check.
+	vb, err := e.srv.store.CreateVolumeBackup(context.Background(), app, "web", "web-data", conn, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintainer.must(403, "POST", "/api/volume-backups/"+vb.ID+"/restore", nil)
+	maintainer.must(403, "DELETE", "/api/volume-backups/"+vb.ID, nil)
 	if stub.restored+stub.deleted != 0 {
 		t.Fatal("a maintainer restored or deleted a backup")
 	}
 
 	stub.restoreErr = volumebackup.ErrRunning
-	e.must(409, "POST", "/api/volume-backups/b1/restore", nil)
+	e.must(409, "POST", "/api/volume-backups/"+vb.ID+"/restore", nil)
 	stub.restoreErr = store.ErrNotFound
-	e.must(404, "POST", "/api/volume-backups/b1/restore", nil)
+	e.must(404, "POST", "/api/volume-backups/"+vb.ID+"/restore", nil)
 	stub.restoreErr = nil
-	e.must(202, "POST", "/api/volume-backups/b1/restore", nil)
-	e.must(204, "DELETE", "/api/volume-backups/b1", nil)
+	e.must(202, "POST", "/api/volume-backups/"+vb.ID+"/restore", nil)
+	e.must(204, "DELETE", "/api/volume-backups/"+vb.ID, nil)
 	if stub.restored != 1 || stub.deleted != 1 {
 		t.Fatalf("restored %d, deleted %d", stub.restored, stub.deleted)
 	}

@@ -203,6 +203,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password string) (sto
 	if err != nil {
 		return store.User{}, err
 	}
+	ctx = store.WithOrg(ctx, inv.OrgID)
 	u, err := s.createUser(ctx, inv.Email, password, inv.Role)
 	if err != nil {
 		return store.User{}, err

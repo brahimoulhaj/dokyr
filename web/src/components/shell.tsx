@@ -3,7 +3,8 @@ import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { TerminalWindow } from '@phosphor-icons/react'
 import { passkeysSupported, unlockHostWithPasskey } from '../lib/passkeys'
-import { api, hostTerminalQuery, meQuery, metaQuery, updatesQuery, type User } from '../lib/api'
+import { api, hostTerminalQuery, meQuery, metaQuery, updatesQuery, type Me } from '../lib/api'
+import { switchOrg } from '../lib/org'
 import { PasswordConfirmDialog } from './password-confirm-dialog'
 import { useLogout } from '../lib/logout'
 import { useT } from '../lib/i18n'
@@ -155,7 +156,8 @@ function PaletteIcon() {
   )
 }
 
-function UserMenu({ user, onPickTheme }: { user: User; onPickTheme: () => void }) {
+function UserMenu({ user, onPickTheme }: { user: Me; onPickTheme: () => void }) {
+  const { data: meta } = useSuspenseQuery(metaQuery)
   const [open, setOpen] = useState(false)
   const theme = useTheme()
   const t = useT()
@@ -203,8 +205,30 @@ function UserMenu({ user, onPickTheme }: { user: User; onPickTheme: () => void }
             <p dir="ltr" className="truncate text-start text-sm" title={user.email}>
               {user.email}
             </p>
-            <p className="text-xs text-muted">{t.users.roles[user.role] ?? user.role}</p>
+            <p className="text-xs text-muted">
+              {t.users.roles[user.role] ?? user.role}
+              {user.orgs.length > 1 && <> · {user.org.name}</>}
+            </p>
           </div>
+          {user.orgs.length > 1 && (
+            <div className="border-b border-line p-1">
+              <p className="px-3 pt-1 pb-0.5 text-xs text-muted">{t.shell.organisations}</p>
+              {user.orgs.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={o.id === user.org.id}
+                  disabled={o.id === user.org.id}
+                  onClick={() => switchOrg(meta.slug, o.id)}
+                  className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-start text-sm text-muted hover:bg-raised hover:text-fg disabled:text-fg disabled:hover:bg-transparent"
+                >
+                  <span className="truncate">{o.name}</span>
+                  <span className="shrink-0 text-xs">{o.id === user.org.id ? '●' : o.status === 'suspended' ? t.shell.suspended : ''}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="p-1">
             <button
               type="button"

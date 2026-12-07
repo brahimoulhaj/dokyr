@@ -123,6 +123,11 @@ func TestAdminOnlyOperations(t *testing.T) {
 	e.signIn()
 	admin := e.join("admin@b.co", "admin")
 	maint := e.join("maint@b.co", "maintainer")
+	// A real channel: one of another organisation, or none, is not found before any role check.
+	ch, err := e.srv.store.CreateNotificationChannel(context.Background(), "ops", "webhook", map[string]string{"url": "https://example.com/hook"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, c := range []struct {
 		method, path string
@@ -135,8 +140,8 @@ func TestAdminOnlyOperations(t *testing.T) {
 		{"PUT", "/api/object-store", map[string]any{"enabled": true}},
 		{"PUT", "/api/registry/settings", map[string]any{"enabled": true}},
 		{"POST", "/api/notification-channels", map[string]any{"name": "x", "kind": "webhook", "config": map[string]string{"url": "http://169.254.169.254/"}}},
-		{"PUT", "/api/notification-channels/any", map[string]any{}},
-		{"POST", "/api/notification-channels/any/test", nil},
+		{"PUT", "/api/notification-channels/" + ch.ID, map[string]any{}},
+		{"POST", "/api/notification-channels/" + ch.ID + "/test", nil},
 	} {
 		if code, m := maint.call(c.method, c.path, c.body); code != 403 {
 			t.Errorf("maintainer %s %s = %d %v, want 403", c.method, c.path, code, m)

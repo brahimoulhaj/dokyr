@@ -366,6 +366,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	apiSrv := api.New(st, acc, log, version, webui.FS())
 	apiSrv.SetAuthPublicURL(cfg.PublicURL)
 	apiSrv.SetProxyToken(proxyToken)
+	if os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") == "1" {
+		apiSrv.SetMultiTenant(true)
+		log.Info("multi-tenant: the server's own settings, shell and jobs are for platform admins only")
+	}
 	databases := database.New(ctx, st, ex)
 	if !inContainer() {
 		databases.AdminerPort = 18081

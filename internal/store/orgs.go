@@ -1,0 +1,251 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"panel/internal/id"
+)
+
+// DefaultOrgID is the organisation every install has: the one a single-company panel
+// uses, and the one an install from before organisations was moved into.
+const DefaultOrgID = "00000000000000000000000000"
+
+// Organisation scoping travels in the context. A request acts in one organisation, set
+// by the API once it knows who is calling (WithOrg); every store function that lists or
+// creates something an organisation owns reads it from there:
+//
+//   - lists return that organisation's rows only;
+//   - creates stamp it on the new row.
+//
+// A context without an organisation is the system's own: the deployer, the proxy
+// configuration, the scheduler and other background work see every organisation, and
+// create in the default one. Lookups by ID are not filtered here: the API checks that
+// an ID named in a request belongs to the caller's organisation before any handler runs
+// (internal/api/scope.go), using OrgOf.
+
+type orgKey struct{}
+
+// WithOrg scopes the store calls made with ctx to one organisation.
+func WithOrg(ctx context.Context, orgID string) context.Context {
+	return context.WithValue(ctx, orgKey{}, orgID)
+}
+
+// OrgFrom is the organisation ctx is scoped to; "" for the system.
+func OrgFrom(ctx context.Context) string {
+	o, _ := ctx.Value(orgKey{}).(string)
+	return o
+}
+
+// ownerOrg is the organisation a row created with ctx belongs to.
+func ownerOrg(ctx context.Context) string {
+	if o := OrgFrom(ctx); o != "" {
+		return o
+	}
+	return DefaultOrgID
+}
+
+// inOrg is the argument pair of an "(? = ” OR <col> = ?)" filter: every row for the
+// system, the organisation's rows otherwise.
+func inOrg(ctx context.Context) []any {
+	o := OrgFrom(ctx)
+	return []any{o, o}
+}
+
+// Filters on a column holding a project or an app ID, taking inOrg(ctx) as arguments.
+const (
+	projectInOrg = `(? = '' OR %s IN (SELECT id FROM projects WHERE org_id = ?))`
+	appInOrg     = `(? = '' OR %s IN (SELECT a.id FROM apps a JOIN projects p ON p.id = a.project_id WHERE p.org_id = ?))`
+)
+
+// Organisation statuses.
+const (
+	OrgActive    = "active"
+	OrgSuspended = "suspended"
+)
+
+// Organization is one customer of the panel.
+type Organization struct {
+	ID        string
+	Name      string
+	Slug      string
+	Status    string
+	Role      string // the caller's role in it, when listed for a user
+	CreatedAt time.Time
+}
+
+const orgCols = `o.id, o.name, o.slug, o.status, o.created_at`
+
+func scanOrg(row scanner, extra ...any) (Organization, error) {
+	var o Organization
+	var created string
+	err := row.Scan(append([]any{&o.ID, &o.Name, &o.Slug, &o.Status, &created}, extra...)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Organization{}, ErrNotFound
+	}
+	o.CreatedAt = parseTime(created)
+	return o, err
+}
+
+// CreateOrganization creates an organisation with ownerID as its owner. ErrConflict when
+// the slug is taken.
+func (s *Store) CreateOrganization(ctx context.Context, name, slug, ownerID string) (Organization, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Organization{}, err
+	}
+	defer tx.Rollback()
+	oid, ts := id.New(), now()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		oid, name, slug, ts, ts); err != nil {
+		return Organization{}, conflict(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO org_members (org_id, user_id, role, created_at, updated_at) VALUES (?, ?, 'owner', ?, ?)`,
+		oid, ownerID, ts, ts); err != nil {
+		return Organization{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Organization{}, err
+	}
+	return s.GetOrganization(ctx, oid)
+}
+
+func (s *Store) GetOrganization(ctx context.Context, orgID string) (Organization, error) {
+	return scanOrg(s.db.QueryRowContext(ctx, `SELECT `+orgCols+` FROM organizations o WHERE o.id = ?`, orgID))
+}
+
+// ListOrganizations returns every organisation, oldest first: for platform admins.
+func (s *Store) ListOrganizations(ctx context.Context) ([]Organization, error) {
+	return s.listOrgs(ctx, `SELECT `+orgCols+`, '' FROM organizations o ORDER BY o.id`)
+}
+
+// UserOrganizations returns the organisations userID is a member of, with their role,
+// oldest first.
+func (s *Store) UserOrganizations(ctx context.Context, userID string) ([]Organization, error) {
+	return s.listOrgs(ctx, `SELECT `+orgCols+`, m.role FROM organizations o
+		JOIN org_members m ON m.org_id = o.id WHERE m.user_id = ? ORDER BY o.id`, userID)
+}
+
+func (s *Store) listOrgs(ctx context.Context, query string, args ...any) ([]Organization, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Organization{}
+	for rows.Next() {
+		var role string
+		o, err := scanOrg(rows, &role)
+		if err != nil {
+			return nil, err
+		}
+		o.Role = role
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// SetOrganizationStatus suspends or reactivates an organisation.
+func (s *Store) SetOrganizationStatus(ctx context.Context, orgID, status string) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE organizations SET status = ?, updated_at = ? WHERE id = ?`, status, now(), orgID))
+}
+
+// MemberRole is userID's role in orgID; ErrNotFound when they are not a member.
+func (s *Store) MemberRole(ctx context.Context, orgID, userID string) (string, error) {
+	var role string
+	err := s.db.QueryRowContext(ctx, `SELECT role FROM org_members WHERE org_id = ? AND user_id = ?`, orgID, userID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return role, err
+}
+
+// AddMember makes userID a member of orgID with role, or changes their role.
+func (s *Store) AddMember(ctx context.Context, orgID, userID, role string) error {
+	ts := now()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO org_members (org_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at`,
+		orgID, userID, role, ts, ts)
+	return err
+}
+
+// SetPlatformAdmin gives or takes away the right to run the server itself.
+func (s *Store) SetPlatformAdmin(ctx context.Context, userID string, admin bool) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE users SET platform_admin = ?, updated_at = ? WHERE id = ?`, admin, now(), userID))
+}
+
+// Kinds of resource an API path can name, for OrgOf.
+const (
+	KindProject             = "project"
+	KindApp                 = "app"
+	KindDatabase            = "database"
+	KindDeployment          = "deployment"
+	KindDatabaseOperation   = "database_operation"
+	KindRoute               = "route"
+	KindRedirect            = "redirect"
+	KindHost                = "host"
+	KindRegistry            = "registry"
+	KindGitSource           = "git_source"
+	KindS3Connection        = "s3_connection"
+	KindNotificationChannel = "notification_channel"
+	KindAlertRule           = "alert_rule"
+	KindAPIToken            = "api_token"
+	KindOAuthGrant          = "oauth_grant"
+	KindVolumeBackup        = "volume_backup"
+	KindInvite              = "invite"
+)
+
+// orgOf is how each kind finds its organisation: a query taking the ID, answering one org_id.
+var orgOf = map[string]string{
+	KindProject:           `SELECT org_id FROM projects WHERE id = ?`,
+	KindApp:               `SELECT p.org_id FROM apps a JOIN projects p ON p.id = a.project_id WHERE a.id = ?`,
+	KindDatabase:          `SELECT p.org_id FROM db_instances d JOIN projects p ON p.id = d.project_id WHERE d.id = ?`,
+	KindDeployment:        `SELECT p.org_id FROM deployments d JOIN apps a ON a.id = d.app_id JOIN projects p ON p.id = a.project_id WHERE d.id = ?`,
+	KindDatabaseOperation: `SELECT p.org_id FROM db_operations o JOIN projects p ON p.id = o.project_id WHERE o.id = ?`,
+	KindRoute:             `SELECT p.org_id FROM routes r JOIN apps a ON a.id = r.app_id JOIN projects p ON p.id = a.project_id WHERE r.id = ?`,
+	KindRedirect:          `SELECT org_id FROM redirects WHERE id = ?`,
+	// A hostname is an organisation's when one of its routes or redirects uses it.
+	KindHost: `SELECT p.org_id FROM routes r JOIN apps a ON a.id = r.app_id JOIN projects p ON p.id = a.project_id WHERE r.hostname = ?1
+		UNION SELECT org_id FROM redirects WHERE hostname = ?1 LIMIT 1`,
+	KindRegistry:            `SELECT org_id FROM registries WHERE id = ?`,
+	KindGitSource:           `SELECT org_id FROM git_sources WHERE id = ?`,
+	KindS3Connection:        `SELECT org_id FROM s3_connections WHERE id = ?`,
+	KindNotificationChannel: `SELECT org_id FROM notification_channels WHERE id = ?`,
+	KindAlertRule:           `SELECT c.org_id FROM alert_rules r JOIN notification_channels c ON c.id = r.channel_id WHERE r.id = ?`,
+	KindAPIToken:            `SELECT org_id FROM api_tokens WHERE id = ?`,
+	KindOAuthGrant:          `SELECT org_id FROM oauth_grants WHERE id = ?`,
+	KindVolumeBackup:        `SELECT org_id FROM volume_backups WHERE id = ?`,
+	KindInvite:              `SELECT org_id FROM user_invites WHERE id = ?`,
+}
+
+// OrgOf is the organisation the resource of this kind and ID belongs to; ErrNotFound
+// when there is no such resource.
+func (s *Store) OrgOf(ctx context.Context, kind, resourceID string) (string, error) {
+	q, ok := orgOf[kind]
+	if !ok {
+		return "", fmt.Errorf("store: no organisation lookup for %q", kind)
+	}
+	var org string
+	err := s.db.QueryRowContext(ctx, q, resourceID).Scan(&org)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return org, err
+}
+
+// InOrg is nil when the resource exists in the organisation ctx is scoped to (or ctx is
+// the system's), ErrNotFound otherwise: for IDs a request names in its body, such as the
+// registry of a new app.
+func (s *Store) InOrg(ctx context.Context, kind, resourceID string) error {
+	org, err := s.OrgOf(ctx, kind, resourceID)
+	if err != nil {
+		return err
+	}
+	if want := OrgFrom(ctx); want != "" && org != want {
+		return ErrNotFound
+	}
+	return nil
+}

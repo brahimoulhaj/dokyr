@@ -13,23 +13,25 @@ import (
 // APIToken is a long-lived bearer credential. Only the token's hash is stored.
 type APIToken struct {
 	ID         string
+	OrgID      string // the organisation it acts in, and never leaves
 	UserID     string
 	Name       string
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
 }
 
+// CreateAPIToken creates a token for userID in the organisation ctx is scoped to.
 func (s *Store) CreateAPIToken(ctx context.Context, userID, name, tokenHash string) (APIToken, error) {
-	t := APIToken{ID: id.New(), UserID: userID, Name: name}
+	t := APIToken{ID: id.New(), OrgID: ownerOrg(ctx), UserID: userID, Name: name}
 	ts := now()
 	t.CreatedAt = parseTime(ts)
-	err := s.q.CreateAPIToken(ctx, sqlcgen.CreateAPITokenParams{ID: t.ID, UserID: userID, Name: name, TokenHash: tokenHash, CreatedAt: ts, UpdatedAt: ts})
+	err := s.q.CreateAPIToken(ctx, sqlcgen.CreateAPITokenParams{ID: t.ID, OrgID: t.OrgID, UserID: userID, Name: name, TokenHash: tokenHash, CreatedAt: ts, UpdatedAt: ts})
 	return t, err
 }
 
-// ListAPITokens returns a user's tokens, newest first.
+// ListAPITokens returns a user's tokens in the organisation ctx is scoped to, newest first.
 func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]APIToken, error) {
-	rows, err := s.q.ListAPITokens(ctx, userID)
+	rows, err := s.q.ListAPITokens(ctx, sqlcgen.ListAPITokensParams{UserID: userID, OrgID: ownerOrg(ctx)})
 	if err != nil {
 		return nil, err
 	}
@@ -61,9 +63,12 @@ func (s *Store) APITokenUser(ctx context.Context, tokenHash string) (APIToken, U
 	if err != nil {
 		return APIToken{}, User{}, err
 	}
-	u := User{ID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, Role: r.Role,
+	// The role is the one in the token's organisation, read by the caller (MemberRole).
+	u := User{ID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, PlatformAdmin: r.PlatformAdmin != 0,
 		CreatedAt: parseTime(r.OwnerCreatedAt), UpdatedAt: parseTime(r.OwnerUpdatedAt)}
-	return apiToken(r.ID, r.UserID, r.Name, r.LastUsedAt, r.CreatedAt), u, nil
+	t := apiToken(r.ID, r.UserID, r.Name, r.LastUsedAt, r.CreatedAt)
+	t.OrgID = r.OrgID
+	return t, u, nil
 }
 
 // TouchAPIToken records a use, at most once a minute per token so busy clients do not

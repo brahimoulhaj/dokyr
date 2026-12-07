@@ -34,6 +34,7 @@ type env struct {
 	srv      *Server
 	ex       *executortest.Fake
 	deployer *deploy.Service
+	org      string // sent as X-Org when set: the organisation this browser acts in
 }
 
 func newEnv(t *testing.T) *env {
@@ -80,6 +81,9 @@ func (e *env) call(method, path string, body any, headers ...string) (int, map[s
 		r = bytes.NewReader(b)
 	}
 	req, _ := http.NewRequest(method, e.url+path, r)
+	if e.org != "" {
+		req.Header.Set(orgHeader, e.org)
+	}
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}

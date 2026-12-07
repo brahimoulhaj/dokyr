@@ -352,8 +352,9 @@ func publicHTTPClient() *http.Client {
 
 // oauthCode is an approval waiting for its exchange.
 type oauthCode struct {
-	clientID, redirectURI, userID, challenge, scope, resource string
-	expires                                                   time.Time
+	// orgID: where the approval was given, and where the grant acts.
+	clientID, redirectURI, userID, orgID, challenge, scope, resource string
+	expires                                                          time.Time
 }
 
 // oauthCodes holds pending approvals by the hash of their code, in memory: they live a
@@ -569,7 +570,7 @@ func (s *Server) handleOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	code := auth.NewToken()
 	pending := oauthCode{clientID: c.client.ID, redirectURI: in.RedirectURI, userID: userFrom(r.Context()).ID,
-		challenge: in.CodeChallenge, scope: scope, resource: c.resource, expires: time.Now().Add(oauthCodeTTL)}
+		orgID: store.OrgFrom(r.Context()), challenge: in.CodeChallenge, scope: scope, resource: c.resource, expires: time.Now().Add(oauthCodeTTL)}
 	if !s.oauthCodes.add(auth.HashToken(code), pending) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, try again later")
 		return
@@ -654,7 +655,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, clientID s
 		return
 	}
 	access, refresh, t := newOAuthTokens()
-	g, err := s.store.CreateOAuthGrant(r.Context(), clientID, code.userID, code.scope, code.resource, t)
+	g, err := s.store.CreateOAuthGrant(store.WithOrg(r.Context(), code.orgID), clientID, code.userID, code.scope, code.resource, t)
 	if errors.Is(err, store.ErrNotFound) {
 		invalid()
 		return

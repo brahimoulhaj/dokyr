@@ -60,7 +60,7 @@ func (s *Service) Handle(e store.Event) {
 		defer s.wg.Done()
 		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 		defer cancel()
-		rules, err := s.st.MatchingAlertRules(ctx, event, e.TargetID)
+		rules, err := s.st.MatchingAlertRules(ctx, e.OrgID, event, e.TargetID)
 		if err != nil {
 			s.log.Error("alert rules", "error", err)
 			return

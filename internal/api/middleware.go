@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/subtle"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -147,17 +148,24 @@ func sameOrigin(next http.Handler) http.Handler {
 	})
 }
 
+// orgHeader names the organisation a request signed in with a browser session acts in.
+// The web app keeps it in a cookie instead (orgCookie), which also reaches what a page
+// opens by URL: event streams, terminals, Adminer, downloads. The header wins. Tokens
+// and connected applications act in their own organisation and ignore both.
+const orgHeader = "X-Org"
+
+// orgCookie is the organisation the web app last switched to.
+func orgCookie() string { return brand.Slug + "_org" }
+
 // requireAuth resolves the request to a user or answers 401. An "Authorization: Bearer"
 // header is an API token and takes precedence; otherwise the session cookie is used.
+// Then it settles the organisation the request acts in and the user's role there, and
+// checks that what the request names belongs to it (scope.go).
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if p := principalFrom(r.Context()); p != nil {
 			// An MCP tool call: authenticated at /mcp, and treated as its token.
-			if !allowed(w, r, p.user) {
-				return
-			}
-			ctx := context.WithValue(context.WithValue(r.Context(), userKey, p.user), tokenKey, p.token)
-			next(w, r.WithContext(ctx))
+			s.enter(w, r, p.user, p.token, next)
 			return
 		}
 		if h := r.Header.Get("Authorization"); h != "" {
@@ -177,17 +185,91 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "sign in to continue")
 			return
 		}
-		if !allowed(w, r, u) {
-			return
-		}
 		if err := s.store.TouchSession(r.Context(), auth.HashToken(c.Value), s.browserSessionDetails(r)); err != nil {
 			s.log.Error("session activity", "error", err)
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
+		s.enter(w, r, u, nil, next)
 	}
 }
 
+// enter runs next as u, in the organisation of the token or, for a browser, the one the
+// request names (their first by default), with u's role in it.
+func (s *Server) enter(w http.ResponseWriter, r *http.Request, u store.User, token *store.APIToken, next http.HandlerFunc) {
+	ctx := r.Context()
+	org, fromCookie := "", false
+	if token != nil {
+		org = token.OrgID
+	} else if org = r.Header.Get(orgHeader); org == "" {
+		if c, err := r.Cookie(orgCookie()); err == nil {
+			org, fromCookie = c.Value, true
+		}
+	}
+	acting, org, err := s.actAs(ctx, u, org)
+	if fromCookie && errors.Is(err, store.ErrNotFound) {
+		// A cookie left from an organisation they have since left: their first one.
+		acting, org, err = s.actAs(ctx, u, "")
+	}
+	u = acting
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusForbidden, "not_member", "you are not a member of this organisation")
+		return
+	}
+	if err != nil {
+		s.log.Error("organisation membership", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+		return
+	}
+	if !allowed(w, r, u) {
+		return
+	}
+	ctx = context.WithValue(store.WithOrg(ctx, org), userKey, u)
+	if token != nil {
+		ctx = context.WithValue(ctx, tokenKey, token)
+	}
+	r = r.WithContext(ctx)
+	if !s.scope(w, r) {
+		return
+	}
+	next(w, r)
+}
+
+// actAs gives u their role in org ("" for their first organisation) and answers the
+// organisation. A platform admin acts as an owner in any organisation; anyone else must
+// be a member (ErrNotFound). In a suspended organisation, members can only look.
+func (s *Server) actAs(ctx context.Context, u store.User, org string) (store.User, string, error) {
+	if org == "" {
+		orgs, err := s.store.UserOrganizations(ctx, u.ID)
+		if err != nil {
+			return u, "", err
+		}
+		if len(orgs) == 0 && !u.PlatformAdmin {
+			return u, "", store.ErrNotFound
+		}
+		org = store.DefaultOrgID
+		if len(orgs) > 0 {
+			org = orgs[0].ID
+		}
+	}
+	o, err := s.store.GetOrganization(ctx, org)
+	if err != nil {
+		return u, "", err
+	}
+	role, err := s.store.MemberRole(ctx, org, u.ID)
+	if errors.Is(err, store.ErrNotFound) && u.PlatformAdmin {
+		role, err = account.RoleOwner, nil
+	}
+	if err != nil {
+		return u, "", err
+	}
+	u.Role = role
+	if o.Status == store.OrgSuspended && !u.PlatformAdmin {
+		u.Suspended = true
+	}
+	return u, org, nil
+}
+
 func (s *Server) tokenAuth(w http.ResponseWriter, r *http.Request, header string, next http.HandlerFunc) {
+	ctx := r.Context()
 	scheme, raw, ok := strings.Cut(header, " ")
 	raw = strings.TrimSpace(raw)
 	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
@@ -202,14 +284,10 @@ func (s *Server) tokenAuth(w http.ResponseWriter, r *http.Request, header string
 		writeError(w, http.StatusUnauthorized, "unauthorized", "invalid or revoked API token")
 		return
 	}
-	if !allowed(w, r, u) {
-		return
-	}
-	if err := s.store.TouchAPIToken(r.Context(), t.ID); err != nil {
+	if err := s.store.TouchAPIToken(ctx, t.ID); err != nil {
 		s.log.Error("api token touch", "error", err)
 	}
-	ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, &t)
-	next(w, r.WithContext(ctx))
+	s.enter(w, r, u, &t, next)
 }
 
 // ownDeletes are the DELETE endpoints a maintainer keeps: their own sessions, login
@@ -222,6 +300,10 @@ var ownDeletes = []string{"/api/auth/", "/api/tokens/", "/api/oauth/grants/", "/
 // cannot delete. It is checked for every authenticated request, so a DELETE endpoint
 // added later is closed to maintainers without anyone remembering to say so.
 func allowed(w http.ResponseWriter, r *http.Request, u store.User) bool {
+	if u.Suspended && r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.HasPrefix(r.URL.Path, "/api/auth/") {
+		writeError(w, http.StatusForbidden, "org_suspended", "this organisation is suspended: it can only be viewed")
+		return false
+	}
 	if u.Role == account.RoleOwner || u.Role == account.RoleAdmin || r.Method != http.MethodDelete {
 		return true
 	}
@@ -271,6 +353,10 @@ func sessionOnly(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
+// SetMultiTenant marks the panel as shared by organisations that must not reach the
+// server itself: what scope.go calls the platform's becomes platform admins' only.
+func (s *Server) SetMultiTenant(on bool) { s.multiTenant = on }
 
 // proxyTokenHeader carries the secret the proxy adds to every request it passes on.
 const proxyTokenHeader = proxy.PanelTokenHeader

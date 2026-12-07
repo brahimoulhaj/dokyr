@@ -44,8 +44,8 @@ func scanGitConn(row scanner) (GitConnection, error) {
 func (s *Store) CreateGitConnection(ctx context.Context, typ, name, baseURL, secret string) (GitConnection, error) {
 	cid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO git_sources (id, type, name, base_url, secret, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		cid, typ, name, baseURL, secret, ts, ts)
+		`INSERT INTO git_sources (id, org_id, type, name, base_url, secret, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		cid, ownerOrg(ctx), typ, name, baseURL, secret, ts, ts)
 	if err != nil {
 		return GitConnection{}, err
 	}
@@ -57,7 +57,7 @@ func (s *Store) GetGitConnection(ctx context.Context, connID string) (GitConnect
 }
 
 func (s *Store) ListGitConnections(ctx context.Context) ([]GitConnection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+gitConnCols+` FROM git_sources ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+gitConnCols+` FROM git_sources WHERE (? = '' OR org_id = ?) ORDER BY id`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}

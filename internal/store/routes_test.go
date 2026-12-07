@@ -155,7 +155,10 @@ func TestRoutesSurviveDomainsMigration(t *testing.T) {
 	if _, err := s.migrate(ctx, 49); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := s.CreateProject(ctx, "Shop", "")
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 'now', 'now')`); err != nil {
+		t.Fatal(err)
+	}
+	p := Project{ID: "p1"}
 	// Inserted by hand: CreateApp writes columns that later migrations add.
 	ts := now()
 	web := App{ID: "a1"}

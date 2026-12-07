@@ -28,6 +28,7 @@ type ApiToken struct {
 	LastUsedAt sql.NullString
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
 }
 
 type App struct {
@@ -235,6 +236,7 @@ type Event struct {
 	Detail     string
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
 }
 
 type GitSource struct {
@@ -245,6 +247,7 @@ type GitSource struct {
 	Secret    string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type LoginIdentity struct {
@@ -280,6 +283,50 @@ type NotificationChannel struct {
 	LastError  string
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
+}
+
+type OauthClient struct {
+	ID           string
+	Name         string
+	RedirectUris string
+	MetadataUrl  int64
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+type OauthGrant struct {
+	ID               string
+	ClientID         string
+	UserID           string
+	Scope            string
+	Resource         string
+	AccessHash       string
+	AccessExpiresAt  string
+	RefreshHash      string
+	PrevRefreshHash  sql.NullString
+	RefreshExpiresAt string
+	LastUsedAt       sql.NullString
+	CreatedAt        string
+	UpdatedAt        string
+	OrgID            string
+}
+
+type OrgMember struct {
+	OrgID     string
+	UserID    string
+	Role      string
+	CreatedAt string
+	UpdatedAt string
+}
+
+type Organization struct {
+	ID        string
+	Name      string
+	Slug      string
+	Status    string
+	CreatedAt string
+	UpdatedAt string
 }
 
 type Passkey struct {
@@ -302,6 +349,7 @@ type Project struct {
 	Environment      string
 	EnvInherit       int64
 	EnvironmentOrder string
+	OrgID            string
 }
 
 type Redirect struct {
@@ -311,6 +359,7 @@ type Redirect struct {
 	TlsMode   string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type Registry struct {
@@ -321,6 +370,7 @@ type Registry struct {
 	Secret    string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type RegistryToken struct {
@@ -367,6 +417,7 @@ type S3Connection struct {
 	PathStyle int64
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type Session struct {
@@ -390,16 +441,18 @@ type Setting struct {
 }
 
 type User struct {
-	ID           string
-	Email        string
-	PasswordHash string
-	Role         string
-	CreatedAt    string
-	UpdatedAt    string
+	ID            string
+	Email         string
+	PasswordHash  string
+	Role          string
+	CreatedAt     string
+	UpdatedAt     string
+	PlatformAdmin int64
 }
 
 type UserInvite struct {
 	ID        string
+	OrgID     string
 	Email     string
 	Role      string
 	TokenHash string
@@ -421,4 +474,5 @@ type VolumeBackup struct {
 	Error          string
 	CreatedAt      string
 	FinishedAt     sql.NullString
+	OrgID          string
 }

@@ -20,6 +20,9 @@ import (
 )
 
 type Server struct {
+	// multiTenant: the panel is shared by organisations that must not reach the server
+	// itself (see scope.go). Off, everything works as for one company.
+	multiTenant    bool
 	store          *store.Store
 	accounts       *account.Service
 	log            *slog.Logger
@@ -98,6 +101,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.limit(s.authRate, s.handleLogin))
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", s.requireAuth(s.handleMe))
+	mux.HandleFunc("GET /api/orgs", s.requireAuth(s.handleListOrgs))
+	mux.HandleFunc("POST /api/orgs", s.requireAuth(sessionOnly(platformOnly(s.handleCreateOrg))))
+	mux.HandleFunc("GET /api/platform/orgs", s.requireAuth(platformOnly(s.handlePlatformOrgs)))
+	mux.HandleFunc("PUT /api/platform/orgs/{id}/status", s.requireAuth(sessionOnly(platformOnly(s.handleSetOrgStatus))))
 	mux.HandleFunc("GET /api/auth/methods", s.handleLoginMethods)
 	mux.HandleFunc("GET /api/auth/security", s.requireAuth(sessionOnly(s.handleSecuritySettings)))
 	mux.HandleFunc("GET /api/auth/sessions", s.requireAuth(sessionOnly(s.handleListSessions)))

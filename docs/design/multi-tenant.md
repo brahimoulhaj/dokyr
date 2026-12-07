@@ -68,6 +68,30 @@ Platform only: `settings` (split: platform settings stay here, organisation sett
 to `org_settings`), `cron_jobs`, `cron_job_runs`, `oauth_clients`, `users`, `sessions`,
 `passkeys`, `login_identities`.
 
+### As built (milestone 2)
+
+The organisation travels in the request context instead of a parameter on every store
+function (`store.WithOrg`, set once by `requireAuth`):
+
+- **Lists and creates** read it: lists return the organisation's rows, creates stamp it.
+  A context without one is the system's (deployer, proxy, scheduler): it sees everything.
+- **IDs a request names** are checked before any handler runs (`internal/api/scope.go`):
+  path wildcards by a rule per path prefix (404 when outside the organisation), IDs in a
+  JSON body by field name, case-insensitively (422, as for one that does not exist), and
+  a hostname another organisation routes is refused (409). A wildcard no rule names
+  answers 500, and `TestEveryRouteIsScoped` fails on it.
+- **Role** comes from `org_members`. Tokens, OAuth grants (MCP) and CLI tokens act in the
+  organisation they were approved in. Browsers pick theirs with a cookie (`X-Org` for
+  other clients). Platform admins act as owners anywhere.
+- **Alerts** only reach the event's organisation; usage rules only watch its resources.
+- `DOKYR_MULTI_TENANT=1` makes the server's own routes (scope.go `platformPrefixes`)
+  platform-admin only. Off, a panel works as before with its one organisation.
+- `TestOrganizationsAreIsolated` covers paths, bodies, lists, search, events, tokens,
+  cookies, platform routes and suspension.
+
+Not yet: project and notification channel names are unique across organisations,
+per-organisation networks and runtime (milestone 4), sign-up (milestone 3).
+
 ### The one rule that keeps it safe
 
 **A store function that reads or writes something an organisation owns takes the

@@ -37,6 +37,7 @@ type OAuthGrant struct {
 	ID               string
 	ClientID         string
 	ClientName       string
+	OrgID            string // the organisation it acts in
 	UserID           string
 	Scope            string
 	Resource         string
@@ -98,7 +99,8 @@ func (s *Store) GetOAuthClient(ctx context.Context, clientID string) (OAuthClien
 	return c, nil
 }
 
-// CreateOAuthGrant records an approval with its first token pair. Grants whose refresh
+// CreateOAuthGrant records an approval, in the organisation ctx is scoped to, with its
+// first token pair. Grants whose refresh
 // token has expired are dropped on the way: nothing can bring them back.
 func (s *Store) CreateOAuthGrant(ctx context.Context, clientID, userID, scope, resource string, t OAuthTokens) (OAuthGrant, error) {
 	ts := now()
@@ -106,23 +108,24 @@ func (s *Store) CreateOAuthGrant(ctx context.Context, clientID, userID, scope, r
 		return OAuthGrant{}, err
 	}
 	gid := id.New()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_grants (id, client_id, user_id, scope, resource, access_hash, access_expires_at,
-		refresh_hash, refresh_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		gid, clientID, userID, scope, resource, t.AccessHash, fmtTime(t.AccessExpiresAt), t.RefreshHash, fmtTime(t.RefreshExpiresAt), ts, ts)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_grants (id, org_id, client_id, user_id, scope, resource, access_hash, access_expires_at,
+		refresh_hash, refresh_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		gid, ownerOrg(ctx), clientID, userID, scope, resource, t.AccessHash, fmtTime(t.AccessExpiresAt), t.RefreshHash, fmtTime(t.RefreshExpiresAt), ts, ts)
 	if err != nil {
 		return OAuthGrant{}, err
 	}
 	return s.oauthGrant(ctx, `g.id = ?`, gid)
 }
 
-// OAuthAccess returns the grant holding this access token and its user. It answers
-// ErrNotFound for an unknown or expired token alike.
+// OAuthAccess returns the grant holding this access token and its user, with the role
+// they have in the grant's organisation. It answers ErrNotFound for an unknown or expired
+// token alike.
 func (s *Store) OAuthAccess(ctx context.Context, accessHash string) (OAuthGrant, User, error) {
 	g, err := s.oauthGrant(ctx, `g.access_hash = ? AND g.access_expires_at > ?`, accessHash, now())
 	if err != nil {
 		return OAuthGrant{}, User{}, err
 	}
-	u, err := s.GetUserByID(ctx, g.UserID)
+	u, err := s.GetUserByID(WithOrg(ctx, g.OrgID), g.UserID)
 	if err != nil {
 		return OAuthGrant{}, User{}, err
 	}
@@ -177,9 +180,11 @@ func (s *Store) RevokeOAuthToken(ctx context.Context, clientID, tokenHash string
 	return err
 }
 
-// ListOAuthGrants returns a user's connected applications, newest first.
+// ListOAuthGrants returns a user's connected applications in the organisation ctx is
+// scoped to, newest first.
 func (s *Store) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error) {
-	rows, err := s.db.QueryContext(ctx, oauthGrantSelect+` WHERE g.user_id = ? ORDER BY g.created_at DESC, g.id DESC`, userID)
+	rows, err := s.db.QueryContext(ctx, oauthGrantSelect+` WHERE g.user_id = ? AND g.org_id = ?
+		ORDER BY g.created_at DESC, g.id DESC`, userID, ownerOrg(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +220,7 @@ func (s *Store) TouchOAuthGrant(ctx context.Context, grantID string) error {
 	return err
 }
 
-const oauthGrantSelect = `SELECT g.id, g.client_id, c.name, g.user_id, g.scope, g.resource, g.access_expires_at,
+const oauthGrantSelect = `SELECT g.id, g.client_id, c.name, g.org_id, g.user_id, g.scope, g.resource, g.access_expires_at,
 	g.refresh_expires_at, g.last_used_at, g.created_at FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id`
 
 func (s *Store) oauthGrant(ctx context.Context, where string, args ...any) (OAuthGrant, error) {
@@ -230,7 +235,7 @@ func scanOAuthGrant(row interface{ Scan(...any) error }) (OAuthGrant, error) {
 	var g OAuthGrant
 	var access, refresh, created string
 	var lastUsed sql.NullString
-	if err := row.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.UserID, &g.Scope, &g.Resource, &access, &refresh, &lastUsed, &created); err != nil {
+	if err := row.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.OrgID, &g.UserID, &g.Scope, &g.Resource, &access, &refresh, &lastUsed, &created); err != nil {
 		return OAuthGrant{}, err
 	}
 	g.AccessExpiresAt, g.RefreshExpiresAt, g.CreatedAt = parseTime(access), parseTime(refresh), parseTime(created)

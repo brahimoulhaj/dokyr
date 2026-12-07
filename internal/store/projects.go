@@ -66,8 +66,8 @@ func scanProject(row scanner) (Project, error) {
 func (s *Store) CreateProject(ctx context.Context, name, description string) (Project, error) {
 	pid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		pid, name, description, ts, ts)
+		`INSERT INTO projects (id, org_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		pid, ownerOrg(ctx), name, description, ts, ts)
 	if err != nil {
 		return Project{}, conflict(err)
 	}
@@ -79,7 +79,7 @@ func (s *Store) GetProject(ctx context.Context, projectID string) (Project, erro
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, projectSelect+` ORDER BY p.name COLLATE NOCASE`)
+	rows, err := s.db.QueryContext(ctx, projectSelect+` WHERE (? = '' OR p.org_id = ?) ORDER BY p.name COLLATE NOCASE`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}

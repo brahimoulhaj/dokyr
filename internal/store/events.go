@@ -18,15 +18,28 @@ type Event struct {
 	TargetID   string
 	TargetName string
 	Detail     string
-	CreatedAt  time.Time
+	// OrgID is the organisation it happened in; "" for the server's own events (updates,
+	// host disk, panel backups). Left empty, AddEvent takes it from the context or, for
+	// background work, from the target.
+	OrgID     string
+	CreatedAt time.Time
 }
 
+// eventTargets are the target types whose organisation AddEvent can find.
+var eventTargets = map[string]string{"app": KindApp, "database": KindDatabase, "project": KindProject, "deployment": KindDeployment}
+
 func (s *Store) AddEvent(ctx context.Context, e Event) error {
+	if e.OrgID == "" {
+		e.OrgID = OrgFrom(ctx)
+	}
+	if kind, ok := eventTargets[e.TargetType]; ok && e.OrgID == "" && e.TargetID != "" {
+		e.OrgID, _ = s.OrgOf(ctx, kind, e.TargetID) // a deleted target leaves it the server's
+	}
 	ts := now()
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO events (id, user_id, actor, action, target_type, target_id, target_name, detail, created_at, updated_at)
-		VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id.New(), e.UserID, e.Actor, e.Action, e.TargetType, e.TargetID, e.TargetName, e.Detail, ts, ts)
+		INSERT INTO events (id, org_id, user_id, actor, action, target_type, target_id, target_name, detail, created_at, updated_at)
+		VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id.New(), e.OrgID, e.UserID, e.Actor, e.Action, e.TargetType, e.TargetID, e.TargetName, e.Detail, ts, ts)
 	if err == nil && s.eventHook != nil {
 		e.CreatedAt = parseTime(ts)
 		s.eventHook(e)
@@ -34,11 +47,11 @@ func (s *Store) AddEvent(ctx context.Context, e Event) error {
 	return err
 }
 
-// ListEvents returns the newest first.
+// ListEvents returns the newest first: the organisation's, for a context scoped to one.
 func (s *Store) ListEvents(ctx context.Context, limit int) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, COALESCE(user_id, ''), actor, action, target_type, target_id, target_name, detail, created_at
-		FROM events ORDER BY id DESC LIMIT ?`, limit)
+		FROM events WHERE (? = '' OR org_id = ?) ORDER BY id DESC LIMIT ?`, OrgFrom(ctx), OrgFrom(ctx), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +95,7 @@ type EventQuery struct {
 
 // SearchEvents returns one page of matching events, newest first, and how many match.
 func (s *Store) SearchEvents(ctx context.Context, q EventQuery) ([]Event, int, error) {
-	where, args := []string{"1=1"}, []any{}
+	where, args := []string{"(? = '' OR org_id = ?)"}, inOrg(ctx)
 	if t := strings.TrimSpace(q.Text); t != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(t)) + "%"
 		where = append(where, `(lower(actor) LIKE ? ESCAPE '\' OR lower(action) LIKE ? ESCAPE '\' OR lower(target_name) LIKE ? ESCAPE '\' OR lower(detail) LIKE ? ESCAPE '\')`)

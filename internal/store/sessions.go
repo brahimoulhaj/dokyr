@@ -92,12 +92,11 @@ func (s *Store) DeleteOtherSessions(ctx context.Context, userID, currentHash str
 	return err
 }
 
-// SessionUser returns the user owning an unexpired session, or ErrNotFound.
+// SessionUser returns the user owning an unexpired session, or ErrNotFound. Their role
+// is the one in the organisation ctx is scoped to (the default one for the system).
 func (s *Store) SessionUser(ctx context.Context, tokenHash string) (User, error) {
-	return scanUser(s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.email, u.password_hash, u.role, u.created_at, u.updated_at
-		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, now()))
+	return scanUser(s.db.QueryRowContext(ctx, userSelect+`
+		JOIN sessions s ON s.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ?`, ownerOrg(ctx), tokenHash, now()))
 }
 
 func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {

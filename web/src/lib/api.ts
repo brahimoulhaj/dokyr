@@ -99,6 +99,10 @@ export const dockerMetricsQuery = {
 }
 export type Role = 'owner' | 'admin' | 'maintainer'
 export type User = { id: string; email: string; role: Role; created_at: string }
+/** An organisation: one customer of the panel. `role` is the signed-in user's in it. */
+export type Org = { id: string; name: string; slug: string; status: 'active' | 'suspended'; role?: Role; created_at: string }
+/** Who is signed in: their role in `org`, where the panel acts, and their other organisations. */
+export type Me = User & { platform_admin: boolean; org: Org; orgs: Org[] }
 /** A pending invitation; `token` (the secret of its link) only in the response that creates it. */
 export type Invite = { id: string; email: string; role: Role; expires_at: string; created_at: string; expired: boolean; token?: string; emailed?: boolean; email_error?: string }
 export const inviteMailQuery = { queryKey: ['invites', 'mail'] as const, queryFn: () => api<{ available: boolean; channel: string }>('/invites/mail') }
@@ -130,9 +134,9 @@ export const cronRunsQuery = (id: string) => ({ queryKey: ['cron-jobs', id, 'run
 // Resolves to null when signed out, so "no session" is data rather than an error.
 export const meQuery = {
   queryKey: ['me'] as const,
-  queryFn: async (): Promise<User | null> => {
+  queryFn: async (): Promise<Me | null> => {
     try {
-      return await api<User>('/auth/me')
+      return await api<Me>('/auth/me')
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return null
       throw e
