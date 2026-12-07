@@ -248,7 +248,10 @@ make capacity planning, pricing and the UI simple, like App Platform's instance 
 plans: id, name, price_month, currency,
        memory_mb, cpu, storage_gb, build_minutes_month,
        max_apps, max_databases, max_domains, max_members,
-       backups (bool), retention_days, public_db_ports (bool)
+       backups (bool), retention_days, public_db_ports (bool),
+       shared_db_count, shared_db_storage_mb, shared_db_connections,
+       redis_count, redis_memory_mb, own_db_instances (bool),
+       sizes (JSON list of allowed sizes), max_replicas
 organizations.plan_id
 ```
 
