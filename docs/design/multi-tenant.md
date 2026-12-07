@@ -318,6 +318,7 @@ Each one ends with tests that prove it, like the rest of the code base.
 1. **Spike (1 week)**: gVisor on the target server: an app, PostgreSQL and MariaDB
    under `runsc` (speed), rootless BuildKit under gVisor (works or not), egress rules.
    Decides the build design.
+   Script and first results: [`dev/spike`](../../dev/spike/README.md).
 2. **Organisations**: tables, migration, `orgFrom(ctx)`, org-filtered store, per-org
    roles, tokens and MCP grants in an organisation. The cross-organisation test over
    every route.
