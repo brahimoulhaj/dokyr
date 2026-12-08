@@ -18,7 +18,7 @@ import { SetupPage } from './routes/setup'
 import { InvitePage } from './routes/invite'
 import { DatabasesPage } from './routes/databases'
 import { DatabasePage, databaseTabs, type DatabaseTab } from './routes/database'
-import { MailPage } from './routes/mail'
+import { domainViews, MailPage, mailTabs, type DomainView, type MailTab } from './routes/mail'
 import { StoragePage, storageTabs, type StorageTab } from './routes/storage'
 import { BackupsPage, GitPage, TokensPage } from './routes/system-pages'
 import { CronJobsPage } from './routes/cron-jobs'
@@ -174,7 +174,11 @@ const registryRoute = createRoute({ getParentRoute: () => appRoute, path: '/regi
 const mailRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/mail',
-  validateSearch: (s: Record<string, unknown>): { domain?: string } => (typeof s.domain === 'string' ? { domain: s.domain } : {}),
+  validateSearch: (s: Record<string, unknown>): { tab?: MailTab; domain?: string; view?: DomainView } => ({
+    ...(mailTabs.includes(s.tab as MailTab) ? { tab: s.tab as MailTab } : {}),
+    ...(typeof s.domain === 'string' ? { domain: s.domain } : {}),
+    ...(domainViews.includes(s.view as DomainView) ? { view: s.view as DomainView } : {}),
+  }),
   component: MailPage,
 })
 const routingRoute = createRoute({ getParentRoute: () => appRoute, path: '/routing', component: RoutingPage })

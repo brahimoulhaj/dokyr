@@ -174,8 +174,23 @@ func (f *fakeStalwart) handle(name string, args map[string]any) any {
 }
 
 type fakeMail struct {
-	cl    *mail.Client
-	ready bool
+	cl      *mail.Client
+	ready   bool
+	store   *store.Store
+	webmail []bool
+}
+
+func (m *fakeMail) SetWebmail(ctx context.Context, on bool) error {
+	m.webmail = append(m.webmail, on)
+	if m.store == nil {
+		return nil
+	}
+	cfg, err := m.store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	cfg.Webmail = on
+	return m.store.SetMailServer(ctx, cfg)
 }
 
 func (m *fakeMail) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
@@ -313,6 +328,19 @@ func TestMail(t *testing.T) {
 	// Only the server's owner turns the mail server off: not B's admin, nor an admin of the first team.
 	b.must(403, "PUT", "/api/mail/server", map[string]any{"enabled": false})
 	e.join("ada@a.co", "admin").must(403, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	b.must(403, "PUT", "/api/mail/server", map[string]any{"enabled": true, "webmail": true})
+
+	// The webmail, on the mail hostname.
+	fm.store = e.srv.store
+	server = e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "webmail": true})
+	if server["webmail"] != true || server["webmail_url"] != "https://mail.panel.test/webmail/" || fmt.Sprint(fm.webmail) != "[true]" {
+		t.Fatalf("server = %v, webmail calls = %v", server, fm.webmail)
+	}
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true}) // unchanged
+	server = e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "webmail": false})
+	if server["webmail"] != false || fmt.Sprint(fm.webmail) != "[true false]" {
+		t.Fatalf("server = %v, webmail calls = %v", server, fm.webmail)
+	}
 
 	// A domain with mailboxes stays; without them it goes, on the server too.
 	e.must(409, "DELETE", "/api/mail/domains/"+dID, nil)

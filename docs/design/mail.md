@@ -1,6 +1,6 @@
 # Design: mail for every domain on the server
 
-Status: milestones 1 and 2 built (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
+Status: milestones 1 and 2 built, plus forwards, forward-only domains and the webmail (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
 mailbox belongs to one organisation.
 
 ## Goal
@@ -48,6 +48,8 @@ Tried on a real container, not just read:
 | Admin account id | Changes after the setup (`d333333` in bootstrap mode, then the admin's own): read from the session again |
 | App passwords | `x:AppPassword/set` with `accountId` = the mailbox's own id works as admin; the create answer holds `{id, secret: "app_…"}`, shown once. `/get ids:null` lists, destroy revokes. They log in over SMTP like the password |
 | Password change | Replacing `credentials` wipes the app passwords: the panel patches `credentials/<key>/secret` only |
+| Forwards | `x:MailingList {name, domainId, recipients: {addr: true}}` delivers to outside addresses too; `x:Domain.catchAllAddress` takes an outside address. No SRS: the return path stays the sender's, so DMARC passes at the receiver through the sender's DKIM |
+| DKIM rotation | `dkimManagement.rotateAfter` is 90 days by default, with new selectors: the panel sets it to 100 years so the records published by hand stay right |
 | Network name | The container has the mail hostname as a network alias, so apps on the shared network send to `<hostname>:587` and the certificate matches |
 
 ## How it fits the panel
@@ -153,6 +155,12 @@ disabled; its mail stays.
    app its own app password and sets `SMTP_HOST/PORT/SECURE/USER/PASSWORD/FROM`
    (`mail_app_links`); disconnecting or deleting the app revokes it. App passwords per
    mailbox, and "Send alerts" makes an email notification channel through the server.
+- **Built after milestone 2**: forwards and a catch-all per domain, forward-only domains
+  (no mailboxes), and the webmail: Roundcube (`roundcube/roundcubemail:1.6.12-apache`,
+  SQLite) on the mail hostname at `/webmail` (and `/`), reading over IMAP 993 and sending
+  over 587 on the mail hostname, so it needs the certificate to be a public one. The Mail
+  page has Domains and Server tabs; a domain has Mailboxes, Forwards, DNS records and
+  Settings.
 3. **Organisations**: domain ownership proof, Stalwart tenants, limits per plan,
    suspension.
 4. **Deliverability and extras**: PTR/blocklist/queue page, DMARC reports, outbound relay,

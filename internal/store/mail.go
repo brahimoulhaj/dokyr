@@ -35,12 +35,17 @@ type MailServerSettings struct {
 	CertificateID string `json:"certificate_id,omitempty"`
 	CertificateAt string `json:"certificate_at,omitempty"` // hash of the PEM pushed last
 	Submission    bool   `json:"submission,omitempty"`     // the 587 listener was added
+	// Webmail runs Roundcube on the mail hostname, at /webmail; WebmailKey encrypts the
+	// passwords it keeps in its sessions.
+	Webmail    bool   `json:"webmail,omitempty"`
+	WebmailKey string `json:"-"`
 }
 
 type storedMailServer struct {
 	MailServerSettings
 	SealedAdmin    string `json:"admin_secret,omitempty"`
 	SealedRecovery string `json:"recovery_secret,omitempty"`
+	SealedWebmail  string `json:"webmail_key,omitempty"`
 }
 
 func (s *Store) unseal(v string) (string, error) {
@@ -81,6 +86,9 @@ func (s *Store) GetMailServer(ctx context.Context) (MailServerSettings, error) {
 	if out.RecoverySecret, err = s.unseal(st.SealedRecovery); err != nil {
 		return out, err
 	}
+	if out.WebmailKey, err = s.unseal(st.SealedWebmail); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -91,6 +99,9 @@ func (s *Store) SetMailServer(ctx context.Context, in MailServerSettings) error 
 		return err
 	}
 	if st.SealedRecovery, err = s.seal(in.RecoverySecret); err != nil {
+		return err
+	}
+	if st.SealedWebmail, err = s.seal(in.WebmailKey); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(st)

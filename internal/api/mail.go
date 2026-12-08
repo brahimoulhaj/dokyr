@@ -25,6 +25,7 @@ type MailServer interface {
 	State(ctx context.Context) string
 	Client(ctx context.Context) (*mail.Client, error)
 	Host() string
+	SetWebmail(ctx context.Context, on bool) error
 }
 
 func (s *Server) SetMail(m MailServer) { s.mail = m }
@@ -38,6 +39,9 @@ type mailServerJSON struct {
 	LastError         string `json:"last_error,omitempty"`
 	Ports             []int  `json:"ports"`
 	InternalHost      string `json:"internal_host"` // what apps on the server send to
+	Webmail           bool   `json:"webmail"`
+	WebmailURL        string `json:"webmail_url,omitempty"`
+	WebmailState      string `json:"webmail_state,omitempty"` // the container's
 }
 
 func (s *Server) requireMail(w http.ResponseWriter) bool {
@@ -96,6 +100,15 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 		// The container answers to its hostname on the shared network too, and its certificate matches it.
 		out.InternalHost = cfg.Hostname
 	}
+	if cfg.Enabled && cfg.Webmail {
+		out.Webmail = true
+		out.WebmailURL = "https://" + cfg.Hostname + mail.WebmailPath + "/"
+		if ws, ok := s.mail.(interface {
+			WebmailState(context.Context) string
+		}); ok {
+			out.WebmailState = ws.WebmailState(ctx)
+		}
+	}
 	if !cfg.Enabled {
 		out.Status = ""
 	}
@@ -116,6 +129,7 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Enabled  bool   `json:"enabled"`
 		Hostname string `json:"hostname"`
+		Webmail  *bool  `json:"webmail"` // left out: unchanged
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -165,11 +179,20 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := s.mail.Install(ctx, in.Hostname); err != nil {
-		s.internal(w, "mail server settings", err)
-		return
+	if !cfg.Enabled {
+		if _, err := s.mail.Install(ctx, in.Hostname); err != nil {
+			s.internal(w, "mail server settings", err)
+			return
+		}
+		s.audit(r, "mail.server.install", "mail_server", "", in.Hostname, "")
 	}
-	s.audit(r, "mail.server.install", "mail_server", "", in.Hostname, "")
+	if in.Webmail != nil && *in.Webmail != cfg.Webmail {
+		if err := s.mail.SetWebmail(ctx, *in.Webmail); err != nil {
+			s.internal(w, "mail server settings", err)
+			return
+		}
+		s.audit(r, map[bool]string{true: "mail.webmail.enable", false: "mail.webmail.disable"}[*in.Webmail], "mail_server", "", in.Hostname, "")
+	}
 	s.applyProxy(ctx) // the mail host gets its certificate from the proxy
 	s.applyMail()
 	s.handleGetMailServer(w, r)

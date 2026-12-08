@@ -34,7 +34,7 @@ var Ports = []int{25, 465, 587, 993}
 
 // IsMail reports whether a managed container is the mail server.
 func IsMail(kind executor.Kind, id string) bool {
-	return kind == executor.KindService && id == resourceID
+	return kind == executor.KindService && (id == resourceID || id == webmailResourceID)
 }
 
 // Options configure the mail server.
@@ -44,6 +44,8 @@ type Options struct {
 	Log      *slog.Logger
 	Name     string // container name; also its host name on the shared network
 	Image    string
+	// WebmailImage overrides the webmail's image (WebmailImage).
+	WebmailImage string
 	// Volumes keep the configuration (/etc/stalwart) and the mail (/var/lib/stalwart).
 	ConfigVolume, DataVolume string
 	// ProxyDir is the proxy's folder, where Caddy keeps the certificate of the mail host.
@@ -194,6 +196,9 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		return fmt.Errorf("a container named %s exists and is not managed by this panel; remove or rename it", s.opts.Name)
 	}
 	if !cfg.Enabled {
+		if err := s.removeWebmail(ctx); err != nil {
+			return err
+		}
 		if found {
 			s.opts.Log.Info("mail server turned off; removing its container (the mail stays in its volumes)")
 			return ex.RemoveContainer(ctx, c.ID, true)
@@ -254,7 +259,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		}
 		s.dkimKept = true
 	}
-	return nil
+	return s.applyWebmail(ctx, cfg)
 }
 
 // ensure leaves a running container with the wanted spec alone, starts a stopped one and

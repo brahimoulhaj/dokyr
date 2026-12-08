@@ -267,7 +267,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		AdminPort:     cfg.Proxy.AdminPort,
 		PanelUpstream: panelUpstream(cfg),
 		PanelToken:    proxyToken,
-		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port)),
+		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port), brand.Slug+"-mail-webmail:80"),
 	})
 	if err != nil {
 		return err
@@ -542,7 +542,7 @@ func knownResource(st *store.Store) func(ctx context.Context, kind executor.Kind
 
 // proxySource reads the routing state from the database: the panel's own domain and one
 // site per project domain with its path routes, and the built-in registry when on.
-func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(context.Context) (proxy.Config, error) {
+func proxySource(st *store.Store, registryUpstream, s3Upstream, webmailUpstream string) func(context.Context) (proxy.Config, error) {
 	return func(ctx context.Context) (proxy.Config, error) {
 		domain, _, err := st.GetSetting(ctx, store.SettingPanelDomain)
 		if err != nil {
@@ -606,6 +606,13 @@ func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(cont
 		// mail server reads; nothing is served there (503).
 		if ms, err := st.GetMailServer(ctx); err != nil {
 			return proxy.Config{}, err
+		} else if ms.Enabled && ms.Hostname != "" && ms.Webmail {
+			// With the webmail: Roundcube at /webmail, and at / too so the bare name opens it.
+			up := []string{webmailUpstream} // the mail container's name + "-webmail"
+			cfg.Sites = append(cfg.Sites, proxy.Site{Host: ms.Hostname, Paths: []proxy.Path{
+				{ID: "webmail", Prefix: mail.WebmailPath, Strip: true, Upstreams: up},
+				{ID: "webmail-root", Prefix: "/", Upstreams: up},
+			}})
 		} else if ms.Enabled && ms.Hostname != "" {
 			cfg.Routes = append(cfg.Routes, proxy.Route{ID: "mail", Hosts: []string{ms.Hostname}})
 		}

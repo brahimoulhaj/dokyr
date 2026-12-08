@@ -106,6 +106,54 @@ func TestOffRemovesContainerKeepsVolumes(t *testing.T) {
 	}
 }
 
+func TestWebmail(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Name: "p-mail", ConfigVolume: "e", DataVolume: "d"})
+	ctx := context.Background()
+	if err := s.SetWebmail(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := st.GetMailServer(ctx)
+	if err != nil || !cfg.Webmail || len(cfg.WebmailKey) != 24 {
+		t.Fatalf("settings %+v %v", cfg, err)
+	}
+	cfg.Hostname = "mail.example.com"
+	spec := s.webmailSpec(cfg)
+	if spec.Name != "p-mail-webmail" || spec.Image != WebmailImage || spec.Env["ROUNDCUBEMAIL_DEFAULT_HOST"] != "ssl://mail.example.com" ||
+		spec.Env["ROUNDCUBEMAIL_SMTP_SERVER"] != "tls://mail.example.com" || spec.Env["ROUNDCUBEMAIL_REQUEST_PATH"] != "/webmail/" ||
+		spec.Env["ROUNDCUBEMAIL_DES_KEY"] != cfg.WebmailKey || len(spec.Ports) != 0 || !IsMail(spec.Kind, spec.ResourceID) {
+		t.Fatalf("spec %+v", spec)
+	}
+	if s.WebmailUpstream() != "p-mail-webmail:80" {
+		t.Fatal(s.WebmailUpstream())
+	}
+	// Started when on, removed when off, and with the mail server.
+	if err := s.applyWebmail(ctx, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.WebmailState(ctx) == "missing" {
+		t.Fatal("webmail not started")
+	}
+	cfg.Webmail = false
+	if err := s.applyWebmail(ctx, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.WebmailState(ctx) != "missing" {
+		t.Fatal("webmail kept while off")
+	}
+	cfg.Webmail = true
+	_ = s.applyWebmail(ctx, &cfg)
+	if err := s.Disable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s.WebmailState(ctx) != "missing" {
+		t.Fatal("webmail kept with the mail server off")
+	}
+}
+
 func selfSigned(t *testing.T, host string) (certPEM, keyPEM []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
