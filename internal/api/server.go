@@ -14,6 +14,7 @@ import (
 	"panel/internal/brand"
 	"panel/internal/database"
 	"panel/internal/gitsource"
+	"panel/internal/mail"
 	"panel/internal/proxy"
 	"panel/internal/storage"
 	"panel/internal/store"
@@ -55,6 +56,7 @@ type Server struct {
 	notifier       Notifier
 	panelBackups   PanelBackups
 	objectStore    ObjectStore
+	mail           MailServer
 	authPublicURL  string
 	loginFlows     loginFlows
 	cliGrants      cliGrants    // remote CLI sign-ins waiting for their exchange
@@ -67,6 +69,7 @@ type Server struct {
 
 	// Seams for tests.
 	lookupHost  func(ctx context.Context, host string) ([]string, error)
+	mailDNS     func(ctx context.Context, rec mail.Record) (status string, found []string)
 	serverAddrs func() []string
 }
 
@@ -85,7 +88,10 @@ func New(st *store.Store, accounts *account.Service, log *slog.Logger, version s
 		logPoll: 300 * time.Millisecond,
 		stop:    make(chan struct{}),
 
-		lookupHost:  net.DefaultResolver.LookupHost,
+		lookupHost: net.DefaultResolver.LookupHost,
+		mailDNS: func(ctx context.Context, rec mail.Record) (string, []string) {
+			return lookupMailRecord(ctx, net.DefaultResolver, rec)
+		},
 		serverAddrs: publicAddrs,
 		s3Test:      storage.Test,
 	}
@@ -200,6 +206,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/registries", s.requireAuth(s.handleListRegistries))
 	mux.HandleFunc("POST /api/registries", s.requireAuth(s.handleAddRegistry))
 	mux.HandleFunc("DELETE /api/registries/{id}", s.requireAuth(s.handleDeleteRegistry))
+	mux.HandleFunc("GET /api/mail/server", s.requireAuth(s.handleGetMailServer))
+	mux.HandleFunc("PUT /api/mail/server", s.requireAuth(sessionOnly(adminOnly(s.handlePutMailServer))))
+	mux.HandleFunc("GET /api/mail/domains", s.requireAuth(s.handleListMailDomains))
+	mux.HandleFunc("POST /api/mail/domains", s.requireAuth(adminOnly(s.handleCreateMailDomain)))
+	mux.HandleFunc("GET /api/mail/domains/{id}", s.requireAuth(s.handleGetMailDomain))
+	mux.HandleFunc("DELETE /api/mail/domains/{id}", s.requireAuth(adminOnly(s.handleDeleteMailDomain)))
+	mux.HandleFunc("GET /api/mail/domains/{id}/accounts", s.requireAuth(s.handleListMailAccounts))
+	mux.HandleFunc("POST /api/mail/domains/{id}/accounts", s.requireAuth(adminOnly(s.handleCreateMailAccount)))
+	mux.HandleFunc("PATCH /api/mail/accounts/{id}", s.requireAuth(adminOnly(s.handleUpdateMailAccount)))
+	mux.HandleFunc("PUT /api/mail/accounts/{id}/password", s.requireAuth(adminOnly(s.handleSetMailPassword)))
+	mux.HandleFunc("DELETE /api/mail/accounts/{id}", s.requireAuth(adminOnly(s.handleDeleteMailAccount)))
 	mux.HandleFunc("GET /api/object-store", s.requireAuth(s.handleGetObjectStore))
 	mux.HandleFunc("PUT /api/object-store", s.requireAuth(sessionOnly(adminOnly(s.handlePutObjectStore))))
 	mux.HandleFunc("GET /api/object-store/buckets", s.requireAuth(s.handleListBuckets))

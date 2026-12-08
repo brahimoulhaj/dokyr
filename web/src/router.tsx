@@ -18,6 +18,7 @@ import { SetupPage } from './routes/setup'
 import { InvitePage } from './routes/invite'
 import { DatabasesPage } from './routes/databases'
 import { DatabasePage, databaseTabs, type DatabaseTab } from './routes/database'
+import { MailPage } from './routes/mail'
 import { StoragePage, storageTabs, type StorageTab } from './routes/storage'
 import { BackupsPage, GitPage, TokensPage } from './routes/system-pages'
 import { CronJobsPage } from './routes/cron-jobs'
@@ -170,6 +171,12 @@ const databaseRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { tab?: DatabaseTab } => (databaseTabs.includes(s.tab as DatabaseTab) ? { tab: s.tab as DatabaseTab } : {}),
 })
 const registryRoute = createRoute({ getParentRoute: () => appRoute, path: '/registry', component: RegistryPage })
+const mailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/mail',
+  validateSearch: (s: Record<string, unknown>): { domain?: string } => (typeof s.domain === 'string' ? { domain: s.domain } : {}),
+  component: MailPage,
+})
 const routingRoute = createRoute({ getParentRoute: () => appRoute, path: '/routing', component: RoutingPage })
 // Routing used to be the Domains page; old links and bookmarks still say /domains.
 const domainsRoute = createRoute({
@@ -245,7 +252,7 @@ const routeTree = rootRoute.addChildren([
   cliAuthorizeRoute,
   oauthAuthorizeRoute,
   onboardingRoute,
-  appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, routingRoute, domainsRoute,
+  appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, mailRoute, routingRoute, domainsRoute,
     builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute]),
 ])
 

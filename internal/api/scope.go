@@ -62,6 +62,8 @@ var scopeRules = []scopeRule{
 	{"/api/tokens/{id}", "id", store.KindAPIToken},
 	{"/api/oauth/grants/{id}", "id", store.KindOAuthGrant},
 	{"/api/invites/{id}", "id", store.KindInvite},
+	{"/api/mail/domains/{id}", "id", store.KindMailDomain},
+	{"/api/mail/accounts/{id}", "id", store.KindMailAccount},
 	{"/api/users/{id}", "id", kindMember},
 	{"/api/auth/sessions/{id}", "id", kindSelf},
 	{"/api/auth/passkeys/{id}", "id", kindSelf},
@@ -79,7 +81,7 @@ var platformPrefixes = []string{
 
 // platformWrites are readable by everyone (the web app shows them) but changed by platform
 // admins only.
-var platformWrites = []string{"/api/settings/panel", "/api/settings/builds"}
+var platformWrites = []string{"/api/settings/panel", "/api/settings/builds", "/api/mail/server"}
 
 // bodyKinds are the JSON fields, anywhere in a request body, that name a resource.
 var bodyKinds = map[string][]string{

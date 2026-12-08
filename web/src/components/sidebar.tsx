@@ -12,6 +12,7 @@ import { GitBranch } from '@phosphor-icons/react/dist/csr/GitBranch'
 import { Key } from '@phosphor-icons/react/dist/csr/Key'
 import { Vault } from '@phosphor-icons/react/dist/csr/Vault'
 import { HardDrives } from '@phosphor-icons/react/dist/csr/HardDrives'
+import { EnvelopeSimple } from '@phosphor-icons/react/dist/csr/EnvelopeSimple'
 import { Package } from '@phosphor-icons/react/dist/csr/Package'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour'
@@ -89,6 +90,7 @@ export function Sidebar() {
 
       <Group label={ts.groupInfrastructure}>
         <NavItem to="/routing" icon={Globe} label={t.routing.title} trailing={<Count n={routes.data && routesByHost(routes.data).length} />} />
+        <NavItem to="/mail" icon={EnvelopeSimple} label={t.mail.title} />
         <NavItem to="/storage" icon={HardDrives} label={ts.storage} trailing={store.data && <StorageState enabled={store.data.enabled} state={store.data.state} />} />
         <NavItem to="/registry" icon={Package} label={ts.registry} trailing={<Count n={registries.isSuccess ? registryCount : undefined} />} />
         <NavItem to="/git" icon={GitBranch} label={t.settingsGit.title} trailing={<Count n={gitSources.data?.length} />} />
@@ -134,7 +136,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-type To = '/' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/storage' | '/routing' | '/git' | '/backups' | '/tokens' | '/cron'
+type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/storage' | '/routing' | '/git' | '/backups' | '/tokens' | '/cron'
 
 // Each item's icon is drawn outlined, and solid (fill weight) while its page is open.
 function NavItem({ to, icon: ItemIcon, label, exact, trailing }: { to: To; icon: Icon; label: string; exact?: boolean; trailing?: ReactNode }) {

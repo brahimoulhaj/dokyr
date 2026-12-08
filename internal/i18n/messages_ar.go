@@ -397,5 +397,18 @@ func init() {
 		"the config must be at most 4 MiB": "يجب ألا يتجاوز حجم الإعدادات 4 ميبيبايت",
 		"request body must be valid JSON: {\"config\": <config-captain.json>}": "يجب أن يكون جسم الطلب JSON صالحًا: {\"config\": <config-captain.json>}",
 		"The pull failed (%v); deploying the copy of %s already on the server": "فشل السحب (%v)؛ يتم نشر نسخة %s الموجودة على الخادم",
+		"the mail server's hostname cannot change after it is installed":       "لا يمكن تغيير اسم مضيف خادم البريد بعد تثبيته",
+		"hostname must be a hostname of its own like mail.example.com":         "يجب أن يكون اسم المضيف اسمًا خاصًا به مثل mail.example.com",
+		"this hostname is already used by the panel or an app":                 "اسم المضيف هذا مستخدم بالفعل من اللوحة أو تطبيق",
+		"name must be a domain like example.com":                               "يجب أن يكون الاسم نطاقًا مثل example.com",
+		"this is the mail server's own hostname":                               "هذا هو اسم مضيف خادم البريد نفسه",
+		"this domain is already added":                                         "هذا النطاق مضاف بالفعل",
+		"delete the domain's mailboxes first":                                  "احذف صناديق بريد النطاق أولًا",
+		"the mail server is not available":                                     "خادم البريد غير متاح",
+		"local_part must be the part before the @, like anna":                  "يجب أن يكون local_part الجزء قبل @، مثل anna",
+		"this address is already used on the domain":                           "هذا العنوان مستخدم بالفعل على النطاق",
+		"the address cannot change; set the password with PUT /password":       "لا يمكن تغيير العنوان؛ عيّن كلمة المرور عبر PUT /password",
+		"the mail server is not installed or not ready yet":                    "خادم البريد غير مثبّت أو غير جاهز بعد",
+		"the mail server does not answer":                                      "خادم البريد لا يستجيب",
 	}
 }

@@ -397,5 +397,18 @@ func init() {
 		"the config must be at most 4 MiB": "la configuración debe ocupar como máximo 4 MiB",
 		"request body must be valid JSON: {\"config\": <config-captain.json>}": "el cuerpo de la solicitud debe ser JSON válido: {\"config\": <config-captain.json>}",
 		"The pull failed (%v); deploying the copy of %s already on the server": "La descarga falló (%v); se despliega la copia de %s que ya está en el servidor",
+		"the mail server's hostname cannot change after it is installed":       "el nombre de host del servidor de correo no puede cambiar una vez instalado",
+		"hostname must be a hostname of its own like mail.example.com":         "el nombre de host debe ser uno propio, como mail.example.com",
+		"this hostname is already used by the panel or an app":                 "este nombre de host ya lo usa el panel o una aplicación",
+		"name must be a domain like example.com":                               "el nombre debe ser un dominio como example.com",
+		"this is the mail server's own hostname":                               "es el nombre de host del propio servidor de correo",
+		"this domain is already added":                                         "este dominio ya está añadido",
+		"delete the domain's mailboxes first":                                  "elimina primero los buzones del dominio",
+		"the mail server is not available":                                     "el servidor de correo no está disponible",
+		"local_part must be the part before the @, like anna":                  "local_part debe ser la parte antes de la @, como anna",
+		"this address is already used on the domain":                           "esta dirección ya se usa en el dominio",
+		"the address cannot change; set the password with PUT /password":       "la dirección no puede cambiar; define la contraseña con PUT /password",
+		"the mail server is not installed or not ready yet":                    "el servidor de correo no está instalado o aún no está listo",
+		"the mail server does not answer":                                      "el servidor de correo no responde",
 	}
 }

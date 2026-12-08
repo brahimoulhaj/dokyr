@@ -1,0 +1,294 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"panel/internal/id"
+)
+
+const settingMailServer = "mail_server"
+
+// Mail server states.
+const (
+	MailOff        = ""           // never installed, or removed
+	MailInstalling = "installing" // container started, first setup not done
+	MailReady      = "ready"
+	MailFailed     = "failed" // see LastError; the next Apply tries again
+)
+
+// MailServerSettings are the panel's mail server (Stalwart). The secrets are sealed at rest.
+type MailServerSettings struct {
+	Enabled   bool   `json:"enabled"`
+	Status    string `json:"status"`
+	Hostname  string `json:"hostname"` // mail.<panel domain>: the MX of every domain
+	LastError string `json:"last_error,omitempty"`
+	// AdminUser is the admin the first setup made; the panel manages the server as it.
+	AdminUser   string `json:"admin_user,omitempty"`
+	AdminSecret string `json:"-"`
+	// RecoverySecret logs in while the server is in bootstrap mode, before AdminUser exists.
+	RecoverySecret string `json:"-"`
+	// What the panel has set on the server, so it does each once.
+	CertificateID string `json:"certificate_id,omitempty"`
+	CertificateAt string `json:"certificate_at,omitempty"` // hash of the PEM pushed last
+	Submission    bool   `json:"submission,omitempty"`     // the 587 listener was added
+}
+
+type storedMailServer struct {
+	MailServerSettings
+	SealedAdmin    string `json:"admin_secret,omitempty"`
+	SealedRecovery string `json:"recovery_secret,omitempty"`
+}
+
+func (s *Store) unseal(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if s.box == nil {
+		return "", errors.New("mail server: no encryption key loaded")
+	}
+	plain, err := s.box.Decrypt(v)
+	return string(plain), err
+}
+
+func (s *Store) seal(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	if s.box == nil {
+		return "", errors.New("mail server: no encryption key loaded")
+	}
+	return s.box.Encrypt([]byte(v))
+}
+
+// GetMailServer returns the saved settings; the zero value (off) when never saved.
+func (s *Store) GetMailServer(ctx context.Context) (MailServerSettings, error) {
+	raw, ok, err := s.GetSetting(ctx, settingMailServer)
+	if err != nil || !ok {
+		return MailServerSettings{}, err
+	}
+	var st storedMailServer
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return MailServerSettings{}, err
+	}
+	out := st.MailServerSettings
+	if out.AdminSecret, err = s.unseal(st.SealedAdmin); err != nil {
+		return out, err
+	}
+	if out.RecoverySecret, err = s.unseal(st.SealedRecovery); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (s *Store) SetMailServer(ctx context.Context, in MailServerSettings) error {
+	st := storedMailServer{MailServerSettings: in}
+	var err error
+	if st.SealedAdmin, err = s.seal(in.AdminSecret); err != nil {
+		return err
+	}
+	if st.SealedRecovery, err = s.seal(in.RecoverySecret); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return s.SetSetting(ctx, settingMailServer, string(raw))
+}
+
+// MailDomain is a domain an organisation receives and sends mail for.
+type MailDomain struct {
+	ID         string    `json:"id"`
+	OrgID      string    `json:"org_id"`
+	Name       string    `json:"name"`
+	StalwartID string    `json:"-"`
+	VerifiedAt string    `json:"verified_at,omitempty"`
+	Accounts   int       `json:"accounts"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+const mailDomainCols = `d.id, d.org_id, d.name, d.stalwart_id, d.verified_at, d.created_at,
+	(SELECT COUNT(*) FROM mail_accounts a WHERE a.domain_id = d.id)`
+
+func scanMailDomain(row scanner) (MailDomain, error) {
+	var d MailDomain
+	var created string
+	err := row.Scan(&d.ID, &d.OrgID, &d.Name, &d.StalwartID, &d.VerifiedAt, &created, &d.Accounts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MailDomain{}, ErrNotFound
+	}
+	d.CreatedAt = parseTime(created)
+	return d, err
+}
+
+// CreateMailDomain records a domain for the organisation of ctx. ErrConflict when the
+// name is taken, by any organisation.
+func (s *Store) CreateMailDomain(ctx context.Context, name, stalwartID string) (MailDomain, error) {
+	did, ts := id.New(), now()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO mail_domains (id, org_id, name, stalwart_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		did, ownerOrg(ctx), name, stalwartID, ts, ts)
+	if err != nil {
+		return MailDomain{}, conflict(err)
+	}
+	return s.GetMailDomain(ctx, did)
+}
+
+func (s *Store) GetMailDomain(ctx context.Context, domainID string) (MailDomain, error) {
+	return scanMailDomain(s.db.QueryRowContext(ctx, `SELECT `+mailDomainCols+` FROM mail_domains d WHERE d.id = ?`, domainID))
+}
+
+// MailDomainByName finds a domain of any organisation.
+func (s *Store) MailDomainByName(ctx context.Context, name string) (MailDomain, error) {
+	return scanMailDomain(s.db.QueryRowContext(ctx, `SELECT `+mailDomainCols+` FROM mail_domains d WHERE d.name = ?`, name))
+}
+
+// ListMailDomains lists the domains of the organisation of ctx (all of them for the system).
+func (s *Store) ListMailDomains(ctx context.Context) ([]MailDomain, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+mailDomainCols+` FROM mail_domains d WHERE (? = '' OR d.org_id = ?) ORDER BY d.name`, inOrg(ctx)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailDomain{}
+	for rows.Next() {
+		d, err := scanMailDomain(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// DeleteMailDomain refuses with ErrConflict while the domain has mailboxes.
+func (s *Store) DeleteMailDomain(ctx context.Context, domainID string) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_accounts WHERE domain_id = ?`, domainID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrConflict
+	}
+	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_domains WHERE id = ?`, domainID))
+}
+
+// Kinds of mail account.
+const (
+	MailPerson = "person"
+	MailApp    = "app"
+)
+
+// MailAccount is a mailbox: someone (or an app) who logs in to send and receive.
+type MailAccount struct {
+	ID          string    `json:"id"`
+	OrgID       string    `json:"org_id"`
+	DomainID    string    `json:"domain_id"`
+	Domain      string    `json:"domain"`
+	LocalPart   string    `json:"local_part"`
+	Address     string    `json:"address"`
+	DisplayName string    `json:"display_name"`
+	Kind        string    `json:"kind"`
+	QuotaMB     int       `json:"quota_mb"`
+	Aliases     []string  `json:"aliases"`
+	StalwartID  string    `json:"-"`
+	AppID       string    `json:"app_id,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// MailAccountInput is what a mailbox is made or changed with.
+type MailAccountInput struct {
+	LocalPart   string
+	DisplayName string
+	Kind        string
+	QuotaMB     int
+	Aliases     []string
+	AppID       string
+}
+
+const mailAccountCols = `a.id, a.org_id, a.domain_id, d.name, a.local_part, a.display_name, a.kind, a.quota_mb,
+	a.aliases, a.stalwart_id, a.app_id, a.created_at`
+
+func scanMailAccount(row scanner) (MailAccount, error) {
+	var a MailAccount
+	var aliases, created string
+	err := row.Scan(&a.ID, &a.OrgID, &a.DomainID, &a.Domain, &a.LocalPart, &a.DisplayName, &a.Kind, &a.QuotaMB,
+		&aliases, &a.StalwartID, &a.AppID, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MailAccount{}, ErrNotFound
+	}
+	if err != nil {
+		return MailAccount{}, err
+	}
+	a.Aliases = []string{}
+	_ = json.Unmarshal([]byte(aliases), &a.Aliases)
+	a.Address = a.LocalPart + "@" + a.Domain
+	a.CreatedAt = parseTime(created)
+	return a, nil
+}
+
+// CreateMailAccount records a mailbox on a domain, in the domain's organisation.
+func (s *Store) CreateMailAccount(ctx context.Context, domainID string, in MailAccountInput, stalwartID string) (MailAccount, error) {
+	d, err := s.GetMailDomain(ctx, domainID)
+	if err != nil {
+		return MailAccount{}, err
+	}
+	if in.Kind == "" {
+		in.Kind = MailPerson
+	}
+	aid, ts := id.New(), now()
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO mail_accounts (id, org_id, domain_id, local_part, display_name, kind, quota_mb, aliases, stalwart_id, app_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		aid, d.OrgID, d.ID, in.LocalPart, in.DisplayName, in.Kind, in.QuotaMB, jsonList(in.Aliases), stalwartID, in.AppID, ts, ts)
+	if err != nil {
+		return MailAccount{}, conflict(err)
+	}
+	return s.GetMailAccount(ctx, aid)
+}
+
+func (s *Store) GetMailAccount(ctx context.Context, accountID string) (MailAccount, error) {
+	return scanMailAccount(s.db.QueryRowContext(ctx,
+		`SELECT `+mailAccountCols+` FROM mail_accounts a JOIN mail_domains d ON d.id = a.domain_id WHERE a.id = ?`, accountID))
+}
+
+// ListMailAccounts lists the mailboxes of a domain, or of the organisation of ctx with
+// domainID "".
+func (s *Store) ListMailAccounts(ctx context.Context, domainID string) ([]MailAccount, error) {
+	args := append([]any{domainID, domainID}, inOrg(ctx)...)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+mailAccountCols+` FROM mail_accounts a JOIN mail_domains d ON d.id = a.domain_id
+		 WHERE (? = '' OR a.domain_id = ?) AND (? = '' OR a.org_id = ?) ORDER BY d.name, a.local_part`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailAccount{}
+	for rows.Next() {
+		a, err := scanMailAccount(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// UpdateMailAccount changes the display name, quota and aliases.
+func (s *Store) UpdateMailAccount(ctx context.Context, accountID string, in MailAccountInput) (MailAccount, error) {
+	err := affected(s.db.ExecContext(ctx,
+		`UPDATE mail_accounts SET display_name = ?, quota_mb = ?, aliases = ?, updated_at = ? WHERE id = ?`,
+		in.DisplayName, in.QuotaMB, jsonList(in.Aliases), now(), accountID))
+	if err != nil {
+		return MailAccount{}, err
+	}
+	return s.GetMailAccount(ctx, accountID)
+}
+
+func (s *Store) DeleteMailAccount(ctx context.Context, accountID string) error {
+	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_accounts WHERE id = ?`, accountID))
+}

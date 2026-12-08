@@ -64,6 +64,8 @@ type App struct {
 	DeployedConfig      string
 	BuildOptions        string
 	WatchPaths          string
+	PublishedPorts      string
+	Aliases             string
 }
 
 type AppHealthCheck struct {
@@ -256,6 +258,31 @@ type LoginIdentity struct {
 	Subject   string
 	Login     string
 	CreatedAt string
+}
+
+type MailAccount struct {
+	ID          string
+	OrgID       string
+	DomainID    string
+	LocalPart   string
+	DisplayName string
+	Kind        string
+	QuotaMb     int64
+	Aliases     string
+	StalwartID  string
+	AppID       string
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+type MailDomain struct {
+	ID         string
+	OrgID      string
+	Name       string
+	StalwartID string
+	VerifiedAt string
+	CreatedAt  string
+	UpdatedAt  string
 }
 
 type MetricsSample struct {

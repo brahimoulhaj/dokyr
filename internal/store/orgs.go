@@ -196,6 +196,8 @@ const (
 	KindOAuthGrant          = "oauth_grant"
 	KindVolumeBackup        = "volume_backup"
 	KindInvite              = "invite"
+	KindMailDomain          = "mail_domain"
+	KindMailAccount         = "mail_account"
 )
 
 // orgOf is how each kind finds its organisation: a query taking the ID, answering one org_id.
@@ -219,6 +221,8 @@ var orgOf = map[string]string{
 	KindOAuthGrant:          `SELECT org_id FROM oauth_grants WHERE id = ?`,
 	KindVolumeBackup:        `SELECT org_id FROM volume_backups WHERE id = ?`,
 	KindInvite:              `SELECT org_id FROM user_invites WHERE id = ?`,
+	KindMailDomain:          `SELECT org_id FROM mail_domains WHERE id = ?`,
+	KindMailAccount:         `SELECT org_id FROM mail_accounts WHERE id = ?`,
 }
 
 // OrgOf is the organisation the resource of this kind and ID belongs to; ErrNotFound

@@ -397,5 +397,18 @@ func init() {
 		"the config must be at most 4 MiB": "la configuration doit faire au plus 4 Mio",
 		"request body must be valid JSON: {\"config\": <config-captain.json>}": "le corps de la requête doit être du JSON valide : {\"config\": <config-captain.json>}",
 		"The pull failed (%v); deploying the copy of %s already on the server": "Le téléchargement a échoué (%v) ; déploiement de la copie de %s déjà présente sur le serveur",
+		"the mail server's hostname cannot change after it is installed":       "le nom d’hôte du serveur mail ne peut plus changer une fois installé",
+		"hostname must be a hostname of its own like mail.example.com":         "le nom d’hôte doit être un nom à lui, comme mail.example.com",
+		"this hostname is already used by the panel or an app":                 "ce nom d’hôte est déjà utilisé par le panneau ou une application",
+		"name must be a domain like example.com":                               "le nom doit être un domaine comme example.com",
+		"this is the mail server's own hostname":                               "c’est le nom d’hôte du serveur mail lui-même",
+		"this domain is already added":                                         "ce domaine est déjà ajouté",
+		"delete the domain's mailboxes first":                                  "supprimez d’abord les boîtes mail du domaine",
+		"the mail server is not available":                                     "le serveur mail n’est pas disponible",
+		"local_part must be the part before the @, like anna":                  "local_part doit être la partie avant le @, comme anna",
+		"this address is already used on the domain":                           "cette adresse est déjà utilisée sur le domaine",
+		"the address cannot change; set the password with PUT /password":       "l’adresse ne peut pas changer ; définissez le mot de passe avec PUT /password",
+		"the mail server is not installed or not ready yet":                    "le serveur mail n’est pas installé ou pas encore prêt",
+		"the mail server does not answer":                                      "le serveur mail ne répond pas",
 	}
 }

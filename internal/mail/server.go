@@ -1,0 +1,474 @@
+package mail
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"panel/internal/executor"
+	"panel/internal/store"
+)
+
+const (
+	resourceID = "mail"
+	specLabel  = "mail.spec" // hash of the container spec; a change recreates it
+	// AdminPort is Stalwart's HTTP listener: admin API, never published outside.
+	AdminPort = 8080
+	// Image is the mail server the panel was checked against.
+	Image = "stalwartlabs/stalwart:v1.2.4"
+)
+
+// Ports are the mail ports published on the server: SMTP (receiving), submission with
+// implicit TLS and with STARTTLS, IMAP with TLS.
+var Ports = []int{25, 465, 587, 993}
+
+// IsMail reports whether a managed container is the mail server.
+func IsMail(kind executor.Kind, id string) bool {
+	return kind == executor.KindService && id == resourceID
+}
+
+// Options configure the mail server.
+type Options struct {
+	Executor executor.Executor
+	Store    *store.Store
+	Log      *slog.Logger
+	Name     string // container name; also its host name on the shared network
+	Image    string
+	// Volumes keep the configuration (/etc/stalwart) and the mail (/var/lib/stalwart).
+	ConfigVolume, DataVolume string
+	// ProxyDir is the proxy's folder, where Caddy keeps the certificate of the mail host.
+	ProxyDir string
+	// AdminPublishPort publishes the admin API on 127.0.0.1 of the host, for a panel that
+	// runs on the host (development) and cannot reach the shared network; 0 = not published.
+	AdminPublishPort int
+	// HostPorts maps each of Ports to the host port it is published on; missing = the same.
+	HostPorts map[int]int
+}
+
+// Server installs and runs the mail server, and hands out its admin client.
+type Server struct {
+	opts Options
+	mu   sync.Mutex // serialises Apply
+	cl   *Client    // the admin client, for the credentials it was made with
+}
+
+func New(opts Options) (*Server, error) {
+	if opts.Executor == nil || opts.Store == nil || opts.Log == nil || opts.Name == "" || opts.ConfigVolume == "" || opts.DataVolume == "" {
+		return nil, errors.New("mail: executor, store, log, name and volumes are required")
+	}
+	if opts.Image == "" {
+		opts.Image = Image
+	}
+	return &Server{opts: opts}, nil
+}
+
+// Host is the server's name on the shared network: what apps send mail to.
+func (s *Server) Host() string { return s.opts.Name }
+
+func (s *Server) adminURL() string {
+	if s.opts.AdminPublishPort > 0 {
+		return fmt.Sprintf("http://127.0.0.1:%d", s.opts.AdminPublishPort)
+	}
+	return fmt.Sprintf("http://%s:%d", s.opts.Name, AdminPort)
+}
+
+// ErrNotReady: the mail server is off or not set up yet.
+var ErrNotReady = errors.New("the mail server is not installed or not ready yet")
+
+// Client is the admin client of a ready server.
+func (s *Server) Client(ctx context.Context) (*Client, error) {
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.Enabled || cfg.AdminUser == "" {
+		return nil, ErrNotReady
+	}
+	return s.client(cfg.AdminUser, cfg.AdminSecret), nil
+}
+
+func (s *Server) client(user, secret string) *Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clientLocked(user, secret)
+}
+
+func (s *Server) clientLocked(user, secret string) *Client {
+	if s.cl == nil || s.cl.User != user || s.cl.Password != secret {
+		s.cl = &Client{BaseURL: s.adminURL(), User: user, Password: secret, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	}
+	return s.cl
+}
+
+// Install turns the server on with its hostname; Apply then sets it up.
+func (s *Server) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return cfg, err
+	}
+	if cfg.AdminUser == "" {
+		cfg.Hostname = hostname // fixed by the first setup
+		if cfg.RecoverySecret == "" {
+			if cfg.RecoverySecret, err = randomSecret(); err != nil {
+				return cfg, err
+			}
+		}
+		cfg.Status = store.MailInstalling
+	}
+	cfg.Enabled, cfg.LastError = true, ""
+	return cfg, s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+// Disable stops the server; its volumes, and so the mail, stay.
+func (s *Server) Disable(ctx context.Context) error {
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	cfg.Enabled = false
+	return s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+func randomSecret() (string, error) {
+	b := make([]byte, 18)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Apply makes the container match the settings and finishes the setup step by step:
+// first start in bootstrap mode, first setup, restart as itself, the submission
+// listener, the certificate. Each step is saved, so a failed Apply goes on from there.
+func (s *Server) Apply(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	err = s.apply(ctx, &cfg)
+	if !cfg.Enabled {
+		return err
+	}
+	status, msg := store.MailReady, ""
+	switch {
+	case err != nil && cfg.AdminUser == "":
+		status, msg = store.MailInstalling, err.Error()
+	case err != nil:
+		status, msg = store.MailFailed, err.Error()
+	}
+	if status != cfg.Status || msg != cfg.LastError {
+		cfg.Status, cfg.LastError = status, msg
+		if serr := s.opts.Store.SetMailServer(context.WithoutCancel(ctx), cfg); serr != nil && err == nil {
+			err = serr
+		}
+	}
+	return err
+}
+
+func (s *Server) save(ctx context.Context, cfg *store.MailServerSettings) error {
+	return s.opts.Store.SetMailServer(context.WithoutCancel(ctx), *cfg)
+}
+
+func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error {
+	ex := s.opts.Executor
+	c, err := ex.InspectContainer(ctx, s.opts.Name)
+	found := err == nil
+	if err != nil && !errors.Is(err, executor.ErrNotFound) {
+		return err
+	}
+	if found && !IsMail(c.Kind, c.ResourceID) {
+		return fmt.Errorf("a container named %s exists and is not managed by this panel; remove or rename it", s.opts.Name)
+	}
+	if !cfg.Enabled {
+		if found {
+			s.opts.Log.Info("mail server turned off; removing its container (the mail stays in its volumes)")
+			return ex.RemoveContainer(ctx, c.ID, true)
+		}
+		return nil
+	}
+	if cfg.Hostname == "" {
+		return errors.New("the mail server has no hostname")
+	}
+	if err := s.ensure(ctx, c, found, s.spec(*cfg)); err != nil {
+		return err
+	}
+	if cfg.AdminUser == "" {
+		if err := s.bootstrap(ctx, cfg); err != nil {
+			return err
+		}
+		// Recreated without the recovery admin: it leaves bootstrap mode.
+		c, err := ex.InspectContainer(ctx, s.opts.Name)
+		if err != nil {
+			return err
+		}
+		if err := s.ensure(ctx, c, true, s.spec(*cfg)); err != nil {
+			return err
+		}
+	}
+	cl := s.clientLocked(cfg.AdminUser, cfg.AdminSecret)
+	if err := waitReady(ctx, cl); err != nil {
+		return err
+	}
+	if !cfg.Submission {
+		if err := s.addSubmission(ctx, cl); err != nil {
+			return err
+		}
+		cfg.Submission = true
+		if err := s.save(ctx, cfg); err != nil {
+			return err
+		}
+		// A new listener starts with the server.
+		if err := s.restart(ctx); err != nil {
+			return err
+		}
+		if err := waitReady(ctx, cl); err != nil {
+			return err
+		}
+	}
+	return s.syncCertificate(ctx, cl, cfg)
+}
+
+// ensure leaves a running container with the wanted spec alone, starts a stopped one and
+// replaces one whose spec changed.
+func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, spec executor.ContainerSpec) error {
+	ex := s.opts.Executor
+	if found {
+		if c.Labels[specLabel] == spec.Labels[specLabel] {
+			if c.Running {
+				return nil
+			}
+			return ex.StartContainer(ctx, c.ID)
+		}
+		s.opts.Log.Info("mail server configuration changed; recreating its container")
+		if err := ex.RemoveContainer(ctx, c.ID, true); err != nil {
+			return err
+		}
+	}
+	if err := ex.EnsureNetwork(ctx); err != nil {
+		return err
+	}
+	id, err := ex.CreateContainer(ctx, spec)
+	if errors.Is(err, executor.ErrNotFound) {
+		s.opts.Log.Info("pulling mail server image", "image", spec.Image)
+		if err := ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
+			return err
+		}
+		id, err = ex.CreateContainer(ctx, spec)
+	}
+	if err != nil {
+		return err
+	}
+	if err := ex.StartContainer(ctx, id); err != nil {
+		_ = ex.RemoveContainer(context.WithoutCancel(ctx), id, true)
+		return err
+	}
+	return nil
+}
+
+func (s *Server) restart(ctx context.Context) error {
+	ex := s.opts.Executor
+	c, err := ex.InspectContainer(ctx, s.opts.Name)
+	if err != nil {
+		return err
+	}
+	if err := ex.StopContainer(ctx, c.ID, 20*time.Second); err != nil {
+		return err
+	}
+	return ex.StartContainer(ctx, c.ID)
+}
+
+func (s *Server) spec(cfg store.MailServerSettings) executor.ContainerSpec {
+	o := s.opts
+	spec := executor.ContainerSpec{
+		Name:       o.Name,
+		Image:      o.Image,
+		Kind:       executor.KindService,
+		ResourceID: resourceID,
+		Env:        map[string]string{},
+		Mounts: []executor.Mount{
+			{Volume: o.ConfigVolume, Target: "/etc/stalwart"},
+			{Volume: o.DataVolume, Target: "/var/lib/stalwart"},
+		},
+	}
+	if cfg.AdminUser == "" {
+		// Bootstrap mode: only the admin API, with an admin the panel knows.
+		spec.Env["STALWART_RECOVERY_ADMIN"] = "admin:" + cfg.RecoverySecret
+	} else {
+		for _, p := range Ports {
+			host := p
+			if h, ok := o.HostPorts[p]; ok {
+				host = h
+			}
+			spec.Ports = append(spec.Ports, executor.PortBinding{HostPort: host, ContainerPort: p})
+		}
+	}
+	if o.AdminPublishPort > 0 {
+		spec.Ports = append(spec.Ports, executor.PortBinding{HostIP: "127.0.0.1", HostPort: o.AdminPublishPort, ContainerPort: AdminPort})
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%+v", spec)))
+	spec.Labels = map[string]string{specLabel: hex.EncodeToString(sum[:8])}
+	return spec
+}
+
+// waitReady waits for the admin API to answer, up to two minutes.
+func waitReady(ctx context.Context, cl *Client) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var err error
+	for {
+		cl.mu.Lock()
+		cl.account = "" // read again: it changes after the first setup
+		cl.mu.Unlock()
+		if err = cl.Ready(ctx); err == nil || errors.Is(err, ErrUnauthorized) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the mail server does not answer: %w", err)
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (s *Server) bootstrap(ctx context.Context, cfg *store.MailServerSettings) error {
+	cl := &Client{BaseURL: s.adminURL(), User: "admin", Password: cfg.RecoverySecret, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	if err := waitReady(ctx, cl); err != nil {
+		return err
+	}
+	// The server's own domain is its hostname: the admin is admin@<hostname>, and no
+	// organisation's domain is taken by the setup.
+	user, secret, err := cl.Bootstrap(ctx, cfg.Hostname, cfg.Hostname)
+	if err != nil {
+		return fmt.Errorf("first setup of the mail server: %w", err)
+	}
+	cfg.AdminUser, cfg.AdminSecret, cfg.RecoverySecret = user, secret, ""
+	s.opts.Log.Info("mail server set up", "hostname", cfg.Hostname)
+	return s.save(ctx, cfg)
+}
+
+func (s *Server) addSubmission(ctx context.Context, cl *Client) error {
+	ls, err := cl.Listeners(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range ls {
+		for bind := range l.Bind {
+			if l.Protocol == "smtp" && (bind == "[::]:587" || bind == "0.0.0.0:587") {
+				return nil
+			}
+		}
+	}
+	_, err = cl.AddListener(ctx, Listener{Name: "submission", Bind: map[string]bool{"[::]:587": true}, Protocol: "smtp"})
+	return err
+}
+
+// syncCertificate gives the server the certificate Caddy holds for its hostname, again
+// whenever Caddy renews it. Until Caddy has one, the server uses its own self-signed one.
+func (s *Server) syncCertificate(ctx context.Context, cl *Client, cfg *store.MailServerSettings) error {
+	certPEM, keyPEM, err := CaddyCertificate(s.opts.ProxyDir, cfg.Hostname)
+	if err != nil || certPEM == nil {
+		return err
+	}
+	sum := sha256.Sum256(append(append([]byte{}, certPEM...), keyPEM...))
+	hash := hex.EncodeToString(sum[:8])
+	if hash == cfg.CertificateAt {
+		return nil
+	}
+	id, err := cl.SetCertificate(ctx, cfg.CertificateID, string(certPEM), string(keyPEM))
+	if err != nil {
+		return fmt.Errorf("certificate: %w", err)
+	}
+	cfg.CertificateID, cfg.CertificateAt = id, hash
+	s.opts.Log.Info("mail server certificate updated", "hostname", cfg.Hostname)
+	return s.save(ctx, cfg)
+}
+
+// CaddyCertificate reads the certificate and key Caddy keeps for host under the proxy's
+// folder (data/caddy/certificates/<issuer>/<host>/), the newest when several issuers
+// have one. Nil, nil when there is none yet.
+func CaddyCertificate(proxyDir, host string) (certPEM, keyPEM []byte, err error) {
+	if proxyDir == "" {
+		return nil, nil, nil
+	}
+	matches, err := filepath.Glob(filepath.Join(proxyDir, "data", "caddy", "certificates", "*", host, host+".crt"))
+	if err != nil || len(matches) == 0 {
+		return nil, nil, err
+	}
+	type found struct {
+		path string
+		mod  time.Time
+	}
+	var all []found
+	for _, m := range matches {
+		if fi, err := os.Stat(m); err == nil {
+			all = append(all, found{m, fi.ModTime()})
+		}
+	}
+	if len(all) == 0 {
+		return nil, nil, nil
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].mod.After(all[j].mod) })
+	crt := all[0].path
+	if certPEM, err = os.ReadFile(crt); err != nil {
+		return nil, nil, err
+	}
+	if keyPEM, err = os.ReadFile(crt[:len(crt)-len(".crt")] + ".key"); err != nil {
+		return nil, nil, err
+	}
+	return certPEM, keyPEM, nil
+}
+
+// State is what the container is doing: "off", "missing", or Docker's state.
+func (s *Server) State(ctx context.Context) string {
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil || !cfg.Enabled {
+		return "off"
+	}
+	c, err := s.opts.Executor.InspectContainer(ctx, s.opts.Name)
+	switch {
+	case errors.Is(err, executor.ErrNotFound):
+		return "missing"
+	case err != nil:
+		return "unknown"
+	}
+	return c.State
+}
+
+// Supervise applies the settings now and every interval: it finishes the setup, restarts
+// a stopped server and picks up a renewed certificate.
+func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	var lastErr string
+	for {
+		applyCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		err := s.Apply(applyCtx)
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err == nil:
+			lastErr = ""
+		case err.Error() != lastErr:
+			s.opts.Log.Warn("mail server", "error", err)
+			lastErr = err.Error()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
