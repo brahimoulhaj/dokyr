@@ -21,6 +21,7 @@ type capRoverAppJSON struct {
 	Name      string           `json:"name"`
 	Status    string           `json:"status"` // new (dry run), created, or exists: an app of this name was here already
 	Image     string           `json:"image"`
+	Registry  string           `json:"registry,omitempty"` // the registry it pulls from with credentials, by name
 	Port      int              `json:"port"`
 	Web       bool             `json:"web"`
 	Service   string           `json:"service"`   // CapRover's swarm service, to stop at cutover
@@ -91,6 +92,24 @@ func (s *Server) handleImportCapRover(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list apps", err)
 		return
 	}
+	// Each app pulls with the credentials of the registry its image is on, when the
+	// panel has one: CapRover's own logins cannot be read from its config.
+	registries, err := s.store.ListRegistries(ctx)
+	if err != nil {
+		s.internal(w, "list registries", err)
+		return
+	}
+	registryFor := map[string]store.Registry{}
+	for _, reg := range registries {
+		if _, ok := registryFor[reg.Server]; !ok {
+			registryFor[reg.Server] = reg
+		}
+	}
+	for i := range result.Apps {
+		if reg, ok := registryFor[store.ImageServer(result.Apps[i].Input.Image)]; ok {
+			result.Apps[i].Input.RegistryID = reg.ID
+		}
+	}
 	have := map[string]store.App{}
 	for _, a := range existing {
 		have[a.Name] = a
@@ -100,6 +119,11 @@ func (s *Server) handleImportCapRover(w http.ResponseWriter, r *http.Request) {
 		item := capRoverAppJSON{Name: app.Input.Name, Status: "new", Image: app.Input.Image, Port: app.Input.Port, Web: app.Web,
 			Service: app.Service, Variables: []string{}, Volumes: []string{}, Ports: append([]store.AppPort{}, app.Input.Ports...),
 			Aliases: app.Input.Aliases, Domains: append([]string{}, app.Domains...), Routes: []capRoverRouteJ{}}
+		for _, reg := range registries {
+			if reg.ID == app.Input.RegistryID {
+				item.Registry = reg.Name
+			}
+		}
 		for key := range app.Input.Environment {
 			item.Variables = append(item.Variables, key)
 		}

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
+
+	"panel/internal/store"
 )
 
 // TestImportCapRover: a dry run creates nothing; the import creates the apps stopped,
@@ -18,6 +21,11 @@ func TestImportCapRover(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "CapRover"})["id"].(string)
+	// Straight into the store: the API signs in to a new registry first.
+	ghcr, err := e.srv.store.CreateRegistry(context.Background(), "ghcr", store.RegistryCredentials{Server: "ghcr.io", Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := "/api/projects/" + pid + "/import/caprover"
 	config := json.RawMessage(raw)
 
@@ -38,6 +46,12 @@ func TestImportCapRover(t *testing.T) {
 	byName := map[string]map[string]any{}
 	for _, a := range apps {
 		byName[a.(map[string]any)["name"].(string)] = a.(map[string]any)
+	}
+	if byName["shop-api"]["registry"] != "ghcr" || byName["shop-db"]["registry"] != nil {
+		t.Fatalf("registries: %v / %v", byName["shop-api"]["registry"], byName["shop-db"]["registry"])
+	}
+	if api := e.must(200, "GET", "/api/apps/"+byName["shop-api"]["id"].(string), nil); api["registry_id"] != ghcr.ID {
+		t.Fatalf("shop-api registry = %v", api["registry_id"])
 	}
 	if byName["shop-db"]["status"] != "created" || len(byName["shop-db"]["routes"].([]any)) != 0 {
 		t.Fatalf("import = %v", done)
