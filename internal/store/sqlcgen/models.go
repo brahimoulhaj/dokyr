@@ -282,6 +282,31 @@ type NotificationChannel struct {
 	UpdatedAt  string
 }
 
+type OauthClient struct {
+	ID           string
+	Name         string
+	RedirectUris string
+	MetadataUrl  int64
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+type OauthGrant struct {
+	ID               string
+	ClientID         string
+	UserID           string
+	Scope            string
+	Resource         string
+	AccessHash       string
+	AccessExpiresAt  string
+	RefreshHash      string
+	PrevRefreshHash  sql.NullString
+	RefreshExpiresAt string
+	LastUsedAt       sql.NullString
+	CreatedAt        string
+	UpdatedAt        string
+}
+
 type Passkey struct {
 	ID           string
 	UserID       string
