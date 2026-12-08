@@ -252,6 +252,18 @@ CREATE TABLE mail_domains (
     verified_at TEXT NOT NULL DEFAULT '',      -- ownership proven (multi-tenant panels)
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
+, forward_only INTEGER NOT NULL DEFAULT 0 CHECK (forward_only IN (0, 1)), catch_all TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE mail_forwards (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL DEFAULT '',
+    domain_id   TEXT NOT NULL REFERENCES mail_domains(id) ON DELETE RESTRICT,
+    local_part  TEXT NOT NULL,                -- hello, of hello@shop.ma
+    recipients  TEXT NOT NULL DEFAULT '[]',   -- JSON list of full addresses
+    stalwart_id TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    UNIQUE (domain_id, local_part)
 );
 
 CREATE TABLE "metrics_samples" (
@@ -504,6 +516,8 @@ CREATE INDEX mail_accounts_org ON mail_accounts(org_id);
 CREATE INDEX mail_app_links_account ON mail_app_links(account_id);
 
 CREATE INDEX mail_domains_org ON mail_domains(org_id);
+
+CREATE INDEX mail_forwards_org ON mail_forwards(org_id);
 
 CREATE INDEX metrics_samples_age ON metrics_samples(resolution,ts);
 

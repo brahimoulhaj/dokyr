@@ -174,6 +174,21 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 	if cl == nil {
 		return
 	}
+	if d.ForwardOnly {
+		writeError(w, http.StatusConflict, "conflict", "this domain only forwards mail: it has no mailboxes")
+		return
+	}
+	forwards, err := s.store.ListMailForwards(ctx, d.ID)
+	if err != nil {
+		s.internal(w, "list forwards", err)
+		return
+	}
+	for _, f := range forwards {
+		if f.LocalPart == in.LocalPart {
+			invalid(w, "this address forwards mail elsewhere: pick another one")
+			return
+		}
+	}
 	// The mailbox: an existing one of that address, or a new sending account.
 	accounts, err := s.store.ListMailAccounts(ctx, d.ID)
 	if err != nil {

@@ -23,6 +23,8 @@ type fakeStalwart struct {
 	domains  map[string]string            // id → name
 	accounts map[string]map[string]any    // id → object
 	appPws   map[string]map[string]string // account id → app password id → description
+	catchAll map[string]any               // domain id → catch-all address
+	lists    map[string]map[string]any    // forward id → object
 }
 
 func (f *fakeStalwart) id() string { f.next++; return fmt.Sprintf("s%d", f.next) }
@@ -50,9 +52,16 @@ func (f *fakeStalwart) handle(name string, args map[string]any) any {
 		if u, ok := args["update"].(map[string]any); ok {
 			for id, patch := range u {
 				for k, v := range patch.(map[string]any) {
-					f.accounts[id][k] = v
+					switch {
+					case name == "x:Domain/set" && k == "catchAllAddress":
+						f.catchAll[id] = v
+					case name == "x:Domain/set":
+					default:
+						f.accounts[id][k] = v
+					}
 				}
 			}
+			out["updated"] = map[string]any{}
 		}
 		if d, ok := args["destroy"].([]any); ok {
 			for _, id := range d {
@@ -124,6 +133,38 @@ func (f *fakeStalwart) handle(name string, args map[string]any) any {
 			list = append(list, map[string]any{"id": id, "description": desc, "createdAt": "2026-12-08T13:00:00Z"})
 		}
 		return map[string]any{"list": list}
+	case "x:MailingList/set":
+		out := map[string]any{}
+		if c, ok := args["create"].(map[string]any); ok {
+			created := map[string]any{}
+			for k, v := range c {
+				id := f.id()
+				f.lists[id] = v.(map[string]any)
+				created[k] = map[string]any{"id": id}
+			}
+			out["created"] = created
+		}
+		if u, ok := args["update"].(map[string]any); ok {
+			for id, patch := range u {
+				for k, v := range patch.(map[string]any) {
+					f.lists[id][k] = v
+				}
+			}
+			out["updated"] = map[string]any{}
+		}
+		if d, ok := args["destroy"].([]any); ok {
+			for _, id := range d {
+				delete(f.lists, id.(string))
+			}
+			out["destroyed"] = d
+		}
+		return out
+	case "x:MailingList/get":
+		list := []any{}
+		for id, l := range f.lists {
+			list = append(list, map[string]any{"id": id, "name": l["name"], "domainId": l["domainId"], "recipients": l["recipients"]})
+		}
+		return map[string]any{"list": list}
 	case "x:DkimSignature/query":
 		return map[string]any{"ids": []string{}}
 	case "x:DkimSignature/set":
@@ -152,7 +193,8 @@ func (m *fakeMail) Client(context.Context) (*mail.Client, error) {
 }
 
 func newFakeMail(t *testing.T) (*fakeMail, *fakeStalwart) {
-	f := &fakeStalwart{domains: map[string]string{}, accounts: map[string]map[string]any{}, appPws: map[string]map[string]string{}}
+	f := &fakeStalwart{domains: map[string]string{}, accounts: map[string]map[string]any{}, appPws: map[string]map[string]string{},
+		catchAll: map[string]any{}, lists: map[string]map[string]any{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/jmap/session" {
 			_, _ = io.WriteString(w, `{"primaryAccounts":{"urn:stalwart:jmap":"b"}}`)
@@ -363,5 +405,89 @@ func TestMailForApps(t *testing.T) {
 	}
 	if len(fs.accounts) != 0 {
 		t.Fatalf("left on the server: %v", fs.accounts)
+	}
+}
+
+func TestMailForwards(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, fs := newFakeMail(t)
+	fm.ready = true
+	e.srv.SetMail(fm)
+	ctx := context.Background()
+	if err := e.srv.store.SetMailServer(ctx, store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	d := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma", "forward_only": true})
+	dID := d["id"].(string)
+	if d["forward_only"] != true {
+		t.Fatalf("domain = %v", d)
+	}
+	// No mailboxes on a forward-only domain, for people or apps.
+	e.must(409, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "anna"})
+	p := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	appID := e.must(201, "POST", "/api/projects/"+p+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})["id"].(string)
+	e.must(409, "PUT", "/api/apps/"+appID+"/mail", map[string]any{"domain_id": dID})
+
+	f := e.must(201, "POST", "/api/mail/domains/"+dID+"/forwards", map[string]any{"local_part": " Contact ", "to": []string{"Me@Gmail.com", "me@gmail.com", "ops@other.ma"}})
+	fID := f["id"].(string)
+	if f["address"] != "contact@brand.ma" || fmt.Sprint(f["to"]) != "[me@gmail.com ops@other.ma]" {
+		t.Fatalf("forward = %v", f)
+	}
+	if len(fs.lists) != 1 {
+		t.Fatalf("lists = %v", fs.lists)
+	}
+	for _, bad := range []map[string]any{
+		{"local_part": "contact", "to": []string{"x@y.ma"}},       // taken
+		{"local_part": "sales", "to": []string{}},                 // nowhere
+		{"local_part": "sales", "to": []string{"Bob <b@y.ma>"}},   // not a bare address
+		{"local_part": "sales", "to": []string{"b@localhost"}},    // no domain
+		{"local_part": "sales", "to": []string{"sales@brand.ma"}}, // itself
+		{"local_part": "a b", "to": []string{"b@y.ma"}},
+	} {
+		e.must(422, "POST", "/api/mail/domains/"+dID+"/forwards", bad)
+	}
+	f = e.must(200, "PUT", "/api/mail/forwards/"+fID, map[string]any{"to": []string{"new@gmail.com"}})
+	if fmt.Sprint(f["to"]) != "[new@gmail.com]" {
+		t.Fatalf("forward = %v", f)
+	}
+	if list := e.list("/api/mail/domains/" + dID + "/forwards"); len(list) != 1 {
+		t.Fatalf("forwards = %v", list)
+	}
+
+	// The catch-all: elsewhere, or one of the domain's own addresses.
+	e.must(422, "PATCH", "/api/mail/domains/"+dID, map[string]any{"catch_all": "nobody@brand.ma"})
+	d = e.must(200, "PATCH", "/api/mail/domains/"+dID, map[string]any{"catch_all": "all@gmail.com"})
+	if d["catch_all"] != "all@gmail.com" || fmt.Sprint(fs.catchAll) == "map[]" {
+		t.Fatalf("domain = %v, server = %v", d, fs.catchAll)
+	}
+	for _, v := range fs.catchAll {
+		if v != "all@gmail.com" {
+			t.Fatalf("server catch-all = %v", v)
+		}
+	}
+	e.must(200, "PATCH", "/api/mail/domains/"+dID, map[string]any{"catch_all": "contact@brand.ma"})
+
+	// Mailboxes again: none may take the forward's address.
+	e.must(200, "PATCH", "/api/mail/domains/"+dID, map[string]any{"forward_only": false})
+	e.must(422, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "contact"})
+	e.must(422, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "anna", "aliases": []string{"contact"}})
+	aID := e.must(201, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "anna"})["id"].(string)
+	e.must(409, "PATCH", "/api/mail/domains/"+dID, map[string]any{"forward_only": true})
+
+	// Another team cannot see or change them.
+	orgB := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta Corp"})
+	b := e.inOrg(orgB["id"].(string)).join("bob@b.co", "admin")
+	b.must(404, "GET", "/api/mail/domains/"+dID+"/forwards", nil)
+	b.must(404, "PUT", "/api/mail/forwards/"+fID, map[string]any{"to": []string{"x@y.ma"}})
+	b.must(404, "DELETE", "/api/mail/forwards/"+fID, nil)
+	b.must(404, "PATCH", "/api/mail/domains/"+dID, map[string]any{"catch_all": ""})
+
+	// The domain goes with its forwards, once its mailboxes are gone.
+	e.must(204, "DELETE", "/api/mail/accounts/"+aID, nil)
+	e.must(204, "DELETE", "/api/mail/domains/"+dID, nil)
+	if len(fs.lists) != 0 {
+		t.Fatalf("lists left = %v", fs.lists)
 	}
 }

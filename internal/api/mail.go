@@ -213,7 +213,8 @@ func (s *Server) handleListMailDomains(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		ForwardOnly bool   `json:"forward_only"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -256,7 +257,7 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		s.mailError(w, "create mail domain", err)
 		return
 	}
-	d, err := s.store.CreateMailDomain(ctx, name, sid)
+	d, err := s.store.CreateMailDomain(ctx, name, sid, in.ForwardOnly)
 	if err != nil {
 		if made {
 			_ = cl.DeleteDomain(context.WithoutCancel(ctx), sid)
@@ -315,6 +316,22 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 	cl := s.mailClient(w, ctx)
 	if cl == nil {
 		return
+	}
+	// Its forwards go with it.
+	forwards, err := s.store.ListMailForwards(ctx, d.ID)
+	if err != nil {
+		s.internal(w, "list forwards", err)
+		return
+	}
+	for _, f := range forwards {
+		if err := cl.DeleteForward(ctx, f.StalwartID); err != nil && !mail.IsType(err, "notFound") {
+			s.mailError(w, "delete forward", err)
+			return
+		}
+		if err := s.store.DeleteMailForward(ctx, f.ID); err != nil {
+			s.internal(w, "delete forward", err)
+			return
+		}
 	}
 	if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
 		s.mailError(w, "delete mail domain", err)
@@ -524,12 +541,16 @@ func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request)
 	if s.storeError(w, "get mail domain", err, "") {
 		return
 	}
+	if d.ForwardOnly {
+		writeError(w, http.StatusConflict, "conflict", "this domain only forwards mail: it has no mailboxes")
+		return
+	}
 	in.LocalPart = strings.ToLower(strings.TrimSpace(in.LocalPart))
 	if !mailLocalPart.MatchString(in.LocalPart) {
 		invalid(w, "local_part must be the part before the @, like anna")
 		return
 	}
-	others, err := s.store.ListMailAccounts(ctx, d.ID)
+	others, err := s.domainAddresses(ctx, d.ID)
 	if err != nil {
 		s.internal(w, "list mailboxes", err)
 		return
@@ -585,7 +606,7 @@ func (s *Server) handleUpdateMailAccount(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	in.LocalPart = a.LocalPart
-	all, err := s.store.ListMailAccounts(ctx, a.DomainID)
+	all, err := s.domainAddresses(ctx, a.DomainID)
 	if err != nil {
 		s.internal(w, "list mailboxes", err)
 		return

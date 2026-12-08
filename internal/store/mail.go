@@ -102,22 +102,27 @@ func (s *Store) SetMailServer(ctx context.Context, in MailServerSettings) error 
 
 // MailDomain is a domain an organisation receives and sends mail for.
 type MailDomain struct {
-	ID         string    `json:"id"`
-	OrgID      string    `json:"org_id"`
-	Name       string    `json:"name"`
-	StalwartID string    `json:"-"`
-	VerifiedAt string    `json:"verified_at,omitempty"`
-	Accounts   int       `json:"accounts"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string `json:"id"`
+	OrgID      string `json:"org_id"`
+	Name       string `json:"name"`
+	StalwartID string `json:"-"`
+	VerifiedAt string `json:"verified_at,omitempty"`
+	// ForwardOnly: the domain has no mailboxes, its mail goes elsewhere.
+	ForwardOnly bool      `json:"forward_only"`
+	CatchAll    string    `json:"catch_all"` // where mail to any other address goes; "" = refused
+	Accounts    int       `json:"accounts"`
+	Forwards    int       `json:"forwards"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
-const mailDomainCols = `d.id, d.org_id, d.name, d.stalwart_id, d.verified_at, d.created_at,
-	(SELECT COUNT(*) FROM mail_accounts a WHERE a.domain_id = d.id)`
+const mailDomainCols = `d.id, d.org_id, d.name, d.stalwart_id, d.verified_at, d.forward_only, d.catch_all, d.created_at,
+	(SELECT COUNT(*) FROM mail_accounts a WHERE a.domain_id = d.id),
+	(SELECT COUNT(*) FROM mail_forwards f WHERE f.domain_id = d.id)`
 
 func scanMailDomain(row scanner) (MailDomain, error) {
 	var d MailDomain
 	var created string
-	err := row.Scan(&d.ID, &d.OrgID, &d.Name, &d.StalwartID, &d.VerifiedAt, &created, &d.Accounts)
+	err := row.Scan(&d.ID, &d.OrgID, &d.Name, &d.StalwartID, &d.VerifiedAt, &d.ForwardOnly, &d.CatchAll, &created, &d.Accounts, &d.Forwards)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MailDomain{}, ErrNotFound
 	}
@@ -127,11 +132,11 @@ func scanMailDomain(row scanner) (MailDomain, error) {
 
 // CreateMailDomain records a domain for the organisation of ctx. ErrConflict when the
 // name is taken, by any organisation.
-func (s *Store) CreateMailDomain(ctx context.Context, name, stalwartID string) (MailDomain, error) {
+func (s *Store) CreateMailDomain(ctx context.Context, name, stalwartID string, forwardOnly bool) (MailDomain, error) {
 	did, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO mail_domains (id, org_id, name, stalwart_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		did, ownerOrg(ctx), name, stalwartID, ts, ts)
+		`INSERT INTO mail_domains (id, org_id, name, stalwart_id, forward_only, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		did, ownerOrg(ctx), name, stalwartID, forwardOnly, ts, ts)
 	if err != nil {
 		return MailDomain{}, conflict(err)
 	}
@@ -165,10 +170,22 @@ func (s *Store) ListMailDomains(ctx context.Context) ([]MailDomain, error) {
 	return out, rows.Err()
 }
 
-// DeleteMailDomain refuses with ErrConflict while the domain has mailboxes.
+// UpdateMailDomain sets whether the domain only forwards, and its catch-all.
+func (s *Store) UpdateMailDomain(ctx context.Context, domainID string, forwardOnly bool, catchAll string) (MailDomain, error) {
+	err := affected(s.db.ExecContext(ctx,
+		`UPDATE mail_domains SET forward_only = ?, catch_all = ?, updated_at = ? WHERE id = ?`, forwardOnly, catchAll, now(), domainID))
+	if err != nil {
+		return MailDomain{}, err
+	}
+	return s.GetMailDomain(ctx, domainID)
+}
+
+// DeleteMailDomain refuses with ErrConflict while the domain has mailboxes or forwards.
 func (s *Store) DeleteMailDomain(ctx context.Context, domainID string) error {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_accounts WHERE domain_id = ?`, domainID).Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM mail_accounts WHERE domain_id = ?) + (SELECT COUNT(*) FROM mail_forwards WHERE domain_id = ?)`,
+		domainID, domainID).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -345,4 +362,88 @@ func (s *Store) MailAppLinks(ctx context.Context, accountID string) ([]MailAppLi
 
 func (s *Store) DeleteMailAppLink(ctx context.Context, appID string) error {
 	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_app_links WHERE app_id = ?`, appID))
+}
+
+// MailForward is an address that delivers to others, on the server or elsewhere.
+type MailForward struct {
+	ID         string    `json:"id"`
+	OrgID      string    `json:"org_id"`
+	DomainID   string    `json:"domain_id"`
+	LocalPart  string    `json:"local_part"`
+	Address    string    `json:"address"`
+	Recipients []string  `json:"to"`
+	StalwartID string    `json:"-"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+const mailForwardCols = `f.id, f.org_id, f.domain_id, d.name, f.local_part, f.recipients, f.stalwart_id, f.created_at`
+
+func scanMailForward(row scanner) (MailForward, error) {
+	var f MailForward
+	var domain, to, created string
+	err := row.Scan(&f.ID, &f.OrgID, &f.DomainID, &domain, &f.LocalPart, &to, &f.StalwartID, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MailForward{}, ErrNotFound
+	}
+	if err != nil {
+		return MailForward{}, err
+	}
+	f.Recipients = []string{}
+	_ = json.Unmarshal([]byte(to), &f.Recipients)
+	f.Address = f.LocalPart + "@" + domain
+	f.CreatedAt = parseTime(created)
+	return f, nil
+}
+
+// CreateMailForward records a forward on a domain, in the domain's organisation.
+func (s *Store) CreateMailForward(ctx context.Context, domainID, localPart string, to []string, stalwartID string) (MailForward, error) {
+	d, err := s.GetMailDomain(ctx, domainID)
+	if err != nil {
+		return MailForward{}, err
+	}
+	fid, ts := id.New(), now()
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO mail_forwards (id, org_id, domain_id, local_part, recipients, stalwart_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		fid, d.OrgID, d.ID, localPart, jsonList(to), stalwartID, ts, ts)
+	if err != nil {
+		return MailForward{}, conflict(err)
+	}
+	return s.GetMailForward(ctx, fid)
+}
+
+func (s *Store) GetMailForward(ctx context.Context, forwardID string) (MailForward, error) {
+	return scanMailForward(s.db.QueryRowContext(ctx,
+		`SELECT `+mailForwardCols+` FROM mail_forwards f JOIN mail_domains d ON d.id = f.domain_id WHERE f.id = ?`, forwardID))
+}
+
+// ListMailForwards lists the forwards of a domain.
+func (s *Store) ListMailForwards(ctx context.Context, domainID string) ([]MailForward, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+mailForwardCols+` FROM mail_forwards f JOIN mail_domains d ON d.id = f.domain_id
+		 WHERE f.domain_id = ? ORDER BY f.local_part`, domainID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailForward{}
+	for rows.Next() {
+		f, err := scanMailForward(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetMailForward(ctx context.Context, forwardID string, to []string) (MailForward, error) {
+	err := affected(s.db.ExecContext(ctx, `UPDATE mail_forwards SET recipients = ?, updated_at = ? WHERE id = ?`, jsonList(to), now(), forwardID))
+	if err != nil {
+		return MailForward{}, err
+	}
+	return s.GetMailForward(ctx, forwardID)
+}
+
+func (s *Store) DeleteMailForward(ctx context.Context, forwardID string) error {
+	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_forwards WHERE id = ?`, forwardID))
 }

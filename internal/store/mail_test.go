@@ -40,11 +40,11 @@ func TestMailDomainsAndAccounts(t *testing.T) {
 	s := open(t)
 	acme := WithOrg(context.Background(), "org-acme")
 	other := WithOrg(context.Background(), "org-other")
-	d, err := s.CreateMailDomain(acme, "shop.ma", "c")
+	d, err := s.CreateMailDomain(acme, "shop.ma", "c", false)
 	if err != nil || d.OrgID != "org-acme" {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if _, err := s.CreateMailDomain(other, "shop.ma", "x"); !errors.Is(err, ErrConflict) {
+	if _, err := s.CreateMailDomain(other, "shop.ma", "x", false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("same name in another org: %v", err)
 	}
 	if list, _ := s.ListMailDomains(other); len(list) != 0 {

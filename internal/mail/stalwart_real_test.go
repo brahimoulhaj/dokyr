@@ -103,6 +103,30 @@ func TestRealStalwart(t *testing.T) {
 	if err := c.DeleteAccount(ctx, acc); err != nil {
 		t.Fatal(err)
 	}
+	// Forwards and the catch-all, to an address elsewhere.
+	fw, err := c.CreateForward(ctx, "hello", dom, []string{"someone@example.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetForward(ctx, fw, []string{"a@example.net", "b@example.net"}); err != nil {
+		t.Fatal(err)
+	}
+	fws, err := c.Forwards(ctx, dom)
+	if err != nil || len(fws) != 1 || fws[0].Name != "hello" || len(fws[0].Recipients) != 2 || !fws[0].Recipients["b@example.net"] {
+		t.Fatalf("forwards %+v %v", fws, err)
+	}
+	if err := c.SetCatchAll(ctx, dom, "all@example.net"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetCatchAll(ctx, dom, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteDomain(ctx, dom); err == nil {
+		t.Fatal("a domain with a forward was deleted")
+	}
+	if err := c.DeleteForward(ctx, fw); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.DeleteDomain(ctx, dom); err != nil {
 		t.Fatal(err)
 	}

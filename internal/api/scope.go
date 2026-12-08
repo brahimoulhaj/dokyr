@@ -64,6 +64,7 @@ var scopeRules = []scopeRule{
 	{"/api/invites/{id}", "id", store.KindInvite},
 	{"/api/mail/domains/{id}", "id", store.KindMailDomain},
 	{"/api/mail/accounts/{id}", "id", store.KindMailAccount},
+	{"/api/mail/forwards/{id}", "id", store.KindMailForward},
 	{"/api/mail/accounts/{id}/app-passwords/{password}", "password", kindChild},
 	{"/api/users/{id}", "id", kindMember},
 	{"/api/auth/sessions/{id}", "id", kindSelf},

@@ -122,6 +122,8 @@ func TestDeleteDomainRemovesDKIMFirst(t *testing.T) {
 		switch name {
 		case "x:Account/query":
 			return name, map[string]any{"ids": []string{}}
+		case "x:MailingList/get":
+			return name, map[string]any{"list": []any{map[string]any{"id": "l", "name": "x", "domainId": "other"}}}
 		case "x:DkimSignature/query":
 			return name, map[string]any{"ids": []string{"k1", "k2"}}
 		case "x:DkimSignature/set":
@@ -137,10 +139,10 @@ func TestDeleteDomainRemovesDKIMFirst(t *testing.T) {
 	for _, call := range f.calls {
 		names = append(names, call[0].(string))
 	}
-	if strings.Join(names, ",") != "x:Account/query,x:DkimSignature/query,x:DkimSignature/set,x:Domain/set" {
+	if strings.Join(names, ",") != "x:Account/query,x:MailingList/get,x:DkimSignature/query,x:DkimSignature/set,x:Domain/set" {
 		t.Fatalf("calls = %v", names)
 	}
-	if got := asJSON(f.calls[2][1].(map[string]any)["#destroy"]); got != `{"name":"x:DkimSignature/query","path":"/ids","resultOf":"0"}` {
+	if got := asJSON(f.calls[3][1].(map[string]any)["#destroy"]); got != `{"name":"x:DkimSignature/query","path":"/ids","resultOf":"0"}` {
 		t.Fatalf("#destroy = %s", got)
 	}
 }

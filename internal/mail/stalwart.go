@@ -418,7 +418,15 @@ type Domain struct {
 
 // CreateDomain adds a domain; the server makes its DKIM keys.
 func (c *Client) CreateDomain(ctx context.Context, name string) (string, error) {
-	return c.create(ctx, "x:Domain", map[string]any{"name": name})
+	id, err := c.create(ctx, "x:Domain", map[string]any{"name": name})
+	if err != nil {
+		return "", err
+	}
+	if err := c.KeepDKIM(ctx, id); err != nil {
+		_ = c.DeleteDomain(context.WithoutCancel(ctx), id)
+		return "", err
+	}
+	return id, nil
 }
 
 func (c *Client) Domain(ctx context.Context, id string) (Domain, error) {
@@ -451,6 +459,13 @@ func (c *Client) DeleteDomain(ctx context.Context, id string) error {
 	}
 	if len(accounts) > 0 {
 		return &Error{Type: "objectIsLinked", Description: "the domain still has mailboxes"}
+	}
+	forwards, err := c.Forwards(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(forwards) > 0 {
+		return &Error{Type: "objectIsLinked", Description: "the domain still has forwards"}
 	}
 	res, err := c.invoke(ctx,
 		call("x:DkimSignature/query", map[string]any{"filter": map[string]any{"domainId": id}}),
@@ -658,4 +673,77 @@ func (c *Client) Usage(ctx context.Context, ids []string) (map[string]int64, err
 // DomainAccounts lists the ids of a domain's accounts.
 func (c *Client) DomainAccounts(ctx context.Context, domainID string) ([]string, error) {
 	return c.query(ctx, "x:Account", map[string]any{"domainId": domainID})
+}
+
+// ---- Forwards and catch-all
+
+// dkimForever is how long a domain keeps its DKIM keys: the server rotates them every 90
+// days by default, under new selectors, and the records published by hand would go stale.
+const dkimForever int64 = 100 * 365 * 24 * 3600 * 1000 // ms
+
+// KeepDKIM stops the domain's DKIM keys from rotating.
+func (c *Client) KeepDKIM(ctx context.Context, domainID string) error {
+	return c.update(ctx, "x:Domain", domainID, map[string]any{"dkimManagement/rotateAfter": dkimForever})
+}
+
+// DomainIDs lists the server's domains.
+func (c *Client) DomainIDs(ctx context.Context) ([]string, error) {
+	return c.query(ctx, "x:Domain", nil)
+}
+
+// SetCatchAll sends mail for any address of the domain that nothing else takes to addr,
+// on the domain or elsewhere; "" turns it off.
+func (c *Client) SetCatchAll(ctx context.Context, domainID, addr string) error {
+	var v any
+	if addr != "" {
+		v = addr
+	}
+	return c.update(ctx, "x:Domain", domainID, map[string]any{"catchAllAddress": v})
+}
+
+// Forward is an address that delivers to other addresses, here or elsewhere (a mailing
+// list on the server). The message keeps its sender: the server has no SRS, so it passes
+// DMARC at the receiver through the sender's own DKIM signature.
+type Forward struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	DomainID   string          `json:"domainId"`
+	Recipients map[string]bool `json:"recipients"`
+}
+
+func recipientSet(to []string) map[string]bool {
+	out := make(map[string]bool, len(to))
+	for _, t := range to {
+		out[t] = true
+	}
+	return out
+}
+
+// CreateForward makes name@domain deliver to the addresses in to.
+func (c *Client) CreateForward(ctx context.Context, name, domainID string, to []string) (string, error) {
+	return c.create(ctx, "x:MailingList", map[string]any{"name": name, "domainId": domainID, "recipients": recipientSet(to)})
+}
+
+// SetForward replaces where a forward delivers.
+func (c *Client) SetForward(ctx context.Context, id string, to []string) error {
+	return c.update(ctx, "x:MailingList", id, map[string]any{"recipients": recipientSet(to)})
+}
+
+func (c *Client) DeleteForward(ctx context.Context, id string) error {
+	return c.destroy(ctx, "x:MailingList", id)
+}
+
+// Forwards lists the forwards of a domain ("" for all).
+func (c *Client) Forwards(ctx context.Context, domainID string) ([]Forward, error) {
+	var all []Forward
+	if err := c.get(ctx, "x:MailingList", nil, []string{"name", "domainId", "recipients"}, &all); err != nil {
+		return nil, err
+	}
+	out := []Forward{}
+	for _, f := range all {
+		if domainID == "" || f.DomainID == domainID {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }

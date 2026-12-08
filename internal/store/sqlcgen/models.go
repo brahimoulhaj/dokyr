@@ -283,11 +283,24 @@ type MailAppLink struct {
 }
 
 type MailDomain struct {
+	ID          string
+	OrgID       string
+	Name        string
+	StalwartID  string
+	VerifiedAt  string
+	CreatedAt   string
+	UpdatedAt   string
+	ForwardOnly int64
+	CatchAll    string
+}
+
+type MailForward struct {
 	ID         string
 	OrgID      string
-	Name       string
+	DomainID   string
+	LocalPart  string
+	Recipients string
 	StalwartID string
-	VerifiedAt string
 	CreatedAt  string
 	UpdatedAt  string
 }

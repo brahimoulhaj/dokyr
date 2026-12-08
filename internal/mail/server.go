@@ -60,6 +60,8 @@ type Server struct {
 	opts Options
 	mu   sync.Mutex // serialises Apply
 	cl   *Client    // the admin client, for the credentials it was made with
+	// dkimKept: the domains made before the panel stopped DKIM rotation are fixed, once.
+	dkimKept bool
 }
 
 func New(opts Options) (*Server, error) {
@@ -237,7 +239,22 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 			return err
 		}
 	}
-	return s.syncCertificate(ctx, cl, cfg)
+	if err := s.syncCertificate(ctx, cl, cfg); err != nil {
+		return err
+	}
+	if !s.dkimKept {
+		ids, err := cl.DomainIDs(ctx)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := cl.KeepDKIM(ctx, id); err != nil {
+				return err
+			}
+		}
+		s.dkimKept = true
+	}
+	return nil
 }
 
 // ensure leaves a running container with the wanted spec alone, starts a stopped one and
