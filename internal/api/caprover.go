@@ -196,7 +196,7 @@ func (s *Server) capRoverRoute(r *http.Request, appID, host string) (status, msg
 		}
 	}
 	if org, err := s.store.OrgOf(ctx, store.KindHost, host); err == nil && org != store.OrgFrom(ctx) {
-		return "skipped", "another organisation uses this hostname"
+		return "skipped", "another team uses this hostname"
 	}
 	in := routeInput{Hostname: host, Path: "/", AppID: appID}
 	p := &problemWriter{header: http.Header{}}

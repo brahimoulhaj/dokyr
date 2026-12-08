@@ -220,7 +220,7 @@ func (s *Server) scopeBody(w http.ResponseWriter, r *http.Request) bool {
 	for _, ref := range bodyRefs(body, nil) {
 		err := s.inOrgAny(r, ref.kinds, ref.id)
 		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusUnprocessableEntity, "not_found", ref.key+" names nothing this organisation has")
+			writeError(w, http.StatusUnprocessableEntity, "not_found", ref.key+" names nothing this team has")
 			return false
 		}
 		if err != nil {
@@ -236,7 +236,7 @@ func (s *Server) scopeBody(w http.ResponseWriter, r *http.Request) bool {
 			return s.outOfScope(w, err)
 		}
 		if org != store.OrgFrom(r.Context()) {
-			writeError(w, http.StatusConflict, "host_taken", "another organisation uses this hostname")
+			writeError(w, http.StatusConflict, "host_taken", "another team uses this hostname")
 			return false
 		}
 	}

@@ -114,7 +114,7 @@ func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
 	o, err := s.store.CreateOrganization(r.Context(), in.Name, in.Slug, u.ID)
 	if errors.Is(err, store.ErrConflict) {
-		writeError(w, http.StatusConflict, "conflict", "an organisation already uses this slug")
+		writeError(w, http.StatusConflict, "conflict", "a team already uses this slug")
 		return
 	}
 	if err != nil {
@@ -150,12 +150,12 @@ func (s *Server) handleSetOrgStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if id == store.DefaultOrgID && in.Status == store.OrgSuspended {
-		writeError(w, http.StatusConflict, "conflict", "the default organisation cannot be suspended")
+		writeError(w, http.StatusConflict, "conflict", "the default team cannot be suspended")
 		return
 	}
 	if err := s.store.SetOrganizationStatus(r.Context(), id, in.Status); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "no such organisation")
+			writeError(w, http.StatusNotFound, "not_found", "no such team")
 			return
 		}
 		s.internal(w, "organisation status", err)

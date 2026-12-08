@@ -211,7 +211,7 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, u store.User, tok
 	}
 	u = acting
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusForbidden, "not_member", "you are not a member of this organisation")
+		writeError(w, http.StatusForbidden, "not_member", "you are not a member of this team")
 		return
 	}
 	if err != nil {
@@ -301,7 +301,7 @@ var ownDeletes = []string{"/api/auth/", "/api/tokens/", "/api/oauth/grants/", "/
 // added later is closed to maintainers without anyone remembering to say so.
 func allowed(w http.ResponseWriter, r *http.Request, u store.User) bool {
 	if u.Suspended && r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.HasPrefix(r.URL.Path, "/api/auth/") {
-		writeError(w, http.StatusForbidden, "org_suspended", "this organisation is suspended: it can only be viewed")
+		writeError(w, http.StatusForbidden, "org_suspended", "this team is suspended: it can only be viewed")
 		return false
 	}
 	if u.Role == account.RoleOwner || u.Role == account.RoleAdmin || r.Method != http.MethodDelete {
@@ -324,6 +324,19 @@ func ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if userFrom(r.Context()).Role != account.RoleOwner {
 			writeError(w, http.StatusForbidden, "forbidden", "only the owner can manage users")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// serverOwnerOnly is for what serves every team on the server, like installing or
+// turning off the mail server: its owner only, not a team's admins. On a multi-team
+// panel the scope check also asks for a platform admin.
+func serverOwnerOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r.Context()).Role != account.RoleOwner {
+			writeError(w, http.StatusForbidden, "forbidden", "only the server's owner can do this")
 			return
 		}
 		next(w, r)

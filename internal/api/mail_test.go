@@ -268,6 +268,9 @@ func TestMail(t *testing.T) {
 		t.Fatalf("B lists %v", list)
 	}
 	b.must(409, "POST", "/api/mail/domains", map[string]any{"name": "shop.ma"})
+	// Only the server's owner turns the mail server off: not B's admin, nor an admin of the first team.
+	b.must(403, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	e.join("ada@a.co", "admin").must(403, "PUT", "/api/mail/server", map[string]any{"enabled": false})
 
 	// A domain with mailboxes stays; without them it goes, on the server too.
 	e.must(409, "DELETE", "/api/mail/domains/"+dID, nil)

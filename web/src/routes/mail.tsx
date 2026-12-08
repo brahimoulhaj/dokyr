@@ -68,7 +68,7 @@ export function MailPage() {
       <PageHeader
         title={tm.title}
         subtitle={tm.intro}
-        actions={data?.enabled && can.admin && (
+        actions={data?.enabled && can.serverOwner && (
           <Button type="button" variant="danger" disabled={turnOff.isPending} onClick={() => setConfirmOff(true)}>
             {turnOff.isPending ? t.common.working : tm.turnOff}
           </Button>
@@ -81,7 +81,7 @@ export function MailPage() {
         <Panel>
           <Empty title={tm.notInstalled}>
             <p className="mx-auto max-w-prose text-sm text-muted">{tm.notInstalledHint}</p>
-            {can.admin
+            {can.serverOwner
               ? <Button type="button" className="mt-4" onClick={() => setInstalling(true)}>{tm.install}</Button>
               : <p className="mt-3 text-xs text-muted">{tm.onlyAdmins}</p>}
           </Empty>
