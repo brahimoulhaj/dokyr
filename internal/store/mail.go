@@ -43,6 +43,9 @@ type MailServerSettings struct {
 	// straight to each recipient's MX; RelayAt is a hash of what was set on the server.
 	Relay   MailRelay `json:"relay"`
 	RelayAt string    `json:"relay_at,omitempty"`
+	// HourlyLimit caps the messages the mailboxes and apps of each domain may send in an
+	// hour (0: no cap). Mail coming in from outside is not counted.
+	HourlyLimit int `json:"hourly_limit,omitempty"`
 }
 
 // MailRelay is an outside SMTP server the mail server hands outgoing mail to (Amazon

@@ -66,6 +66,8 @@ type Server struct {
 	dkimKept bool
 	// forwardSieve is the forward script set on the server last, by this process.
 	forwardSieve *string
+	// sendLimit is the sending limit set on the server last, by this process.
+	sendLimit *int
 }
 
 func New(opts Options) (*Server, error) {
@@ -253,6 +255,9 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		return err
 	}
 	if err := s.syncForwardSieve(ctx, cl); err != nil {
+		return err
+	}
+	if err := s.syncSendLimit(ctx, cl, cfg); err != nil {
 		return err
 	}
 	if !s.dkimKept {
@@ -560,4 +565,30 @@ func (s *Server) syncForwardSieve(ctx context.Context, cl *Client) error {
 	}
 	s.forwardSieve = &script
 	return nil
+}
+
+// syncSendLimit sets the sending limit when it changed since this process last set it.
+func (s *Server) syncSendLimit(ctx context.Context, cl *Client, cfg *store.MailServerSettings) error {
+	if s.sendLimit != nil && *s.sendLimit == cfg.HourlyLimit {
+		return nil
+	}
+	if err := cl.SetSendLimit(ctx, cfg.HourlyLimit); err != nil {
+		return fmt.Errorf("set the sending limit: %w", err)
+	}
+	n := cfg.HourlyLimit
+	s.sendLimit = &n
+	return nil
+}
+
+// SetSendLimit saves how many messages each domain may send an hour (0: no cap); Apply
+// sets it on the server.
+func (s *Server) SetSendLimit(ctx context.Context, perHour int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	cfg.HourlyLimit = perHour
+	return s.opts.Store.SetMailServer(ctx, cfg)
 }

@@ -22,6 +22,7 @@ export type MailServer = {
   webmail_url?: string
   webmail_state?: string
   relay?: MailRelay
+  hourly_limit: number
 }
 type MailRelay = { host: string; port: number; tls: boolean; username?: string; has_password: boolean }
 type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
@@ -213,6 +214,8 @@ function ServerTab({ server }: { server: MailServer }) {
 
       <RelayPanel server={server} />
 
+      <LimitPanel server={server} />
+
       <Panel title={tm.connect}>
         <div className="space-y-2 p-4 text-sm">
           <p className="text-xs text-muted">{tm.connectHint}</p>
@@ -271,6 +274,46 @@ function RelayPanel({ server }: { server: MailServer }) {
           {relay && <p className="text-xs text-muted">{tm.relaySpf}</p>}
         </div>
       )}
+    </Panel>
+  )
+}
+
+function LimitPanel({ server }: { server: MailServer }) {
+  const t = useT()
+  const tm = t.mail
+  const can = useCan()
+  const qc = useQueryClient()
+  const [value, setValue] = useState(server.hourly_limit ? String(server.hourly_limit) : '')
+  const save = useMutation({
+    mutationFn: (n: number) => api<MailServer>('/mail/server', { method: 'PUT', body: { enabled: true, hourly_limit: n } }),
+    onSuccess: (next) => {
+      qc.setQueryData(mailServerQuery.queryKey, next)
+      setValue(next.hourly_limit ? String(next.hourly_limit) : '')
+    },
+  })
+  const n = value.trim() === '' ? 0 : Number(value)
+  const valid = Number.isInteger(n) && n >= 0
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (valid) save.mutate(n)
+  }
+  return (
+    <Panel title={tm.limit}>
+      <form onSubmit={submit} className="space-y-3 p-4 text-sm">
+        <p className="text-xs text-muted">{tm.limitHint}</p>
+        {can.serverOwner ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-56">
+              <Field name="hourly-limit" label={tm.limitLabel} dir="ltr" inputMode="numeric" placeholder={tm.limitNone}
+                value={value} onChange={(e) => setValue(e.target.value)} />
+            </div>
+            <Button type="submit" disabled={!valid || n === server.hourly_limit || save.isPending}>{save.isPending ? t.common.saving : t.common.save}</Button>
+          </div>
+        ) : (
+          <p>{server.hourly_limit ? tm.limitNow(server.hourly_limit) : tm.limitNone}</p>
+        )}
+        {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+      </form>
     </Panel>
   )
 }

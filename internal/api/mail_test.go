@@ -237,6 +237,15 @@ func (m *fakeMail) SetRelay(ctx context.Context, r store.MailRelay) error {
 	return m.store.SetMailServer(ctx, cfg)
 }
 
+func (m *fakeMail) SetSendLimit(ctx context.Context, perHour int) error {
+	cfg, err := m.store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	cfg.HourlyLimit = perHour
+	return m.store.SetMailServer(ctx, cfg)
+}
+
 func (m *fakeMail) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
 	return store.MailServerSettings{}, nil
 }
@@ -698,6 +707,11 @@ func TestMailRelay(t *testing.T) {
 	e.must(200, "PUT", "/api/mail/relay", map[string]any{"host": "smtp-relay.brevo.com", "port": 465, "tls": true, "username": "me@x.com"})
 	if cfg, _ := e.srv.store.GetMailServer(context.Background()); cfg.Relay.Password != "s3cret" || !cfg.Relay.TLS || cfg.Relay.Port != 465 {
 		t.Fatalf("relay = %+v", cfg.Relay)
+	}
+	// A sending limit per domain.
+	e.must(422, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hourly_limit": -1})
+	if got := e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hourly_limit": 200}); got["hourly_limit"] != float64(200) {
+		t.Fatalf("limit = %v", got)
 	}
 	if got := e.must(200, "DELETE", "/api/mail/relay", nil); got["relay"] != nil {
 		t.Fatalf("relay = %v", got)

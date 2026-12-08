@@ -1,6 +1,6 @@
 # Design: mail for every domain on the server
 
-Status: milestones 1 and 2 built, plus forwards, forward-only domains and the webmail (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
+Status: milestones 1 and 2 built, plus forwards, forward-only domains, the webmail, SMTP for apps, domain proof by MX, a relay, the queue page, a forwarded-mail sender rewrite and a sending limit (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
 mailbox belongs to one organisation.
 
 ## Goal
@@ -161,7 +161,27 @@ disabled; its mail stays.
   over 587 on the mail hostname, so it needs the certificate to be a public one. The Mail
   page has Domains and Server tabs; a domain has Mailboxes, Forwards, DNS records and
   Settings.
-3. **Organisations**: domain ownership proof, Stalwart tenants, limits per plan,
-   suspension.
-4. **Deliverability and extras**: PTR/blocklist/queue page, DMARC reports, outbound relay,
-   webmail template.
+- **SMTP for apps** on a domain, for apps hosted elsewhere: a sending address (made or
+  reused) and an app password, with host, port and the `SMTP_*` variables to copy.
+3. **Organisations**: domain ownership proof (built: on a multi-tenant panel a domain
+   added by someone other than a platform admin is *pending*, kept in the panel only,
+   until "Verify" finds its MX record on the mail host; then it goes on the server. A
+   name left unproven 7 days can be added by another team). Left: Stalwart tenants,
+   limits per plan, suspension.
+4. **Deliverability and extras**. Built:
+   - **Relay** (Mail → Server, owner only): a Stalwart `Relay` route (`dokyr-relay`) and
+     the outbound strategy's route pointed at it for non-local domains; password sealed.
+   - **Queue** tab: `x:QueuedMessage` with each recipient's state, error and the host
+     that answered; retry now (sets `nextRetry`) or delete. A team sees the messages sent
+     from its own domains.
+   - **Forwarded mail's sender**: Stalwart 1.2.4 has no SRS. A system Sieve script
+     (`dokyr-forwards`) run at the RCPT stage sets the envelope sender of mail to a
+     forward, or to any address of a forward-only domain, to that address, so SPF passes
+     for the forwarding domain; bounces (empty sender) are left alone. A new script needs
+     a settings reload before the stage may name it.
+   - **Sending limit** (Mail → Server): one `x:MtaInboundThrottle` keyed by sender
+     domain for signed-in senders of local domains, so N messages an hour per domain;
+     past it "452 try again later". A rule with no key shares its count with any other
+     rule of the same rate, so a per-team count is not possible this way.
+   Left: PTR/blocklist checks, DMARC reports, bounce history (only the queue shows
+   errors; refused mail bounces to its sender), an alert when a domain hits its limit.

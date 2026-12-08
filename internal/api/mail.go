@@ -27,23 +27,25 @@ type MailServer interface {
 	Host() string
 	SetWebmail(ctx context.Context, on bool) error
 	SetRelay(ctx context.Context, r store.MailRelay) error
+	SetSendLimit(ctx context.Context, perHour int) error
 }
 
 func (s *Server) SetMail(m MailServer) { s.mail = m }
 
 type mailServerJSON struct {
-	Enabled           bool   `json:"enabled"`
-	Status            string `json:"status"` // "", installing, ready, failed
-	State             string `json:"state"`  // the container's
-	Hostname          string `json:"hostname"`
-	SuggestedHostname string `json:"suggested_hostname,omitempty"`
-	LastError         string `json:"last_error,omitempty"`
-	Ports             []int  `json:"ports"`
-	InternalHost      string `json:"internal_host"` // what apps on the server send to
-	Webmail           bool   `json:"webmail"`
-	WebmailURL        string `json:"webmail_url,omitempty"`
-	WebmailState      string `json:"webmail_state,omitempty"` // the container's
+	Enabled           bool       `json:"enabled"`
+	Status            string     `json:"status"` // "", installing, ready, failed
+	State             string     `json:"state"`  // the container's
+	Hostname          string     `json:"hostname"`
+	SuggestedHostname string     `json:"suggested_hostname,omitempty"`
+	LastError         string     `json:"last_error,omitempty"`
+	Ports             []int      `json:"ports"`
+	InternalHost      string     `json:"internal_host"` // what apps on the server send to
+	Webmail           bool       `json:"webmail"`
+	WebmailURL        string     `json:"webmail_url,omitempty"`
+	WebmailState      string     `json:"webmail_state,omitempty"` // the container's
 	Relay             *relayJSON `json:"relay,omitempty"`
+	HourlyLimit       int        `json:"hourly_limit"` // messages each domain may send an hour; 0 = no cap
 }
 
 type relayJSON struct {
@@ -119,6 +121,7 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 			out.WebmailState = ws.WebmailState(ctx)
 		}
 	}
+	out.HourlyLimit = cfg.HourlyLimit
 	if r := cfg.Relay; r.Host != "" {
 		out.Relay = &relayJSON{Host: r.Host, Port: r.Port, TLS: r.TLS, Username: r.Username, HasPassword: r.Password != ""}
 	}
@@ -143,6 +146,8 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		Enabled  bool   `json:"enabled"`
 		Hostname string `json:"hostname"`
 		Webmail  *bool  `json:"webmail"` // left out: unchanged
+		// HourlyLimit caps each domain's outgoing messages an hour; left out: unchanged.
+		HourlyLimit *int `json:"hourly_limit"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -198,6 +203,17 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.audit(r, "mail.server.install", "mail_server", "", in.Hostname, "")
+	}
+	if in.HourlyLimit != nil && *in.HourlyLimit != cfg.HourlyLimit {
+		if *in.HourlyLimit < 0 || *in.HourlyLimit > 1000000 {
+			invalid(w, "hourly_limit must be between 0 (no limit) and 1000000")
+			return
+		}
+		if err := s.mail.SetSendLimit(ctx, *in.HourlyLimit); err != nil {
+			s.internal(w, "mail server settings", err)
+			return
+		}
+		s.audit(r, "mail.limit.set", "mail_server", "", in.Hostname, strconv.Itoa(*in.HourlyLimit))
 	}
 	if in.Webmail != nil && *in.Webmail != cfg.Webmail {
 		if err := s.mail.SetWebmail(ctx, *in.Webmail); err != nil {

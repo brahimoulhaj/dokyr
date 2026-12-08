@@ -966,3 +966,43 @@ func (c *Client) SetForwardSieve(ctx context.Context, script string) error {
 	}
 	return c.Action(ctx, "ReloadSettings")
 }
+
+// ---- Sending limits
+
+// sendLimit names the rate limit the panel makes.
+const sendLimit = "dokyr sending limit"
+
+// SetSendLimit lets the signed-in senders of each of the server's domains submit
+// perHour messages an hour, together per domain (0: no limit). Past it the server
+// answers "try again later" (452). Mail coming in from outside is not counted.
+func (c *Client) SetSendLimit(ctx context.Context, perHour int) error {
+	var rules []struct {
+		ID          string `json:"id"`
+		Description string `json:"description"`
+	}
+	if err := c.get(ctx, "x:MtaInboundThrottle", nil, []string{"description"}, &rules); err != nil {
+		return err
+	}
+	var old []string
+	for _, r := range rules {
+		if r.Description == sendLimit {
+			old = append(old, r.ID)
+		}
+	}
+	if len(old) > 0 {
+		if err := c.destroy(ctx, "x:MtaInboundThrottle", old...); err != nil {
+			return err
+		}
+	}
+	if perHour > 0 {
+		// A limit is counted per value of its key: one count per sending domain.
+		if _, err := c.create(ctx, "x:MtaInboundThrottle", map[string]any{
+			"description": sendLimit, "enable": true, "key": map[string]any{"senderDomain": true},
+			"match": map[string]any{"match": map[string]any{}, "else": "!is_empty(authenticated_as) && is_local_domain(sender_domain)"},
+			"rate":  map[string]any{"count": perHour, "period": 3600000},
+		}); err != nil {
+			return err
+		}
+	}
+	return c.Action(ctx, "ReloadSettings")
+}
