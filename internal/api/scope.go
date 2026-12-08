@@ -64,6 +64,7 @@ var scopeRules = []scopeRule{
 	{"/api/invites/{id}", "id", store.KindInvite},
 	{"/api/mail/domains/{id}", "id", store.KindMailDomain},
 	{"/api/mail/accounts/{id}", "id", store.KindMailAccount},
+	{"/api/mail/accounts/{id}/app-passwords/{password}", "password", kindChild},
 	{"/api/users/{id}", "id", kindMember},
 	{"/api/auth/sessions/{id}", "id", kindSelf},
 	{"/api/auth/passkeys/{id}", "id", kindSelf},
@@ -93,6 +94,7 @@ var bodyKinds = map[string][]string{
 	"git_source_id":    {store.KindGitSource},
 	"s3_connection_id": {store.KindS3Connection},
 	"channel_id":       {store.KindNotificationChannel},
+	"domain_id":        {store.KindMailDomain},
 	"target_id":        {store.KindApp, store.KindDatabase}, // alert rules and restores: an app or a database
 }
 

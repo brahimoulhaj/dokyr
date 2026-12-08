@@ -61,6 +61,9 @@ func TestSpecBootstrapThenMailPorts(t *testing.T) {
 	if _, ok := run.Env["STALWART_RECOVERY_ADMIN"]; ok {
 		t.Fatal("recovery admin kept after the setup")
 	}
+	if len(run.Aliases) != 1 || run.Aliases[0] != "mail.example.com" {
+		t.Fatalf("aliases: %v", run.Aliases)
+	}
 	if len(run.Ports) != len(Ports) || run.Ports[0].HostPort != 2525 || run.Ports[0].ContainerPort != 25 {
 		t.Fatalf("ports: %+v", run.Ports)
 	}

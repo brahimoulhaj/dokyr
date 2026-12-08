@@ -384,6 +384,7 @@ function MailboxRow({ account: a, domain, onEdit, onPassword }: {
   onEdit: () => void
   onPassword: (a: MailAccount) => void
 }) {
+  const [sheet, setSheet] = useState<'app-passwords' | 'alerts' | null>(null)
   const tm = useT().mail
   const can = useCan()
   const qc = useQueryClient()
@@ -415,10 +416,18 @@ function MailboxRow({ account: a, domain, onEdit, onPassword }: {
       {can.admin && (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="ghost" onClick={onEdit}>{tm.edit}</Button>
+          <Button type="button" variant="ghost" onClick={() => setSheet('app-passwords')}>{tm.appPasswords}</Button>
+          <Button type="button" variant="ghost" onClick={() => setSheet('alerts')}>{tm.alerts}</Button>
           <ConfirmButton variant="ghost" label={tm.resetPassword} confirm={tm.yesReset} pending={reset.isPending} onConfirm={() => reset.mutate()} />
           <ConfirmButton label={tm.deleteMailbox} confirm={tm.yesDeleteMailbox} pending={remove.isPending} onConfirm={() => remove.mutate()} />
         </div>
       )}
+      <Sheet open={sheet === 'app-passwords'} onOpenChange={(o) => !o && setSheet(null)} title={tm.appPasswords} description={tm.appPasswordsHint}>
+        {sheet === 'app-passwords' && <AppPasswords account={a} />}
+      </Sheet>
+      <Sheet open={sheet === 'alerts'} onOpenChange={(o) => !o && setSheet(null)} title={tm.alertsTitle} description={tm.alertsHint}>
+        {sheet === 'alerts' && <AlertsForm account={a} onDone={() => setSheet(null)} />}
+      </Sheet>
     </li>
   )
 }
@@ -499,5 +508,98 @@ function PasswordShown({ account, onDone }: { account: MailAccount; onDone: () =
         <Button type="button" onClick={onDone}>{t.mail.done}</Button>
       </SheetActions>
     </div>
+  )
+}
+
+type AppPassword = { id: string; description: string; created_at: string; secret?: string }
+
+function AppPasswords({ account }: { account: MailAccount }) {
+  const t = useT()
+  const tm = t.mail
+  const qc = useQueryClient()
+  const key = ['mail', 'app-passwords', account.id] as const
+  const list = useQuery({ queryKey: key, queryFn: () => api<AppPassword[]>(`/mail/accounts/${account.id}/app-passwords`) })
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<AppPassword | null>(null)
+  const create = useMutation({
+    mutationFn: () => api<AppPassword>(`/mail/accounts/${account.id}/app-passwords`, { method: 'POST', body: { description: name.trim() } }),
+    onSuccess: (p) => {
+      setMade(p)
+      setName('')
+      void qc.invalidateQueries({ queryKey: key })
+    },
+  })
+  const revoke = useMutation({
+    mutationFn: (id: string) => api<void>(`/mail/accounts/${account.id}/app-passwords/${id}`, { method: 'DELETE' }),
+    onSuccess: (_data, id) => {
+      setMade((m) => (m?.id === id ? null : m))
+      void qc.invalidateQueries({ queryKey: key })
+    },
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    create.mutate()
+  }
+  return (
+    <div className="space-y-5 p-5">
+      {made && (
+        <div className="space-y-2 border border-accent/40 bg-accent/5 p-3">
+          <p className="text-xs text-muted">{tm.appPasswordMade(made.description)}</p>
+          <code dir="ltr" className="block text-sm break-all select-all">{made.secret}</code>
+        </div>
+      )}
+      {!list.data ? (
+        <QueryState loading={list.isPending} error={list.error} what={tm.what} />
+      ) : list.data.length === 0 ? (
+        <p className="text-sm text-muted">{tm.noAppPasswords}</p>
+      ) : (
+        <ul className="divide-y divide-line border border-line">
+          {list.data.map((p) => (
+            <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span className="truncate">{p.description || p.id}</span>
+              <ConfirmButton label={tm.revoke} confirm={tm.yesRevoke} pending={revoke.isPending && revoke.variables === p.id} onConfirm={() => revoke.mutate(p.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={submit} className="space-y-3">
+        <Field name="app-password-name" label={tm.appPasswordName} maxLength={64} required value={name} onChange={(e) => setName(e.target.value)} placeholder="iPhone" />
+        {(create.error || revoke.error) && <ErrorNote>{(create.error ?? revoke.error)?.message}</ErrorNote>}
+        <Button type="submit" disabled={!name.trim() || create.isPending}>{create.isPending ? t.common.working : tm.newAppPassword}</Button>
+      </form>
+    </div>
+  )
+}
+
+function AlertsForm({ account, onDone }: { account: MailAccount; onDone: () => void }) {
+  const t = useT()
+  const tm = t.mail
+  const qc = useQueryClient()
+  const [to, setTo] = useState('')
+  const create = useMutation({
+    mutationFn: () => api<unknown>(`/mail/accounts/${account.id}/notification-channel`, { method: 'POST', body: { to: to.trim() } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['notifications', 'channels'] }),
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    create.mutate()
+  }
+  if (create.isSuccess) {
+    return (
+      <div className="space-y-4 p-5">
+        <p className="text-sm">{tm.alertsMade}</p>
+        <SheetActions><Button type="button" onClick={onDone}>{tm.done}</Button></SheetActions>
+      </div>
+    )
+  }
+  return (
+    <form onSubmit={submit} className="space-y-5 p-5">
+      <Field name="alerts-to" dir="ltr" label={tm.alertsTo} hint={tm.alertsToHint} required value={to} onChange={(e) => setTo(e.target.value)} placeholder="ops@example.com" />
+      {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
+      <SheetActions>
+        <Button type="submit" disabled={!to.trim() || create.isPending}>{create.isPending ? t.common.working : tm.create}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button>
+      </SheetActions>
+    </form>
   )
 }

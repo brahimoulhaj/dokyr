@@ -410,5 +410,9 @@ func init() {
 		"the address cannot change; set the password with PUT /password":       "la dirección no puede cambiar; define la contraseña con PUT /password",
 		"the mail server is not installed or not ready yet":                    "el servidor de correo no está instalado o aún no está listo",
 		"the mail server does not answer":                                      "el servidor de correo no responde",
+		"choose a mail domain":                                                 "elige un dominio de correo",
+		"from_name must be at most 100 characters, without < > or quotes":      "from_name debe tener como máximo 100 caracteres, sin < > ni comillas",
+		"this address is an alias of %s: send as that mailbox":                 "esta dirección es un alias de %s: envía desde ese buzón",
+		"name the device or app, in at most 64 characters":                     "nombra el dispositivo o la aplicación, en 64 caracteres como máximo",
 	}
 }

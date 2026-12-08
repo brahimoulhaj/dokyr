@@ -72,7 +72,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{opts: opts}, nil
 }
 
-// Host is the server's name on the shared network: what apps send mail to.
+// Host is the server's container name on the shared network.
 func (s *Server) Host() string { return s.opts.Name }
 
 func (s *Server) adminURL() string {
@@ -296,7 +296,10 @@ func (s *Server) spec(cfg store.MailServerSettings) executor.ContainerSpec {
 		Image:      o.Image,
 		Kind:       executor.KindService,
 		ResourceID: resourceID,
-		Env:        map[string]string{},
+		// Apps on the shared network reach it by its public name, so its certificate
+		// matches the name they connect to.
+		Aliases: []string{cfg.Hostname},
+		Env:     map[string]string{},
 		Mounts: []executor.Mount{
 			{Volume: o.ConfigVolume, Target: "/etc/stalwart"},
 			{Volume: o.DataVolume, Target: "/var/lib/stalwart"},

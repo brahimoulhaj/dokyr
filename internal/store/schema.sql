@@ -237,6 +237,13 @@ CREATE TABLE mail_accounts (
     UNIQUE (domain_id, local_part)
 );
 
+CREATE TABLE mail_app_links (
+    app_id          TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+    account_id      TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+    app_password_id TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+
 CREATE TABLE mail_domains (
     id          TEXT PRIMARY KEY,
     org_id      TEXT NOT NULL DEFAULT '',
@@ -493,6 +500,8 @@ CREATE INDEX events_target ON events(target_type, target_id);
 CREATE INDEX git_sources_org ON git_sources(org_id);
 
 CREATE INDEX mail_accounts_org ON mail_accounts(org_id);
+
+CREATE INDEX mail_app_links_account ON mail_app_links(account_id);
 
 CREATE INDEX mail_domains_org ON mail_domains(org_id);
 

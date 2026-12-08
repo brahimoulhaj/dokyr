@@ -275,6 +275,13 @@ type MailAccount struct {
 	UpdatedAt   string
 }
 
+type MailAppLink struct {
+	AppID         string
+	AccountID     string
+	AppPasswordID string
+	CreatedAt     string
+}
+
 type MailDomain struct {
 	ID         string
 	OrgID      string

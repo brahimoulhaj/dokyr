@@ -292,3 +292,57 @@ func (s *Store) UpdateMailAccount(ctx context.Context, accountID string, in Mail
 func (s *Store) DeleteMailAccount(ctx context.Context, accountID string) error {
 	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_accounts WHERE id = ?`, accountID))
 }
+
+// MailAppLink is an app that sends as a mailbox, with an app password of its own.
+type MailAppLink struct {
+	AppID         string    `json:"app_id"`
+	AccountID     string    `json:"account_id"`
+	AppPasswordID string    `json:"-"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// SetMailAppLink records (or replaces) the mailbox an app sends as.
+func (s *Store) SetMailAppLink(ctx context.Context, l MailAppLink) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO mail_app_links (app_id, account_id, app_password_id, created_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(app_id) DO UPDATE SET account_id = excluded.account_id, app_password_id = excluded.app_password_id, created_at = excluded.created_at`,
+		l.AppID, l.AccountID, l.AppPasswordID, now())
+	return err
+}
+
+// GetMailAppLink is the mailbox the app sends as; ErrNotFound when it sends none.
+func (s *Store) GetMailAppLink(ctx context.Context, appID string) (MailAppLink, error) {
+	var l MailAppLink
+	var created string
+	err := s.db.QueryRowContext(ctx, `SELECT app_id, account_id, app_password_id, created_at FROM mail_app_links WHERE app_id = ?`, appID).
+		Scan(&l.AppID, &l.AccountID, &l.AppPasswordID, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MailAppLink{}, ErrNotFound
+	}
+	l.CreatedAt = parseTime(created)
+	return l, err
+}
+
+// MailAppLinks lists the apps that send as the mailbox.
+func (s *Store) MailAppLinks(ctx context.Context, accountID string) ([]MailAppLink, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT app_id, account_id, app_password_id, created_at FROM mail_app_links WHERE account_id = ? ORDER BY created_at`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailAppLink{}
+	for rows.Next() {
+		var l MailAppLink
+		var created string
+		if err := rows.Scan(&l.AppID, &l.AccountID, &l.AppPasswordID, &created); err != nil {
+			return nil, err
+		}
+		l.CreatedAt = parseTime(created)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteMailAppLink(ctx context.Context, appID string) error {
+	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_app_links WHERE app_id = ?`, appID))
+}

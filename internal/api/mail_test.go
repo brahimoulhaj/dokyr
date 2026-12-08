@@ -20,8 +20,9 @@ import (
 type fakeStalwart struct {
 	mu       sync.Mutex
 	next     int
-	domains  map[string]string         // id → name
-	accounts map[string]map[string]any // id → object
+	domains  map[string]string            // id → name
+	accounts map[string]map[string]any    // id → object
+	appPws   map[string]map[string]string // account id → app password id → description
 }
 
 func (f *fakeStalwart) id() string { f.next++; return fmt.Sprintf("s%d", f.next) }
@@ -95,6 +96,34 @@ func (f *fakeStalwart) handle(name string, args map[string]any) any {
 			}
 		}
 		return map[string]any{"list": list}
+	case "x:AppPassword/set":
+		acc := args["accountId"].(string)
+		if f.appPws[acc] == nil {
+			f.appPws[acc] = map[string]string{}
+		}
+		out := map[string]any{}
+		if c, ok := args["create"].(map[string]any); ok {
+			created := map[string]any{}
+			for k, v := range c {
+				id := f.id()
+				f.appPws[acc][id] = v.(map[string]any)["description"].(string)
+				created[k] = map[string]any{"id": id, "secret": "app_" + id}
+			}
+			out["created"] = created
+		}
+		if d, ok := args["destroy"].([]any); ok {
+			for _, id := range d {
+				delete(f.appPws[acc], id.(string))
+			}
+			out["destroyed"] = d
+		}
+		return out
+	case "x:AppPassword/get":
+		list := []any{}
+		for id, desc := range f.appPws[args["accountId"].(string)] {
+			list = append(list, map[string]any{"id": id, "description": desc, "createdAt": "2026-12-08T13:00:00Z"})
+		}
+		return map[string]any{"list": list}
 	case "x:DkimSignature/query":
 		return map[string]any{"ids": []string{}}
 	case "x:DkimSignature/set":
@@ -123,7 +152,7 @@ func (m *fakeMail) Client(context.Context) (*mail.Client, error) {
 }
 
 func newFakeMail(t *testing.T) (*fakeMail, *fakeStalwart) {
-	f := &fakeStalwart{domains: map[string]string{}, accounts: map[string]map[string]any{}}
+	f := &fakeStalwart{domains: map[string]string{}, accounts: map[string]map[string]any{}, appPws: map[string]map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/jmap/session" {
 			_, _ = io.WriteString(w, `{"primaryAccounts":{"urn:stalwart:jmap":"b"}}`)
@@ -165,7 +194,7 @@ func TestMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := e.must(200, "GET", "/api/mail/server", nil)
-	if server["hostname"] != "mail.panel.test" || server["internal_host"] != "panel-mail" {
+	if server["hostname"] != "mail.panel.test" || server["internal_host"] != "mail.panel.test" {
 		t.Fatalf("server = %v", server)
 	}
 	e.must(409, "POST", "/api/mail/domains", map[string]any{"name": "mail.panel.test"})
@@ -247,5 +276,89 @@ func TestMail(t *testing.T) {
 	e.must(204, "DELETE", "/api/mail/domains/"+dID, nil)
 	if len(fs.domains) != 0 || len(fs.accounts) != 0 {
 		t.Fatalf("left on the server: %v %v", fs.domains, fs.accounts)
+	}
+}
+
+func TestMailForApps(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, fs := newFakeMail(t)
+	fm.ready = true
+	e.srv.SetMail(fm)
+	ctx := context.Background()
+	if err := e.srv.store.SetMailServer(ctx, store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	dID := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "shop.ma"})["id"].(string)
+	p := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	appID := e.must(201, "POST", "/api/projects/"+p+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})["id"].(string)
+
+	if got := e.must(200, "GET", "/api/apps/"+appID+"/mail", nil); got["connected"] != false {
+		t.Fatalf("mail = %v", got)
+	}
+	got := e.must(200, "PUT", "/api/apps/"+appID+"/mail", map[string]any{"domain_id": dID, "from_name": "Shop"})
+	acc := got["account"].(map[string]any)
+	if acc["address"] != "noreply@shop.ma" || acc["kind"] != "app" {
+		t.Fatalf("account = %v", acc)
+	}
+	app, err := e.srv.store.GetApp(ctx, appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := app.Environment
+	if env["SMTP_HOST"] != "mail.panel.test" || env["SMTP_PORT"] != "587" || env["SMTP_USER"] != "noreply@shop.ma" ||
+		env["SMTP_FROM"] != "Shop <noreply@shop.ma>" || !strings.HasPrefix(env["SMTP_PASSWORD"], "app_") || !app.EnvMeta["SMTP_PASSWORD"].Secret {
+		t.Fatalf("env = %v %v", env, app.EnvMeta)
+	}
+	first := env["SMTP_PASSWORD"]
+	// Again: a new password, the old one revoked.
+	e.must(200, "PUT", "/api/apps/"+appID+"/mail", map[string]any{"domain_id": dID})
+	app, _ = e.srv.store.GetApp(ctx, appID)
+	if app.Environment["SMTP_PASSWORD"] == first {
+		t.Fatal("same password after connecting again")
+	}
+	accID := acc["id"].(string)
+	a, _ := e.srv.store.GetMailAccount(ctx, accID)
+	if n := len(fs.appPws[a.StalwartID]); n != 1 {
+		t.Fatalf("%d app passwords on the server, want 1", n)
+	}
+
+	// App passwords of a mailbox, and an alert channel sending as it.
+	pw := e.must(201, "POST", "/api/mail/accounts/"+accID+"/app-passwords", map[string]any{"description": "phone"})
+	if !strings.HasPrefix(pw["secret"].(string), "app_") {
+		t.Fatalf("app password = %v", pw)
+	}
+	if list := e.list("/api/mail/accounts/" + accID + "/app-passwords"); len(list) != 2 {
+		t.Fatalf("app passwords = %v", list)
+	}
+	e.must(204, "DELETE", "/api/mail/accounts/"+accID+"/app-passwords/"+pw["id"].(string), nil)
+	ch := e.must(201, "POST", "/api/mail/accounts/"+accID+"/notification-channel", map[string]any{"to": "ops@shop.ma"})
+	if ch["kind"] != "email" {
+		t.Fatalf("channel = %v", ch)
+	}
+	e.must(422, "POST", "/api/mail/accounts/"+accID+"/notification-channel", map[string]any{"to": "not an address"})
+
+	// Another organisation cannot send as this domain.
+	orgB := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta Corp"})
+	b := e.inOrg(orgB["id"].(string)).join("bob@b.co", "admin")
+	pB := b.must(201, "POST", "/api/projects", map[string]any{"name": "B"})["id"].(string)
+	appB := b.must(201, "POST", "/api/projects/"+pB+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})["id"].(string)
+	b.must(422, "PUT", "/api/apps/"+appB+"/mail", map[string]any{"domain_id": dID})
+	b.must(404, "GET", "/api/mail/accounts/"+accID+"/app-passwords", nil)
+
+	// Disconnecting removes the variables, the password, and the account made for it.
+	e.must(204, "DELETE", "/api/apps/"+appID+"/mail", nil)
+	app, _ = e.srv.store.GetApp(ctx, appID)
+	for _, k := range smtpVars {
+		if _, ok := app.Environment[k]; ok {
+			t.Fatalf("%s left on the app", k)
+		}
+	}
+	if _, err := e.srv.store.GetMailAccount(ctx, accID); err == nil {
+		t.Fatal("the app's sending account was kept")
+	}
+	if len(fs.accounts) != 0 {
+		t.Fatalf("left on the server: %v", fs.accounts)
 	}
 }

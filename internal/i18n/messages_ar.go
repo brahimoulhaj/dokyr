@@ -410,5 +410,9 @@ func init() {
 		"the address cannot change; set the password with PUT /password":       "لا يمكن تغيير العنوان؛ عيّن كلمة المرور عبر PUT /password",
 		"the mail server is not installed or not ready yet":                    "خادم البريد غير مثبّت أو غير جاهز بعد",
 		"the mail server does not answer":                                      "خادم البريد لا يستجيب",
+		"choose a mail domain":                                                 "اختر نطاق بريد",
+		"from_name must be at most 100 characters, without < > or quotes":      "يجب ألا يتجاوز from_name مئة حرف، بلا < > أو علامات اقتباس",
+		"this address is an alias of %s: send as that mailbox":                 "هذا العنوان اسم بديل لـ %s: أرسل من ذلك الصندوق",
+		"name the device or app, in at most 64 characters":                     "سمِّ الجهاز أو التطبيق، في 64 حرفًا على الأكثر",
 	}
 }

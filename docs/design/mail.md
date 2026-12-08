@@ -1,6 +1,6 @@
 # Design: mail for every domain on the server
 
-Status: milestone 1 built (internal/mail, /api/mail, the Mail page). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
+Status: milestones 1 and 2 built (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
 mailbox belongs to one organisation.
 
 ## Goal
@@ -46,8 +46,9 @@ Tried on a real container, not just read:
 | Listeners | After the setup: 25, 465, 993, 995, 4190, 443, 8080. No 587: the panel adds a `submission` listener (`x:NetworkListener`), which starts after a restart |
 | DKIM | The Ed25519 key is made with the domain, the RSA key a moment later: the zone file lists it a few seconds after |
 | Admin account id | Changes after the setup (`d333333` in bootstrap mode, then the admin's own): read from the session again |
-
-Still to verify: app passwords (`AppPassword` credential), for milestone 2.
+| App passwords | `x:AppPassword/set` with `accountId` = the mailbox's own id works as admin; the create answer holds `{id, secret: "app_…"}`, shown once. `/get ids:null` lists, destroy revokes. They log in over SMTP like the password |
+| Password change | Replacing `credentials` wipes the app passwords: the panel patches `credentials/<key>/secret` only |
+| Network name | The container has the mail hostname as a network alias, so apps on the shared network send to `<hostname>:587` and the certificate matches |
 
 ## How it fits the panel
 
@@ -148,7 +149,10 @@ disabled; its mail stays.
 1. **Mail server and mailboxes**: install and bootstrap Stalwart, certificate from Caddy,
    domains with DNS records and live checks, mailboxes, aliases, password reset. One org
    is enough to start; the tables already carry `org_id`.
-2. **SMTP for apps**: "Connect mail", the panel's own channel, app passwords.
+2. **SMTP for apps** (built): "Send mail" on an app makes or reuses a mailbox, gives the
+   app its own app password and sets `SMTP_HOST/PORT/SECURE/USER/PASSWORD/FROM`
+   (`mail_app_links`); disconnecting or deleting the app revokes it. App passwords per
+   mailbox, and "Send alerts" makes an email notification channel through the server.
 3. **Organisations**: domain ownership proof, Stalwart tenants, limits per plan,
    suspension.
 4. **Deliverability and extras**: PTR/blocklist/queue page, DMARC reports, outbound relay,

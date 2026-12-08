@@ -32,6 +32,7 @@ import {
 } from '../lib/api'
 import { builderLabel, SourceFields, sourceChanged, sourceForm, sourceInput, usesDockerfile } from '../components/source'
 import { DatabasePrompt } from '../components/connect-database'
+import { AppMailPanel } from '../components/app-mail'
 import { rich, useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
 import { appSource, appStatus, commitSubject, dateTime, deploymentVersion, duration, repoName, timeAgo, type Tone } from '../lib/format'
@@ -660,7 +661,9 @@ function Settings({ app }: { app: App }) {
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
         {section === 'source' && <SourceSettings key={app.id} app={app} />}
         {section === 'resources' && <ResourceSettings key={app.id} app={app} />}
-        {section === 'environment' && <EnvironmentSettings key={app.id} app={app} />}
+        {/* Keyed on the variables, so a change made elsewhere (Send mail) loads afresh instead of being saved over. */}
+        {section === 'environment' && <EnvironmentSettings key={`${app.id}:${JSON.stringify([app.environment, app.environment_meta])}`} app={app} />}
+        {section === 'environment' && <AppMailPanel key={`mail-${app.id}`} app={app} />}
         {section === 'volumes' && <MountSettings key={`mounts-${app.id}`} app={app} />}
         {section === 'volumes' && <VolumeBackupsPanel key={`volume-backups-${app.id}`} app={app} />}
         {section === 'processes' && <ProcessSettings key={`processes-${app.id}`} app={app} />}

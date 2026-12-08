@@ -62,8 +62,22 @@ func TestRealStalwart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	appID, appSecret, err := c.CreateAppPassword(ctx, acc, "phone")
+	if err != nil || appSecret == "" {
+		t.Fatalf("app password %q %v", appSecret, err)
+	}
 	if err := c.SetPassword(ctx, acc, "second-Pass-456"); err != nil {
 		t.Fatal(err)
+	}
+	// Changing the password keeps the app passwords.
+	if aps, err := c.AppPasswords(ctx, acc); err != nil || len(aps) != 1 || aps[0].ID != appID || aps[0].Description != "phone" {
+		t.Fatalf("app passwords after a password change: %+v %v", aps, err)
+	}
+	if err := c.DeleteAppPassword(ctx, acc, appID); err != nil {
+		t.Fatal(err)
+	}
+	if aps, _ := c.AppPasswords(ctx, acc); len(aps) != 0 {
+		t.Fatalf("app password kept: %+v", aps)
 	}
 	if err := c.SetAliases(ctx, acc, []Alias{{Name: "hello", DomainID: dom}}); err != nil {
 		t.Fatal(err)

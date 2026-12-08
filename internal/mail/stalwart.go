@@ -509,8 +509,94 @@ func (c *Client) CreateAccount(ctx context.Context, a NewAccount) (string, error
 }
 
 // SetPassword replaces the account's passwords with this one.
+// SetPassword changes the account's password. Only its secret is patched: replacing the
+// credentials would drop the account's app passwords too.
 func (c *Client) SetPassword(ctx context.Context, id, secret string) error {
+	var out []struct {
+		Credentials map[string]struct {
+			Type string `json:"@type"`
+		} `json:"credentials"`
+	}
+	if err := c.get(ctx, "x:Account", []string{id}, []string{"credentials"}, &out); err != nil {
+		return err
+	}
+	if len(out) == 1 {
+		for key, cred := range out[0].Credentials {
+			if cred.Type == "Password" {
+				return c.update(ctx, "x:Account", id, map[string]any{"credentials/" + key + "/secret": secret})
+			}
+		}
+	}
 	return c.update(ctx, "x:Account", id, map[string]any{"credentials": password(secret)})
+}
+
+// AppPassword is a second password of an account, for one device or app; the server
+// makes its secret, which is readable only when it is made.
+type AppPassword struct {
+	ID          string    `json:"id"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// An account's own JMAP account is its id: app passwords live there.
+
+// AppPasswords lists the account's app passwords.
+func (c *Client) AppPasswords(ctx context.Context, accountID string) ([]AppPassword, error) {
+	res, err := c.invoke(ctx, call("x:AppPassword/get", map[string]any{"accountId": accountID, "ids": nil,
+		"properties": []string{"description", "createdAt"}}))
+	if err != nil {
+		return nil, err
+	}
+	var g struct {
+		List []struct {
+			ID          string    `json:"id"`
+			Description string    `json:"description"`
+			CreatedAt   time.Time `json:"createdAt"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(res[0].args, &g); err != nil {
+		return nil, fmt.Errorf("mail server: unreadable x:AppPassword/get answer: %w", err)
+	}
+	out := make([]AppPassword, 0, len(g.List))
+	for _, p := range g.List {
+		out = append(out, AppPassword{ID: p.ID, Description: p.Description, CreatedAt: p.CreatedAt})
+	}
+	return out, nil
+}
+
+// CreateAppPassword makes an app password and returns its id and secret.
+func (c *Client) CreateAppPassword(ctx context.Context, accountID, description string) (id, secret string, err error) {
+	res, err := c.invoke(ctx, call("x:AppPassword/set", map[string]any{"accountId": accountID,
+		"create": map[string]any{"n": map[string]any{"description": description}}}))
+	if err != nil {
+		return "", "", err
+	}
+	var s struct {
+		Created    map[string]struct{ ID, Secret string } `json:"created"`
+		NotCreated map[string]*Error                      `json:"notCreated"`
+	}
+	if err := json.Unmarshal(res[0].args, &s); err != nil {
+		return "", "", fmt.Errorf("mail server: unreadable x:AppPassword/set answer: %w", err)
+	}
+	if e := s.NotCreated["n"]; e != nil {
+		return "", "", e
+	}
+	got := s.Created["n"]
+	if got.ID == "" || got.Secret == "" {
+		return "", "", errors.New("mail server: the app password was not made")
+	}
+	return got.ID, got.Secret, nil
+}
+
+func (c *Client) DeleteAppPassword(ctx context.Context, accountID, id string) error {
+	res, err := c.invoke(ctx, call("x:AppPassword/set", map[string]any{"accountId": accountID, "destroy": []string{id}}))
+	if err != nil {
+		return err
+	}
+	if _, err := decodeSet(res[0]); err != nil && !IsType(err, "notFound") {
+		return err
+	}
+	return nil
 }
 
 // SetAliases replaces the account's aliases.

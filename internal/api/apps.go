@@ -771,6 +771,7 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.forgetAppMail(r.Context(), a.ID)
 	if s.storeError(w, "delete app", s.store.DeleteApp(r.Context(), a.ID), "") {
 		return
 	}
@@ -828,6 +829,7 @@ func (s *Server) handleDeleteApps(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
+		s.forgetAppMail(r.Context(), a.ID)
 		if err := s.store.DeleteApp(r.Context(), a.ID); err != nil {
 			s.log.Error("delete app", "error", err)
 			failed = append(failed, failure{ID: a.ID, Name: a.Name, Error: "could not be deleted; see the panel log"})
