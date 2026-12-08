@@ -174,55 +174,9 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 	if cl == nil {
 		return
 	}
-	if d.ForwardOnly {
-		writeError(w, http.StatusConflict, "conflict", "this domain only forwards mail: it has no mailboxes")
+	acc, made, ok := s.sendingAccount(w, ctx, cl, d, in.LocalPart, app.Name, app.ID)
+	if !ok {
 		return
-	}
-	forwards, err := s.store.ListMailForwards(ctx, d.ID)
-	if err != nil {
-		s.internal(w, "list forwards", err)
-		return
-	}
-	for _, f := range forwards {
-		if f.LocalPart == in.LocalPart {
-			invalid(w, "this address forwards mail elsewhere: pick another one")
-			return
-		}
-	}
-	// The mailbox: an existing one of that address, or a new sending account.
-	accounts, err := s.store.ListMailAccounts(ctx, d.ID)
-	if err != nil {
-		s.internal(w, "list mailboxes", err)
-		return
-	}
-	var acc store.MailAccount
-	for _, a := range accounts {
-		if a.LocalPart == in.LocalPart {
-			acc = a
-		} else if slices.Contains(a.Aliases, in.LocalPart) {
-			invalid(w, "this address is an alias of "+a.Address+": send as that mailbox")
-			return
-		}
-	}
-	made := false
-	if acc.ID == "" {
-		secret, err := newMailPassword() // never shown: the app signs in with its app password
-		if err != nil {
-			s.internal(w, "mail password", err)
-			return
-		}
-		sid, err := cl.CreateAccount(ctx, mail.NewAccount{Name: in.LocalPart, DomainID: d.StalwartID, Description: app.Name, Password: secret})
-		if err != nil {
-			s.mailError(w, "create mailbox", err)
-			return
-		}
-		acc, err = s.store.CreateMailAccount(ctx, d.ID, store.MailAccountInput{LocalPart: in.LocalPart, DisplayName: app.Name, Kind: store.MailApp, AppID: app.ID}, sid)
-		if err != nil {
-			_ = cl.DeleteAccount(context.WithoutCancel(ctx), sid)
-			s.storeError(w, "create mailbox", err, "this address is already used on the domain")
-			return
-		}
-		made = true
 	}
 	pwID, secret, err := cl.CreateAppPassword(ctx, acc.StalwartID, "app "+app.Name)
 	if err != nil {
@@ -268,6 +222,60 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "app.connect_mail", "app", app.ID, app.Name, acc.Address)
 	writeJSON(w, http.StatusOK, appMailJSON{Connected: true, Account: &acc, Variables: smtpVars})
+}
+
+// sendingAccount is the mailbox local_part on the domain that an app sends as: an
+// existing one of that address, or a new sending account (made says so). It writes the
+// error itself when it cannot.
+func (s *Server) sendingAccount(w http.ResponseWriter, ctx context.Context, cl *mail.Client, d store.MailDomain, localPart, name, appID string) (acc store.MailAccount, made, ok bool) {
+	if d.ForwardOnly {
+		writeError(w, http.StatusConflict, "conflict", "this domain only forwards mail: it has no mailboxes")
+		return acc, false, false
+	}
+	forwards, err := s.store.ListMailForwards(ctx, d.ID)
+	if err != nil {
+		s.internal(w, "list forwards", err)
+		return acc, false, false
+	}
+	for _, f := range forwards {
+		if f.LocalPart == localPart {
+			invalid(w, "this address forwards mail elsewhere: pick another one")
+			return acc, false, false
+		}
+	}
+	accounts, err := s.store.ListMailAccounts(ctx, d.ID)
+	if err != nil {
+		s.internal(w, "list mailboxes", err)
+		return acc, false, false
+	}
+	for _, a := range accounts {
+		if a.LocalPart == localPart {
+			acc = a
+		} else if slices.Contains(a.Aliases, localPart) {
+			invalid(w, "this address is an alias of "+a.Address+": send as that mailbox")
+			return acc, false, false
+		}
+	}
+	if acc.ID != "" {
+		return acc, false, true
+	}
+	secret, err := newMailPassword() // never shown: the app signs in with its app password
+	if err != nil {
+		s.internal(w, "mail password", err)
+		return acc, false, false
+	}
+	sid, err := cl.CreateAccount(ctx, mail.NewAccount{Name: localPart, DomainID: d.StalwartID, Description: name, Password: secret})
+	if err != nil {
+		s.mailError(w, "create mailbox", err)
+		return acc, false, false
+	}
+	acc, err = s.store.CreateMailAccount(ctx, d.ID, store.MailAccountInput{LocalPart: localPart, DisplayName: name, Kind: store.MailApp, AppID: appID}, sid)
+	if err != nil {
+		_ = cl.DeleteAccount(context.WithoutCancel(ctx), sid)
+		s.storeError(w, "create mailbox", err, "this address is already used on the domain")
+		return acc, false, false
+	}
+	return acc, true, true
 }
 
 // handleDisconnectAppMail revokes the app's password and removes its SMTP_* variables.
@@ -401,4 +409,75 @@ func (s *Server) forgetAppMail(ctx context.Context, appID string) {
 			}
 		}
 	}
+}
+
+// ---- SMTP for apps hosted elsewhere
+
+type smtpCredentialsJSON struct {
+	Account  store.MailAccount `json:"account"`
+	Host     string            `json:"host"`
+	Port     int               `json:"port"`     // STARTTLS
+	PortTLS  int               `json:"port_tls"` // TLS from the start
+	Username string            `json:"username"`
+	Password string            `json:"password"` // an app password, shown once
+	From     string            `json:"from"`
+}
+
+// handleCreateDomainSMTP gives an app that runs somewhere else what it needs to send
+// mail from the domain: the mailbox local_part (made as a sending account when it does
+// not exist) and a new app password named after the app, revoked from the mailbox's
+// App passwords.
+func (s *Server) handleCreateDomainSMTP(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		LocalPart   string `json:"local_part"`
+		Description string `json:"description"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.LocalPart = strings.ToLower(strings.TrimSpace(in.LocalPart))
+	if in.LocalPart == "" {
+		in.LocalPart = "noreply"
+	}
+	in.Description = strings.TrimSpace(in.Description)
+	if !mailLocalPart.MatchString(in.LocalPart) {
+		invalid(w, "local_part must be the part before the @, like anna")
+		return
+	}
+	if in.Description == "" || len(in.Description) > 64 {
+		invalid(w, "name the device or app, in at most 64 characters")
+		return
+	}
+	ctx := r.Context()
+	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
+	if s.storeError(w, "get mail domain", err, "") {
+		return
+	}
+	cfg, err := s.store.GetMailServer(ctx)
+	if err != nil {
+		s.internal(w, "mail server settings", err)
+		return
+	}
+	cl := s.mailClient(w, ctx)
+	if cl == nil {
+		return
+	}
+	acc, made, ok := s.sendingAccount(w, ctx, cl, d, in.LocalPart, in.Description, "")
+	if !ok {
+		return
+	}
+	_, secret, err := cl.CreateAppPassword(ctx, acc.StalwartID, in.Description)
+	if err != nil {
+		if made {
+			_ = cl.DeleteAccount(context.WithoutCancel(ctx), acc.StalwartID)
+			_ = s.store.DeleteMailAccount(context.WithoutCancel(ctx), acc.ID)
+		}
+		s.mailError(w, "create app password", err)
+		return
+	}
+	s.audit(r, "mail.smtp.create", "mail_account", acc.ID, acc.Address, in.Description)
+	writeJSON(w, http.StatusCreated, smtpCredentialsJSON{
+		Account: acc, Host: cfg.Hostname, Port: 587, PortTLS: 465,
+		Username: acc.Address, Password: secret, From: acc.Address,
+	})
 }

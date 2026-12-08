@@ -601,11 +601,17 @@ function Mailboxes({ domain }: { domain: MailDomain }) {
   const accounts = useQuery({ queryKey: key, queryFn: () => api<MailAccount[]>(`/mail/domains/${domain.id}/accounts`) })
   const [sheet, setSheet] = useState<'new' | MailAccount | null>(null)
   const [shown, setShown] = useState<MailAccount | null>(null)
+  const [smtp, setSmtp] = useState(false)
 
   return (
     <Panel
       title={tm.mailboxes}
-      actions={can.admin && <Button type="button" className="h-8 px-3 text-xs" onClick={() => setSheet('new')}>{tm.addMailbox}</Button>}
+      actions={can.admin && (
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" className="h-8 px-3 text-xs" onClick={() => setSmtp(true)}>{tm.smtp}</Button>
+          <Button type="button" className="h-8 px-3 text-xs" onClick={() => setSheet('new')}>{tm.addMailbox}</Button>
+        </div>
+      )}
     >
       {!accounts.data ? (
         <div className="p-4"><QueryState loading={accounts.isPending} error={accounts.error} what={tm.what} /></div>
@@ -625,6 +631,9 @@ function Mailboxes({ domain }: { domain: MailDomain }) {
       <Sheet open={shown !== null} onOpenChange={(o) => !o && setShown(null)} title={tm.passwordTitle}
         description={shown ? tm.passwordDescription(shown.address) : undefined}>
         {shown && <PasswordShown account={shown} onDone={() => setShown(null)} />}
+      </Sheet>
+      <Sheet open={smtp} onOpenChange={setSmtp} title={tm.smtpTitle} description={tm.smtpHint}>
+        {smtp && <SmtpForApp domain={domain} onDone={() => setSmtp(false)} />}
       </Sheet>
     </Panel>
   )
@@ -745,6 +754,94 @@ function MailboxForm({ domain, account, onDone }: { domain: MailDomain; account?
       <SheetActions>
         <Button type="submit" disabled={(!account && !localPart.trim()) || save.isPending}>{save.isPending ? t.common.working : account ? tm.save : tm.create}</Button>
         <Button type="button" variant="ghost" onClick={() => onDone()}>{t.common.cancel}</Button>
+      </SheetActions>
+    </form>
+  )
+}
+
+type SmtpCredentials = { account: MailAccount; host: string; port: number; port_tls: number; username: string; password: string; from: string }
+
+/** SMTP access for an app hosted elsewhere: a sending address and an app password, shown once. */
+function SmtpForApp({ domain, onDone }: { domain: MailDomain; onDone: () => void }) {
+  const t = useT()
+  const tm = t.mail
+  const qc = useQueryClient()
+  const [localPart, setLocalPart] = useState('noreply')
+  const [name, setName] = useState('')
+  const [copied, setCopied] = useState<'' | 'list' | 'env'>('')
+  const create = useMutation({
+    mutationFn: () => api<SmtpCredentials>(`/mail/domains/${domain.id}/smtp`, { method: 'POST', body: { local_part: localPart.trim(), description: name.trim() } }),
+    onSuccess: (c) => {
+      void qc.invalidateQueries({ queryKey: ['mail', 'accounts', domain.id] })
+      void qc.invalidateQueries({ queryKey: ['mail', 'app-passwords', c.account.id] })
+      void qc.invalidateQueries({ queryKey: domainsKey })
+    },
+  })
+  async function copy(what: 'list' | 'env', text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(what)
+      setTimeout(() => setCopied(''), 1500)
+    } catch { /* no clipboard */ }
+  }
+  const c = create.data
+  if (c) {
+    const rows: [string, string][] = [
+      [tm.smtpHost, c.host],
+      [tm.smtpPort, String(c.port)],
+      [tm.smtpSecurity, tm.smtpStartTLS],
+      [tm.smtpUser, c.username],
+      [tm.password, c.password],
+      [tm.smtpFrom, c.from],
+    ]
+    const env = [
+      `SMTP_HOST=${c.host}`, `SMTP_PORT=${c.port}`, 'SMTP_SECURE=false',
+      `SMTP_USER=${c.username}`, `SMTP_PASSWORD=${c.password}`, `SMTP_FROM=${c.from}`,
+    ].join('\n')
+    return (
+      <div className="space-y-5 p-5">
+        <p className="text-sm text-muted">{tm.smtpMade}</p>
+        <dl className="divide-y divide-line border border-line text-sm">
+          {rows.map(([label, value]) => (
+            <div key={label} className="grid grid-cols-[8rem_1fr] gap-3 px-3 py-2">
+              <dt className="text-muted">{label}</dt>
+              <dd><code dir="ltr" className="break-all select-all">{value}</code></dd>
+            </div>
+          ))}
+        </dl>
+        <div className="space-y-2">
+          <p className="text-xs text-muted">{tm.smtpEnv}</p>
+          <pre dir="ltr" className="overflow-x-auto border border-line bg-bg px-3 py-2 text-xs select-all">{env}</pre>
+        </div>
+        <SheetActions>
+          <Button type="button" variant="ghost" onClick={() => copy('list', rows.map(([l, v]) => `${l}: ${v}`).join('\n'))}>
+            {copied === 'list' ? t.common.copied : tm.copyAll}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => copy('env', env)}>
+            {copied === 'env' ? t.common.copied : `${t.common.copy} .env`}
+          </Button>
+          <Button type="button" onClick={onDone}>{tm.done}</Button>
+        </SheetActions>
+      </div>
+    )
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    create.mutate()
+  }
+  return (
+    <form onSubmit={submit} className="space-y-5 p-5">
+      <div className="space-y-1.5">
+        <Field name="smtp-local-part" label={tm.smtpFromAddress} dir="ltr" required value={localPart}
+          onChange={(e) => setLocalPart(e.target.value)} autoComplete="off" spellCheck={false} />
+        <p className="text-xs text-muted" dir="ltr">{(localPart.trim() || 'noreply').toLowerCase()}@{domain.name}</p>
+      </div>
+      <Field name="smtp-app-name" label={tm.smtpAppName} hint={tm.smtpAppNameHint} maxLength={64} required value={name}
+        onChange={(e) => setName(e.target.value)} placeholder="Shop" />
+      {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
+      <SheetActions>
+        <Button type="submit" disabled={!name.trim() || !localPart.trim() || create.isPending}>{create.isPending ? t.common.working : tm.smtpCreate}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button>
       </SheetActions>
     </form>
   )

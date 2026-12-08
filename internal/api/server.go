@@ -217,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/mail/domains/{id}/forwards", s.requireAuth(adminOnly(s.handleCreateMailForward)))
 	mux.HandleFunc("PUT /api/mail/forwards/{id}", s.requireAuth(adminOnly(s.handleUpdateMailForward)))
 	mux.HandleFunc("DELETE /api/mail/forwards/{id}", s.requireAuth(adminOnly(s.handleDeleteMailForward)))
+	mux.HandleFunc("POST /api/mail/domains/{id}/smtp", s.requireAuth(adminOnly(s.handleCreateDomainSMTP)))
 	mux.HandleFunc("GET /api/mail/domains/{id}/accounts", s.requireAuth(s.handleListMailAccounts))
 	mux.HandleFunc("POST /api/mail/domains/{id}/accounts", s.requireAuth(adminOnly(s.handleCreateMailAccount)))
 	mux.HandleFunc("PATCH /api/mail/accounts/{id}", s.requireAuth(adminOnly(s.handleUpdateMailAccount)))

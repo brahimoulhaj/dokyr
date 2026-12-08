@@ -519,3 +519,42 @@ func TestMailForwards(t *testing.T) {
 		t.Fatalf("lists left = %v", fs.lists)
 	}
 }
+
+func TestMailSMTPForApps(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	fm.ready = true
+	e.srv.SetMail(fm)
+	ctx := context.Background()
+	if err := e.srv.store.SetMailServer(ctx, store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	dID := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "shop.ma"})["id"].(string)
+
+	c := e.must(201, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"description": "Shop on Vercel"})
+	if c["host"] != "mail.panel.test" || c["port"] != float64(587) || c["port_tls"] != float64(465) ||
+		c["username"] != "noreply@shop.ma" || c["from"] != "noreply@shop.ma" || c["password"] == "" {
+		t.Fatalf("credentials = %v", c)
+	}
+	accID := c["account"].(map[string]any)["id"].(string)
+	// Again: the same mailbox, another app password.
+	c2 := e.must(201, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"local_part": "NoReply", "description": "CRM"})
+	if c2["account"].(map[string]any)["id"] != accID || c2["password"] == c["password"] {
+		t.Fatalf("second = %v", c2)
+	}
+	if list := e.list("/api/mail/accounts/" + accID + "/app-passwords"); len(list) != 2 {
+		t.Fatalf("app passwords = %v", list)
+	}
+	if list := e.list("/api/mail/domains/" + dID + "/accounts"); len(list) != 1 {
+		t.Fatalf("mailboxes = %v", list)
+	}
+	e.must(422, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"description": ""})
+	e.must(422, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"local_part": "a b", "description": "x"})
+	e.must(201, "POST", "/api/mail/domains/"+dID+"/forwards", map[string]any{"local_part": "contact", "to": []string{"me@gmail.com"}})
+	e.must(422, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"local_part": "contact", "description": "x"})
+
+	fwd := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma", "forward_only": true})["id"].(string)
+	e.must(409, "POST", "/api/mail/domains/"+fwd+"/smtp", map[string]any{"description": "x"})
+}
