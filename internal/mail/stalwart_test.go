@@ -266,3 +266,24 @@ func TestSPFCovers(t *testing.T) {
 		}
 	}
 }
+
+func TestForwardSieve(t *testing.T) {
+	if got := ForwardSieve(nil, nil); got != "" {
+		t.Fatalf("no forwards: %q", got)
+	}
+	got := ForwardSieve([]string{"contact@brand.ma", "sales@shop.ma"}, []string{"fwd.ma"})
+	for _, want := range []string{
+		`require ["variables", "envelope"];`,
+		`if not envelope :is "from" "" {`,
+		"  if envelope :is \"to\" \"contact@brand.ma\" {\n    set \"envelope.from\" \"contact@brand.ma\";",
+		"  elsif envelope :is \"to\" \"sales@shop.ma\" {",
+		"  elsif envelope :domain :is \"to\" \"fwd.ma\" {\n    if envelope :matches \"to\" \"*\" { set \"envelope.from\" \"${1}\"; }",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("script lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "{") != strings.Count(got, "}") {
+		t.Errorf("unbalanced braces:\n%s", got)
+	}
+}

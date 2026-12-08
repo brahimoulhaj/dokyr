@@ -148,6 +148,7 @@ func (s *Server) handleCreateMailForward(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.audit(r, "mail.forward.create", "mail_forward", f.ID, f.Address, strings.Join(to, ", "))
+	s.applyMail() // the forwards' sender script follows
 	writeJSON(w, http.StatusCreated, f)
 }
 
@@ -203,6 +204,7 @@ func (s *Server) handleDeleteMailForward(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.audit(r, "mail.forward.delete", "mail_forward", f.ID, f.Address, "")
+	s.applyMail() // the forwards' sender script follows
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -272,5 +274,6 @@ func (s *Server) handleUpdateMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.update", "mail_domain", d.ID, d.Name, "")
+	s.applyMail() // the forwards' sender script follows
 	writeJSON(w, http.StatusOK, d)
 }

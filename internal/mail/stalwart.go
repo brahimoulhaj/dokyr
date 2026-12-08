@@ -884,3 +884,85 @@ func (c *Client) RetryQueued(ctx context.Context, id string) error {
 func (c *Client) DeleteQueued(ctx context.Context, id string) error {
 	return c.destroy(ctx, "x:QueuedMessage", id)
 }
+
+// ---- Forwarded mail's sender
+
+// ForwardScript is the name of the system Sieve script that gives forwarded mail the
+// forwarding address as its envelope sender.
+const ForwardScript = "dokyr-forwards"
+
+// ForwardSieve is the script for these forward addresses and forward-only domains: mail
+// to one of them leaves with that address as its envelope sender (what SRS does, without
+// the bounce address encoding), so SPF passes for the forwarding domain at the receiver.
+// Bounces (an empty sender) are left alone. "" when there is nothing to rewrite.
+func ForwardSieve(addresses, domains []string) string {
+	if len(addresses) == 0 && len(domains) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("require [\"variables\", \"envelope\"];\n# Made by the panel: forwarded mail is sent as the forwarding address.\nif not envelope :is \"from\" \"\" {\n")
+	first := true
+	branch := func() string {
+		if first {
+			first = false
+			return "  if "
+		}
+		return "  elsif "
+	}
+	for _, a := range addresses {
+		fmt.Fprintf(&b, "%senvelope :is \"to\" %q {\n    set \"envelope.from\" %q;\n  }", branch(), a, a)
+		b.WriteString("\n")
+	}
+	for _, d := range domains {
+		fmt.Fprintf(&b, "%senvelope :domain :is \"to\" %q {\n    if envelope :matches \"to\" \"*\" { set \"envelope.from\" \"${1}\"; }\n  }", branch(), d)
+		b.WriteString("\n")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// SetForwardSieve runs the script on every recipient of incoming mail, or stops when
+// it is "".
+func (c *Client) SetForwardSieve(ctx context.Context, script string) error {
+	var scripts []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := c.get(ctx, "x:SieveSystemScript", nil, []string{"name"}, &scripts); err != nil {
+		return err
+	}
+	existing := ""
+	for _, s := range scripts {
+		if s.Name == ForwardScript {
+			existing = s.ID
+		}
+	}
+	use := "false"
+	switch {
+	case script != "" && existing != "":
+		if err := c.update(ctx, "x:SieveSystemScript", existing, map[string]any{"contents": script, "isActive": true}); err != nil {
+			return err
+		}
+		use = "'" + ForwardScript + "'"
+	case script != "":
+		if _, err := c.create(ctx, "x:SieveSystemScript", map[string]any{"name": ForwardScript, "description": "Forwarded mail is sent as the forwarding address (set by the panel)", "isActive": true, "contents": script}); err != nil {
+			return err
+		}
+		use = "'" + ForwardScript + "'"
+	}
+	if script != "" {
+		// The server loads a new script before a stage may name it.
+		if err := c.Action(ctx, "ReloadSettings"); err != nil {
+			return err
+		}
+	}
+	if err := c.update(ctx, "x:MtaStageRcpt", "singleton", map[string]any{"script": map[string]any{"match": map[string]any{}, "else": use}}); err != nil {
+		return err
+	}
+	if script == "" && existing != "" {
+		if err := c.destroy(ctx, "x:SieveSystemScript", existing); err != nil {
+			return err
+		}
+	}
+	return c.Action(ctx, "ReloadSettings")
+}

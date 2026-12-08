@@ -508,3 +508,39 @@ func (s *Store) SetMailForward(ctx context.Context, forwardID string, to []strin
 func (s *Store) DeleteMailForward(ctx context.Context, forwardID string) error {
 	return affected(s.db.ExecContext(ctx, `DELETE FROM mail_forwards WHERE id = ?`, forwardID))
 }
+
+// MailForwardSenders are, across every organisation, the addresses of the forwards and
+// the forward-only domains on the mail server: mail sent on through them leaves with
+// that address as its sender, so the receiver checks SPF against the forwarding domain.
+func (s *Store) MailForwardSenders(ctx context.Context) (addresses, domains []string, err error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT f.local_part || '@' || d.name FROM mail_forwards f JOIN mail_domains d ON d.id = f.domain_id
+		 WHERE d.stalwart_id <> '' ORDER BY 1`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, nil, err
+		}
+		addresses = append(addresses, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	rows2, err := s.db.QueryContext(ctx, `SELECT name FROM mail_domains WHERE forward_only AND stalwart_id <> '' ORDER BY name`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows2.Close()
+	for rows2.Next() {
+		var d string
+		if err := rows2.Scan(&d); err != nil {
+			return nil, nil, err
+		}
+		domains = append(domains, d)
+	}
+	return addresses, domains, rows2.Err()
+}

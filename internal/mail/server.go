@@ -64,6 +64,8 @@ type Server struct {
 	cl   *Client    // the admin client, for the credentials it was made with
 	// dkimKept: the domains made before the panel stopped DKIM rotation are fixed, once.
 	dkimKept bool
+	// forwardSieve is the forward script set on the server last, by this process.
+	forwardSieve *string
 }
 
 func New(opts Options) (*Server, error) {
@@ -248,6 +250,9 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		return err
 	}
 	if err := s.syncRelay(ctx, cl, cfg); err != nil {
+		return err
+	}
+	if err := s.syncForwardSieve(ctx, cl); err != nil {
 		return err
 	}
 	if !s.dkimKept {
@@ -537,4 +542,22 @@ func (s *Server) syncRelay(ctx context.Context, cl *Client, cfg *store.MailServe
 	}
 	cfg.RelayAt = want
 	return s.save(ctx, cfg)
+}
+
+// syncForwardSieve sets the script that sends forwarded mail as the forwarding address,
+// when the forwards changed since this process last set it.
+func (s *Server) syncForwardSieve(ctx context.Context, cl *Client) error {
+	addrs, domains, err := s.opts.Store.MailForwardSenders(ctx)
+	if err != nil {
+		return err
+	}
+	script := ForwardSieve(addrs, domains)
+	if s.forwardSieve != nil && *s.forwardSieve == script {
+		return nil
+	}
+	if err := cl.SetForwardSieve(ctx, script); err != nil {
+		return fmt.Errorf("set the forwards' sender: %w", err)
+	}
+	s.forwardSieve = &script
+	return nil
 }

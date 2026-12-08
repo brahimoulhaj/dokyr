@@ -384,6 +384,7 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.add", "mail_domain", d.ID, d.Name, "")
+	s.applyMail() // the forwards' sender script follows
 	writeJSON(w, http.StatusCreated, d)
 }
 
@@ -463,6 +464,7 @@ func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.verify", "mail_domain", d.ID, d.Name, "")
+	s.applyMail() // the forwards' sender script follows
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -555,6 +557,7 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.delete", "mail_domain", d.ID, d.Name, "")
+	s.applyMail() // the forwards' sender script follows
 	w.WriteHeader(http.StatusNoContent)
 }
 
