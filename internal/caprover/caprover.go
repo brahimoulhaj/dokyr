@@ -142,6 +142,10 @@ func convertApp(name string, d appDefinition, root string, notes *[]Note) (App, 
 		note(notes, name, compose.Skipped, "never deployed on CapRover: nothing runs to move.")
 		return App{}, false
 	}
+	if strings.HasPrefix(image, "caprover/caprover-placeholder-app") {
+		note(notes, name, compose.Skipped, "runs CapRover's placeholder: nothing to move.")
+		return App{}, false
+	}
 	port := d.ContainerHTTPPort
 	if port == 0 {
 		port = 80
@@ -208,6 +212,10 @@ func convertApp(name string, d appDefinition, root string, notes *[]Note) (App, 
 		note(notes, name, compose.Skipped, "the pre-deploy script and service override (limits, command): set them in the app.")
 	}
 	app := App{Input: in, Web: !d.NotExposeAsWebApp, Service: ServicePrefix + name}
+	if app.Web && isDatabase(image) {
+		app.Web = false // CapRover marks every app web by default: a database has no site
+		note(notes, name, compose.Check, "a database: not routed (CapRover had it as a web app).")
+	}
 	if app.Web {
 		if root != "" {
 			app.Domains = append(app.Domains, name+"."+root)
@@ -219,4 +227,19 @@ func convertApp(name string, d appDefinition, root string, notes *[]Note) (App, 
 		}
 	}
 	return app, true
+}
+
+// databases are images that never serve HTTP, by repository name.
+var databases = []string{"postgres", "pgvector", "postgis", "mysql", "mariadb", "mongo", "redis", "valkey", "keydb", "memcached"}
+
+func isDatabase(image string) bool {
+	repo := path.Base(image)
+	repo, _, _ = strings.Cut(repo, ":")
+	repo, _, _ = strings.Cut(repo, "@")
+	for _, db := range databases {
+		if repo == db || strings.HasPrefix(repo, db+"-") {
+			return true
+		}
+	}
+	return false
 }

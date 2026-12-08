@@ -28,7 +28,7 @@ func TestConvert(t *testing.T) {
 		byName[a.Input.Name] = a
 	}
 	// A version 0 with an image is a one-click app deployed once; one without any is a placeholder.
-	if !slices.Equal(names, []string{"mail", "shop-api", "shop-db"}) {
+	if !slices.Equal(names, []string{"cache", "mail", "shop-api", "shop-db"}) {
 		t.Fatalf("apps = %v", names)
 	}
 
@@ -57,6 +57,12 @@ func TestConvert(t *testing.T) {
 		t.Errorf("ports = %+v", db.Input.Ports)
 	}
 
+	if c := byName["cache"]; c.Web || len(c.Domains) != 0 {
+		t.Errorf("a database is web: %+v", c)
+	}
+	if _, ok := byName["dev-api"]; ok {
+		t.Error("the placeholder was moved")
+	}
 	mail := byName["mail"]
 	if len(mail.Input.Ports) != 2 || mail.Input.Ports[1].Protocol != "tcp" {
 		t.Errorf("mail ports = %+v", mail.Input.Ports)

@@ -18,6 +18,8 @@
       "customDomain": [{"publicDomain": "API.shop.ma", "hasSsl": true}]
     },
     "placeholder": {"deployedVersion": 0, "versions": [], "envVars": []},
+    "dev-api": {"deployedVersion": 0, "versions": [{"version": 0, "deployedImageName": "caprover/caprover-placeholder-app:latest"}]},
+    "cache": {"deployedVersion": 0, "versions": [{"version": 0, "deployedImageName": "redis:7.2.4"}], "notExposeAsWebApp": false},
     "mail": {
       "deployedVersion": 1,
       "versions": [{"version": 1, "deployedImageName": "img-captain--mail:1"}],

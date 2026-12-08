@@ -30,7 +30,7 @@ func TestImportCapRover(t *testing.T) {
 	config := json.RawMessage(raw)
 
 	dry := e.must(200, "POST", path, map[string]any{"config": config, "dry_run": true})
-	if apps := dry["apps"].([]any); len(apps) != 3 || apps[0].(map[string]any)["status"] != "new" {
+	if apps := dry["apps"].([]any); len(apps) != 4 || apps[0].(map[string]any)["status"] != "new" {
 		t.Fatalf("dry run = %v", dry)
 	}
 	if len(e.list("/api/projects/"+pid+"/apps")) != 0 {
@@ -76,7 +76,7 @@ func TestImportCapRover(t *testing.T) {
 			}
 		}
 	}
-	if got := e.must(200, "POST", path, map[string]any{"config": config, "routes": true}); got["apps"].([]any)[1].(map[string]any)["routes"].([]any)[1].(map[string]any)["status"] != "exists" {
+	if got := e.must(200, "POST", path, map[string]any{"config": config, "routes": true}); got["apps"].([]any)[2].(map[string]any)["routes"].([]any)[1].(map[string]any)["status"] != "exists" {
 		t.Fatalf("third run = %v", got)
 	}
 	e.must(422, "POST", path, map[string]any{"config": map[string]any{}})
