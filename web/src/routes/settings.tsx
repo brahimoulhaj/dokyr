@@ -10,13 +10,14 @@ import { BuildSettingsSection } from './settings-builds'
 import { StorageSettings } from './settings-storage'
 import { NotificationSettings } from './settings-notifications'
 import { UsersSettings } from './settings-users'
+import { OrgsSettings } from './settings-orgs'
 import { useCan } from '../lib/roles'
 import { Button, CheckOption, ConfirmButton, cx, ErrorNote, Field, HttpOnlyChoice, PageHeader, Panel, QueryState } from '../components/ui'
 import { rich, useT } from '../lib/i18n'
 import { api, ApiError, panelDnsQuery, panelSettingsQuery, type PanelSettings } from '../lib/api'
 
 // Git connections, the panel backup and API tokens are pages of the main menu, not sections here.
-export const settingsTabs = ['general', 'security', 'users', 'builds', 'storage', 'notifications'] as const
+export const settingsTabs = ['general', 'security', 'users', 'organisations', 'builds', 'storage', 'notifications'] as const
 export type SettingsTab = (typeof settingsTabs)[number]
 
 /** The settings sections the signed-in user's role may open: users are the owner's. */
@@ -32,6 +33,7 @@ export function useSettingsTabLabels(): Record<SettingsTab, string> {
     general: t.settings.general,
     security: t.security.title,
     users: t.users.title,
+    organisations: t.orgs.title,
     builds: t.settingsBuilds.title,
     storage: t.settingsStorage.title,
     notifications: t.settingsNotifications.title,
@@ -78,6 +80,7 @@ export function SettingsPage() {
       )}
       {tab === 'security' && <SecuritySettings />}
       {tab === 'users' && <UsersSettings />}
+      {tab === 'organisations' && <OrgsSettings />}
       {tab === 'builds' && <BuildSettingsSection />}
       {tab === 'storage' && <StorageSettings />}
       {tab === 'notifications' && <NotificationSettings />}
