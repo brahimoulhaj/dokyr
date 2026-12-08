@@ -26,6 +26,7 @@ type MailServer interface {
 	Client(ctx context.Context) (*mail.Client, error)
 	Host() string
 	SetWebmail(ctx context.Context, on bool) error
+	SetRelay(ctx context.Context, r store.MailRelay) error
 }
 
 func (s *Server) SetMail(m MailServer) { s.mail = m }
@@ -42,6 +43,15 @@ type mailServerJSON struct {
 	Webmail           bool   `json:"webmail"`
 	WebmailURL        string `json:"webmail_url,omitempty"`
 	WebmailState      string `json:"webmail_state,omitempty"` // the container's
+	Relay             *relayJSON `json:"relay,omitempty"`
+}
+
+type relayJSON struct {
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	TLS         bool   `json:"tls"`
+	Username    string `json:"username,omitempty"`
+	HasPassword bool   `json:"has_password"`
 }
 
 func (s *Server) requireMail(w http.ResponseWriter) bool {
@@ -108,6 +118,9 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 		}); ok {
 			out.WebmailState = ws.WebmailState(ctx)
 		}
+	}
+	if r := cfg.Relay; r.Host != "" {
+		out.Relay = &relayJSON{Host: r.Host, Port: r.Port, TLS: r.TLS, Username: r.Username, HasPassword: r.Password != ""}
 	}
 	if !cfg.Enabled {
 		out.Status = ""
@@ -194,6 +207,78 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		s.audit(r, map[bool]string{true: "mail.webmail.enable", false: "mail.webmail.disable"}[*in.Webmail], "mail_server", "", in.Hostname, "")
 	}
 	s.applyProxy(ctx) // the mail host gets its certificate from the proxy
+	s.applyMail()
+	s.handleGetMailServer(w, r)
+}
+
+// handlePutMailRelay sends outside mail through another provider's SMTP server (Amazon
+// SES, Brevo, Mailgun…), for a server whose own address mail providers do not trust.
+// A password left out keeps the saved one.
+func (s *Server) handlePutMailRelay(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	var in struct {
+		Host     string `json:"host"`
+		Port     int    `json:"port"`
+		TLS      bool   `json:"tls"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx := r.Context()
+	in.Host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(in.Host)), ".")
+	in.Username = strings.TrimSpace(in.Username)
+	if err := proxy.ValidHost(in.Host); err != nil || strings.HasPrefix(in.Host, "*") || !strings.Contains(in.Host, ".") {
+		invalid(w, "host must be the relay's SMTP server, like smtp-relay.brevo.com")
+		return
+	}
+	if in.Port == 0 {
+		in.Port = 587
+	}
+	if in.Port < 1 || in.Port > 65535 {
+		invalid(w, "port must be between 1 and 65535")
+		return
+	}
+	if len(in.Username) > 256 || len(in.Password) > 512 || strings.ContainsAny(in.Username+in.Password, "\r\n") {
+		invalid(w, "the username or password is too long or has a line break")
+		return
+	}
+	cfg, err := s.store.GetMailServer(ctx)
+	if err != nil {
+		s.internal(w, "mail server settings", err)
+		return
+	}
+	if !cfg.Enabled {
+		writeError(w, http.StatusConflict, "mail_off", "the mail server is not installed or not ready yet")
+		return
+	}
+	if in.Username != "" && in.Password == "" && (cfg.Relay.Password == "" || cfg.Relay.Username != in.Username) {
+		invalid(w, "give the relay's password")
+		return
+	}
+	if err := s.mail.SetRelay(ctx, store.MailRelay{Host: in.Host, Port: in.Port, TLS: in.TLS, Username: in.Username, Password: in.Password}); err != nil {
+		s.internal(w, "mail relay", err)
+		return
+	}
+	s.audit(r, "mail.relay.set", "mail_server", "", in.Host, "")
+	s.applyMail()
+	s.handleGetMailServer(w, r)
+}
+
+// handleDeleteMailRelay sends outside mail straight to each recipient's MX again.
+func (s *Server) handleDeleteMailRelay(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	ctx := r.Context()
+	if err := s.mail.SetRelay(ctx, store.MailRelay{}); err != nil {
+		s.internal(w, "mail relay", err)
+		return
+	}
+	s.audit(r, "mail.relay.remove", "mail_server", "", "", "")
 	s.applyMail()
 	s.handleGetMailServer(w, r)
 }

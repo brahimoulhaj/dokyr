@@ -138,3 +138,53 @@ func TestRealStalwart(t *testing.T) {
 		t.Fatalf("listeners %v %v", ls, err)
 	}
 }
+
+// TestRealRelay sets a relay on a real Stalwart, changes it and removes it.
+func TestRealRelay(t *testing.T) {
+	url := os.Getenv("MAIL_TEST_URL")
+	if url == "" {
+		t.Skip("MAIL_TEST_URL not set")
+	}
+	c := &Client{BaseURL: url, User: os.Getenv("MAIL_TEST_USER"), Password: os.Getenv("MAIL_TEST_PASSWORD")}
+	ctx := context.Background()
+	routeNamed := func() (n int) {
+		var routes []struct {
+			Name string `json:"name"`
+		}
+		if err := c.get(ctx, "x:MtaRoute", nil, []string{"name"}, &routes); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range routes {
+			if r.Name == RelayRoute {
+				n++
+			}
+		}
+		return n
+	}
+	strategy := func() string {
+		var s []struct {
+			Route struct {
+				Else string `json:"else"`
+			} `json:"route"`
+		}
+		if err := c.get(ctx, "x:MtaOutboundStrategy", []string{"singleton"}, []string{"route"}, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s[0].Route.Else
+	}
+	if err := c.SetRelay(ctx, &Relay{Host: "smtp.relay-test.example", Port: 587, Username: "u", Password: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetRelay(ctx, &Relay{Host: "smtp.relay-test.example", Port: 465, TLS: true}); err != nil {
+		t.Fatal(err)
+	}
+	if routeNamed() != 1 || strategy() != "'"+RelayRoute+"'" {
+		t.Fatalf("routes %d, strategy %s", routeNamed(), strategy())
+	}
+	if err := c.SetRelay(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if routeNamed() != 0 || strategy() != "'mx'" {
+		t.Fatalf("after removal: routes %d, strategy %s", routeNamed(), strategy())
+	}
+}

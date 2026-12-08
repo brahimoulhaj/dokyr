@@ -208,6 +208,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/registries/{id}", s.requireAuth(s.handleDeleteRegistry))
 	mux.HandleFunc("GET /api/mail/server", s.requireAuth(s.handleGetMailServer))
 	mux.HandleFunc("PUT /api/mail/server", s.requireAuth(sessionOnly(serverOwnerOnly(s.handlePutMailServer))))
+	mux.HandleFunc("PUT /api/mail/relay", s.requireAuth(sessionOnly(serverOwnerOnly(s.handlePutMailRelay))))
+	mux.HandleFunc("DELETE /api/mail/relay", s.requireAuth(sessionOnly(serverOwnerOnly(s.handleDeleteMailRelay))))
 	mux.HandleFunc("GET /api/mail/domains", s.requireAuth(s.handleListMailDomains))
 	mux.HandleFunc("POST /api/mail/domains", s.requireAuth(adminOnly(s.handleCreateMailDomain)))
 	mux.HandleFunc("GET /api/mail/domains/{id}", s.requireAuth(s.handleGetMailDomain))

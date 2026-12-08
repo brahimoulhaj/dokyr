@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"panel/internal/mail"
+	"panel/internal/secret"
 	"panel/internal/store"
 )
 
@@ -190,6 +191,18 @@ func (m *fakeMail) SetWebmail(ctx context.Context, on bool) error {
 		return err
 	}
 	cfg.Webmail = on
+	return m.store.SetMailServer(ctx, cfg)
+}
+
+func (m *fakeMail) SetRelay(ctx context.Context, r store.MailRelay) error {
+	cfg, err := m.store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	if r.Password == "" && r.Username == cfg.Relay.Username {
+		r.Password = cfg.Relay.Password
+	}
+	cfg.Relay = r
 	return m.store.SetMailServer(ctx, cfg)
 }
 
@@ -616,4 +629,49 @@ func TestMailDomainProof(t *testing.T) {
 	if own := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "own.ma"}); own["pending"] != false {
 		t.Fatalf("platform admin's domain = %v", own)
 	}
+}
+
+func TestMailRelay(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	fm.ready = true
+	fm.store = e.srv.store
+	e.srv.SetMail(fm)
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.store.UseSecrets(context.Background(), box); err != nil {
+		t.Fatal(err)
+	}
+	e.must(409, "PUT", "/api/mail/relay", map[string]any{"host": "smtp-relay.brevo.com"})
+	if err := e.srv.store.SetMailServer(context.Background(), store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []map[string]any{
+		{"host": "https://smtp.x.com"},
+		{"host": "nodot"},
+		{"host": "smtp.x.com", "port": 70000},
+		{"host": "smtp.x.com", "username": "me"}, // no password
+	} {
+		e.must(422, "PUT", "/api/mail/relay", bad)
+	}
+	got := e.must(200, "PUT", "/api/mail/relay", map[string]any{"host": "SMTP-Relay.Brevo.com", "username": "me@x.com", "password": "s3cret"})
+	relay := got["relay"].(map[string]any)
+	if relay["host"] != "smtp-relay.brevo.com" || relay["port"] != float64(587) || relay["has_password"] != true || strings.Contains(mustJSON(got), "s3cret") {
+		t.Fatalf("relay = %v", got)
+	}
+	// The password is kept when left out.
+	e.must(200, "PUT", "/api/mail/relay", map[string]any{"host": "smtp-relay.brevo.com", "port": 465, "tls": true, "username": "me@x.com"})
+	if cfg, _ := e.srv.store.GetMailServer(context.Background()); cfg.Relay.Password != "s3cret" || !cfg.Relay.TLS || cfg.Relay.Port != 465 {
+		t.Fatalf("relay = %+v", cfg.Relay)
+	}
+	if got := e.must(200, "DELETE", "/api/mail/relay", nil); got["relay"] != nil {
+		t.Fatalf("relay = %v", got)
+	}
+	// An admin who is not the owner cannot.
+	admin := e.join("ann@b.co", "admin")
+	admin.must(403, "PUT", "/api/mail/relay", map[string]any{"host": "smtp-relay.brevo.com"})
 }

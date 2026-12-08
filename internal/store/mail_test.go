@@ -24,12 +24,13 @@ func TestMailServerSettingsSealed(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	in := MailServerSettings{Enabled: true, Status: MailReady, Hostname: "mail.example.com", AdminUser: "admin@mail.example.com",
-		AdminSecret: "adm1n-s3cret", RecoverySecret: "rec0very"}
+		AdminSecret: "adm1n-s3cret", RecoverySecret: "rec0very",
+		Relay: MailRelay{Host: "smtp-relay.brevo.com", Port: 587, Username: "me", Password: "r3lay-pw"}}
 	if err := s.SetMailServer(ctx, in); err != nil {
 		t.Fatal(err)
 	}
 	raw, _, _ := s.GetSetting(ctx, settingMailServer)
-	if strings.Contains(raw, "s3cret") || strings.Contains(raw, "rec0very") {
+	if strings.Contains(raw, "s3cret") || strings.Contains(raw, "rec0very") || strings.Contains(raw, "r3lay-pw") {
 		t.Fatalf("secrets stored in clear: %s", raw)
 	}
 	if got, err := s.GetMailServer(ctx); err != nil || got != in {

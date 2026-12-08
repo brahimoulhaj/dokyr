@@ -21,7 +21,9 @@ export type MailServer = {
   webmail: boolean
   webmail_url?: string
   webmail_state?: string
+  relay?: MailRelay
 }
+type MailRelay = { host: string; port: number; tls: boolean; username?: string; has_password: boolean }
 type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
 type MailRecord = {
   name: string
@@ -207,6 +209,8 @@ function ServerTab({ server }: { server: MailServer }) {
         </div>
       </Panel>
 
+      <RelayPanel server={server} />
+
       <Panel title={tm.connect}>
         <div className="space-y-2 p-4 text-sm">
           <p className="text-xs text-muted">{tm.connectHint}</p>
@@ -228,6 +232,112 @@ function ServerTab({ server }: { server: MailServer }) {
       <ConfirmModal open={confirmOff} onOpenChange={setConfirmOff} title={tm.turnOffTitle} message={tm.turnOffMessage}
         confirm={tm.turnOff} onConfirm={() => { setConfirmOff(false); put.mutate({ enabled: false }) }} />
     </>
+  )
+}
+
+// Providers whose SMTP relay most people use; "other" is any SMTP server.
+const relayProviders = [
+  { id: 'brevo', label: 'Brevo', host: 'smtp-relay.brevo.com', port: 587 },
+  { id: 'ses', label: 'Amazon SES', host: 'email-smtp.eu-west-1.amazonaws.com', port: 587 },
+  { id: 'mailgun', label: 'Mailgun', host: 'smtp.mailgun.org', port: 587 },
+  { id: 'other', label: '', host: '', port: 587 },
+] as const
+
+function RelayPanel({ server }: { server: MailServer }) {
+  const t = useT()
+  const tm = t.mail
+  const can = useCan()
+  const [editing, setEditing] = useState(false)
+  const relay = server.relay
+  return (
+    <Panel
+      title={tm.relay}
+      actions={can.serverOwner && !editing && (
+        <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(true)}>{relay ? t.common.edit : tm.relaySet}</Button>
+      )}
+    >
+      {editing ? (
+        <RelayForm relay={relay} onDone={() => setEditing(false)} />
+      ) : (
+        <div className="space-y-2 p-4 text-sm">
+          <p className="text-xs text-muted">{tm.relayHint}</p>
+          {relay ? (
+            <p>{tm.relayVia} <code dir="ltr">{relay.host}:{relay.port}</code>{relay.username && <span className="text-muted"> · <span dir="ltr">{relay.username}</span></span>}</p>
+          ) : (
+            <p className="text-muted">{tm.relayNone}</p>
+          )}
+          {relay && <p className="text-xs text-muted">{tm.relaySpf}</p>}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function RelayForm({ relay, onDone }: { relay?: MailRelay; onDone: () => void }) {
+  const t = useT()
+  const tm = t.mail
+  const qc = useQueryClient()
+  const known = relayProviders.find((p) => p.host && relay?.host === p.host)
+  const [provider, setProvider] = useState<string>(relay ? (known?.id ?? 'other') : 'brevo')
+  const [host, setHost] = useState(relay?.host ?? relayProviders[0].host)
+  const [port, setPort] = useState(String(relay?.port ?? 587))
+  const [tls, setTls] = useState(relay?.tls ?? false)
+  const [username, setUsername] = useState(relay?.username ?? '')
+  const [password, setPassword] = useState('')
+  const done = (next: MailServer) => {
+    qc.setQueryData(mailServerQuery.queryKey, next)
+    onDone()
+  }
+  const save = useMutation({
+    mutationFn: () => api<MailServer>('/mail/relay', { method: 'PUT', body: { host: host.trim(), port: Number(port) || 587, tls, username: username.trim(), password } }),
+    onSuccess: done,
+  })
+  const remove = useMutation({ mutationFn: () => api<MailServer>('/mail/relay', { method: 'DELETE' }), onSuccess: done })
+  function pick(id: string) {
+    setProvider(id)
+    const p = relayProviders.find((x) => x.id === id)
+    if (p && p.host) {
+      setHost(p.host)
+      setPort(String(p.port))
+      setTls(false)
+    }
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    save.mutate()
+  }
+  const keep = !!relay?.has_password && username.trim() === (relay?.username ?? '')
+  return (
+    <form onSubmit={submit} className="space-y-4 p-4">
+      <p className="text-xs text-muted">{tm.relayHint}</p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tm.relayProvider}>
+        {relayProviders.map((p) => (
+          <Button key={p.id} type="button" variant={provider === p.id ? 'primary' : 'ghost'} className="h-8 px-3 text-xs"
+            role="radio" aria-checked={provider === p.id} onClick={() => pick(p.id)}>
+            {p.label || tm.relayOther}
+          </Button>
+        ))}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
+        <Field name="relay-host" label={tm.relayHost} dir="ltr" required value={host} onChange={(e) => setHost(e.target.value)}
+          autoComplete="off" spellCheck={false} placeholder="smtp.example.com" />
+        <Field name="relay-port" label={tm.relayPort} dir="ltr" inputMode="numeric" value={port}
+          onChange={(e) => { setPort(e.target.value); setTls(e.target.value.trim() === '465') }} />
+      </div>
+      <CheckOption checked={tls} onChange={setTls} label={tm.relayTls} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field name="relay-username" label={tm.relayUser} dir="ltr" value={username} onChange={(e) => setUsername(e.target.value)}
+          autoComplete="off" spellCheck={false} />
+        <Field name="relay-password" label={tm.relayPassword} type="password" dir="ltr" value={password}
+          onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" placeholder={keep ? tm.relayPasswordKeep : ''} />
+      </div>
+      {(save.error || remove.error) && <ErrorNote>{(save.error ?? remove.error)?.message}</ErrorNote>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!host.trim() || save.isPending}>{save.isPending ? t.common.saving : t.common.save}</Button>
+        {relay && <ConfirmButton label={tm.relayRemove} confirm={t.common.yesRemove} pending={remove.isPending} onConfirm={() => remove.mutate()} />}
+        <Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button>
+      </div>
+    </form>
   )
 }
 

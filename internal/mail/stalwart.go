@@ -747,3 +747,66 @@ func (c *Client) Forwards(ctx context.Context, domainID string) ([]Forward, erro
 	}
 	return out, nil
 }
+
+// ---- Relay
+
+// RelayRoute is the name of the outbound route the panel makes for a relay.
+const RelayRoute = "dokyr-relay"
+
+// Relay is an outside SMTP server outgoing mail is handed to.
+type Relay struct {
+	Host     string
+	Port     int
+	TLS      bool // TLS from the start; else STARTTLS
+	Username string
+	Password string
+}
+
+// SetRelay sends mail for other domains through r, or straight to each recipient's MX
+// again when r is nil. Mail to the server's own domains stays local either way.
+func (c *Client) SetRelay(ctx context.Context, r *Relay) error {
+	var routes []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := c.get(ctx, "x:MtaRoute", nil, []string{"name"}, &routes); err != nil {
+		return err
+	}
+	existing := ""
+	for _, rt := range routes {
+		if rt.Name == RelayRoute {
+			existing = rt.ID
+		}
+	}
+	route := "'mx'"
+	if r != nil {
+		auth := map[string]any{"@type": "None"}
+		if r.Username != "" {
+			auth = map[string]any{"@type": "Basic", "username": r.Username, "secret": map[string]any{"@type": "Value", "secret": r.Password}}
+		}
+		obj := map[string]any{"host": r.Host, "port": r.Port, "protocol": "smtp", "implicitTls": r.TLS, "allowInvalidCerts": false, "auth": auth}
+		if existing != "" {
+			if err := c.update(ctx, "x:MtaRoute", existing, obj); err != nil {
+				return err
+			}
+		} else {
+			obj["@type"], obj["name"], obj["description"] = "Relay", RelayRoute, "Relay set by the panel"
+			if _, err := c.create(ctx, "x:MtaRoute", obj); err != nil {
+				return err
+			}
+		}
+		route = "'" + RelayRoute + "'"
+	}
+	if err := c.update(ctx, "x:MtaOutboundStrategy", "singleton", map[string]any{"route": map[string]any{
+		"match": map[string]any{"0": map[string]any{"if": "is_local_domain(rcpt_domain)", "then": "'local'"}},
+		"else":  route,
+	}}); err != nil {
+		return err
+	}
+	if r == nil && existing != "" {
+		if err := c.destroy(ctx, "x:MtaRoute", existing); err != nil {
+			return err
+		}
+	}
+	return c.Action(ctx, "ReloadSettings")
+}

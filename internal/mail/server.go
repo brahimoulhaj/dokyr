@@ -247,6 +247,9 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 	if err := s.syncCertificate(ctx, cl, cfg); err != nil {
 		return err
 	}
+	if err := s.syncRelay(ctx, cl, cfg); err != nil {
+		return err
+	}
 	if !s.dkimKept {
 		ids, err := cl.DomainIDs(ctx)
 		if err != nil {
@@ -496,4 +499,42 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+// SetRelay saves the relay outgoing mail goes through (an empty Host: none); Apply sets
+// it on the server. An empty password keeps the one saved, for the same username.
+func (s *Server) SetRelay(ctx context.Context, r store.MailRelay) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	if r.Host != "" && r.Password == "" && r.Username == cfg.Relay.Username {
+		r.Password = cfg.Relay.Password
+	}
+	if r.Host == "" {
+		r = store.MailRelay{}
+	}
+	cfg.Relay = r
+	return s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+// syncRelay sets the saved relay on the server when it changed since it was last set.
+func (s *Server) syncRelay(ctx context.Context, cl *Client, cfg *store.MailServerSettings) error {
+	want := ""
+	var relay *Relay
+	if r := cfg.Relay; r.Host != "" {
+		relay = &Relay{Host: r.Host, Port: r.Port, TLS: r.TLS, Username: r.Username, Password: r.Password}
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%t\x00%s\x00%s", r.Host, r.Port, r.TLS, r.Username, r.Password)))
+		want = hex.EncodeToString(sum[:8])
+	}
+	if want == cfg.RelayAt {
+		return nil
+	}
+	if err := cl.SetRelay(ctx, relay); err != nil {
+		return fmt.Errorf("set the relay: %w", err)
+	}
+	cfg.RelayAt = want
+	return s.save(ctx, cfg)
 }

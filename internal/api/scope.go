@@ -83,7 +83,7 @@ var platformPrefixes = []string{
 
 // platformWrites are readable by everyone (the web app shows them) but changed by platform
 // admins only.
-var platformWrites = []string{"/api/settings/panel", "/api/settings/builds", "/api/mail/server"}
+var platformWrites = []string{"/api/settings/panel", "/api/settings/builds", "/api/mail/server", "/api/mail/relay"}
 
 // bodyKinds are the JSON fields, anywhere in a request body, that name a resource.
 var bodyKinds = map[string][]string{

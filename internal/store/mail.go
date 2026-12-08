@@ -39,6 +39,20 @@ type MailServerSettings struct {
 	// passwords it keeps in its sessions.
 	Webmail    bool   `json:"webmail,omitempty"`
 	WebmailKey string `json:"-"`
+	// Relay sends outside mail through another provider's SMTP server instead of
+	// straight to each recipient's MX; RelayAt is a hash of what was set on the server.
+	Relay   MailRelay `json:"relay"`
+	RelayAt string    `json:"relay_at,omitempty"`
+}
+
+// MailRelay is an outside SMTP server the mail server hands outgoing mail to (Amazon
+// SES, Brevo, Mailgun…). An empty Host means none: mail goes to each recipient's MX.
+type MailRelay struct {
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	TLS      bool   `json:"tls,omitempty"` // TLS from the start (465); else STARTTLS
+	Username string `json:"username,omitempty"`
+	Password string `json:"-"`
 }
 
 type storedMailServer struct {
@@ -46,6 +60,7 @@ type storedMailServer struct {
 	SealedAdmin    string `json:"admin_secret,omitempty"`
 	SealedRecovery string `json:"recovery_secret,omitempty"`
 	SealedWebmail  string `json:"webmail_key,omitempty"`
+	SealedRelay    string `json:"relay_password,omitempty"`
 }
 
 func (s *Store) unseal(v string) (string, error) {
@@ -89,6 +104,9 @@ func (s *Store) GetMailServer(ctx context.Context) (MailServerSettings, error) {
 	if out.WebmailKey, err = s.unseal(st.SealedWebmail); err != nil {
 		return out, err
 	}
+	if out.Relay.Password, err = s.unseal(st.SealedRelay); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -102,6 +120,9 @@ func (s *Store) SetMailServer(ctx context.Context, in MailServerSettings) error 
 		return err
 	}
 	if st.SealedWebmail, err = s.seal(in.WebmailKey); err != nil {
+		return err
+	}
+	if st.SealedRelay, err = s.seal(in.Relay.Password); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(st)
