@@ -118,6 +118,9 @@ type MailDomain struct {
 	Name       string `json:"name"`
 	StalwartID string `json:"-"`
 	VerifiedAt string `json:"verified_at,omitempty"`
+	// Pending: added by a team that has yet to prove it owns the domain (its MX record
+	// pointing at the mail server). Not on the mail server until then.
+	Pending bool `json:"pending"`
 	// ForwardOnly: the domain has no mailboxes, its mail goes elsewhere.
 	ForwardOnly bool      `json:"forward_only"`
 	CatchAll    string    `json:"catch_all"` // where mail to any other address goes; "" = refused
@@ -138,6 +141,7 @@ func scanMailDomain(row scanner) (MailDomain, error) {
 		return MailDomain{}, ErrNotFound
 	}
 	d.CreatedAt = parseTime(created)
+	d.Pending = d.StalwartID == ""
 	return d, err
 }
 
@@ -156,6 +160,31 @@ func (s *Store) CreateMailDomain(ctx context.Context, name, stalwartID string, f
 
 func (s *Store) GetMailDomain(ctx context.Context, domainID string) (MailDomain, error) {
 	return scanMailDomain(s.db.QueryRowContext(ctx, `SELECT `+mailDomainCols+` FROM mail_domains d WHERE d.id = ?`, domainID))
+}
+
+// VerifyMailDomain records a pending domain as proven, now on the mail server as stalwartID.
+func (s *Store) VerifyMailDomain(ctx context.Context, domainID, stalwartID string) (MailDomain, error) {
+	if err := affected(s.db.ExecContext(ctx,
+		`UPDATE mail_domains SET stalwart_id = ?, verified_at = ?, updated_at = ? WHERE id = ? AND stalwart_id = ''`,
+		stalwartID, now(), now(), domainID)); err != nil {
+		return MailDomain{}, err
+	}
+	return s.GetMailDomain(ctx, domainID)
+}
+
+// ForgetStaleMailDomain frees a name held by a domain of any organisation that was never
+// proven and was added before the given time. It tells whether one was removed.
+func (s *Store) ForgetStaleMailDomain(ctx context.Context, name string, before time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM mail_domains WHERE name = ? AND stalwart_id = '' AND created_at < ?
+		 AND NOT EXISTS (SELECT 1 FROM mail_accounts a WHERE a.domain_id = mail_domains.id)
+		 AND NOT EXISTS (SELECT 1 FROM mail_forwards f WHERE f.domain_id = mail_domains.id)`,
+		name, fmtTime(before))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // MailDomainByName finds a domain of any organisation.

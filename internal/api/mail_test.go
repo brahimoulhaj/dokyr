@@ -558,3 +558,62 @@ func TestMailSMTPForApps(t *testing.T) {
 	fwd := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma", "forward_only": true})["id"].(string)
 	e.must(409, "POST", "/api/mail/domains/"+fwd+"/smtp", map[string]any{"description": "x"})
 }
+
+func TestMailDomainProof(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, fs := newFakeMail(t)
+	fm.ready = true
+	e.srv.SetMail(fm)
+	mxHere := false
+	e.srv.mailDNS = func(_ context.Context, rec mail.Record) (string, []string) {
+		if rec.Purpose == "mx" && rec.Value == "mail.panel.test" && mxHere {
+			return "ok", nil
+		}
+		return "missing", nil
+	}
+	if err := e.srv.store.SetMailServer(context.Background(), store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	orgB := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta Corp"})["id"].(string)
+	b := e.inOrg(orgB).join("bob@b.co", "admin")
+	e.srv.SetMultiTenant(true)
+
+	// A team's domain waits for its MX record; the mail server does not know it yet.
+	d := b.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma"})
+	dID := d["id"].(string)
+	if d["pending"] != true || len(fs.domains) != 0 {
+		t.Fatalf("domain = %v, server = %v", d, fs.domains)
+	}
+	got := b.must(200, "GET", "/api/mail/domains/"+dID+"?check=1", nil)
+	recs := got["records"].([]any)
+	if len(recs) != 1 || recs[0].(map[string]any)["type"] != "MX" || recs[0].(map[string]any)["value"] != "mail.panel.test" ||
+		recs[0].(map[string]any)["status"] != "missing" {
+		t.Fatalf("records = %v", recs)
+	}
+	b.must(409, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "anna"})
+	b.must(409, "POST", "/api/mail/domains/"+dID+"/forwards", map[string]any{"local_part": "hi", "to": []string{"me@gmail.com"}})
+	b.must(409, "POST", "/api/mail/domains/"+dID+"/smtp", map[string]any{"description": "x"})
+	b.must(409, "PATCH", "/api/mail/domains/"+dID, map[string]any{"catch_all": "me@gmail.com"})
+	// Another team cannot take the name meanwhile.
+	e.must(409, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma"})
+
+	b.must(422, "POST", "/api/mail/domains/"+dID+"/verify", nil)
+	mxHere = true
+	d = b.must(200, "POST", "/api/mail/domains/"+dID+"/verify", nil)
+	if d["pending"] != false || d["verified_at"] == "" || len(fs.domains) != 1 {
+		t.Fatalf("verified = %v, server = %v", d, fs.domains)
+	}
+	b.must(201, "POST", "/api/mail/domains/"+dID+"/accounts", map[string]any{"local_part": "anna"})
+	b.must(200, "POST", "/api/mail/domains/"+dID+"/verify", nil) // already proven: no change
+
+	// A pending domain is deleted without the mail server.
+	p := b.must(201, "POST", "/api/mail/domains", map[string]any{"name": "other.ma"})["id"].(string)
+	b.must(204, "DELETE", "/api/mail/domains/"+p, nil)
+
+	// The server's own people are trusted.
+	if own := e.must(201, "POST", "/api/mail/domains", map[string]any{"name": "own.ma"}); own["pending"] != false {
+		t.Fatalf("platform admin's domain = %v", own)
+	}
+}

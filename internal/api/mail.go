@@ -261,6 +261,11 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, "conflict", "this is the mail server's own hostname")
 		return
 	}
+	// A name another team added and never proved is freed after a while.
+	if _, err := s.store.ForgetStaleMailDomain(ctx, name, time.Now().Add(-mailProofWindow)); err != nil {
+		s.internal(w, "mail domain", err)
+		return
+	}
 	if _, err := s.store.MailDomainByName(ctx, name); err == nil {
 		writeError(w, http.StatusConflict, "conflict", "this domain is already added")
 		return
@@ -268,14 +273,19 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		s.internal(w, "mail domain", err)
 		return
 	}
-	// A domain left on the server by an earlier attempt is taken over: the panel's
-	// records say who owns a domain, and nobody does.
-	sid, err := cl.FindDomain(ctx, name)
-	made := false
-	if err == nil && sid == "" {
-		sid, err = cl.CreateDomain(ctx, name)
-		made = err == nil
+	// On a panel shared by teams, a team proves it owns the domain before the mail
+	// server takes it: until then mail sent from this server to the domain would be
+	// delivered to that team. The server's own people are trusted.
+	if s.needsDomainProof(ctx) {
+		d, err := s.store.CreateMailDomain(ctx, name, "", in.ForwardOnly)
+		if s.storeError(w, "create mail domain", err, "this domain is already added") {
+			return
+		}
+		s.audit(r, "mail.domain.add", "mail_domain", d.ID, d.Name, "pending")
+		writeJSON(w, http.StatusCreated, d)
+		return
 	}
+	sid, made, err := s.serverDomain(ctx, cl, name)
 	if err != nil {
 		s.mailError(w, "create mail domain", err)
 		return
@@ -292,6 +302,85 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, d)
 }
 
+// mailProofWindow is how long a team has to prove a domain before another may add it.
+const mailProofWindow = 7 * 24 * time.Hour
+
+// needsDomainProof: on a panel shared by teams, a domain added by someone other than a
+// platform admin waits for its MX record to point at the mail server.
+func (s *Server) needsDomainProof(ctx context.Context) bool {
+	return s.multiTenant && !userFrom(ctx).PlatformAdmin
+}
+
+// pendingDomain refuses what needs the domain on the mail server while it is not proven.
+func pendingDomain(w http.ResponseWriter, d store.MailDomain) bool {
+	if d.Pending {
+		writeError(w, http.StatusConflict, "conflict", "verify this domain first: point its MX record at the mail server")
+		return true
+	}
+	return false
+}
+
+// proofRecord is the record that proves a pending domain: its MX on the mail server.
+func proofRecord(name, host string) mail.Record {
+	return mail.Record{Name: name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true}
+}
+
+// serverDomain puts the domain on the mail server. A domain left there by an earlier
+// attempt is taken over: the panel's records say who owns a domain, and nobody does.
+func (s *Server) serverDomain(ctx context.Context, cl *mail.Client, name string) (sid string, made bool, err error) {
+	sid, err = cl.FindDomain(ctx, name)
+	if err == nil && sid == "" {
+		sid, err = cl.CreateDomain(ctx, name)
+		made = err == nil
+	}
+	return sid, made, err
+}
+
+// handleVerifyMailDomain proves a pending domain: when its MX record points at the mail
+// server, the domain goes on the server and its other records follow.
+func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
+	if s.storeError(w, "get mail domain", err, "") {
+		return
+	}
+	if !d.Pending {
+		writeJSON(w, http.StatusOK, d)
+		return
+	}
+	cfg, err := s.store.GetMailServer(ctx)
+	if err != nil {
+		s.internal(w, "mail server settings", err)
+		return
+	}
+	cl := s.mailClient(w, ctx)
+	if cl == nil {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	status, _ := s.mailDNS(cctx, proofRecord(d.Name, cfg.Hostname))
+	cancel()
+	if status != "ok" {
+		writeError(w, http.StatusUnprocessableEntity, "not_verified", "the domain's MX record does not point at the mail server yet")
+		return
+	}
+	sid, made, err := s.serverDomain(ctx, cl, d.Name)
+	if err != nil {
+		s.mailError(w, "verify mail domain", err)
+		return
+	}
+	d, err = s.store.VerifyMailDomain(ctx, d.ID, sid)
+	if err != nil {
+		if made {
+			_ = cl.DeleteDomain(context.WithoutCancel(ctx), sid)
+		}
+		s.storeError(w, "verify mail domain", err, "")
+		return
+	}
+	s.audit(r, "mail.domain.verify", "mail_domain", d.ID, d.Name, "")
+	writeJSON(w, http.StatusOK, d)
+}
+
 // handleGetMailDomain answers a domain with the DNS records it needs; with ?check=1 each
 // is looked up.
 func (s *Server) handleGetMailDomain(w http.ResponseWriter, r *http.Request) {
@@ -304,13 +393,28 @@ func (s *Server) handleGetMailDomain(w http.ResponseWriter, r *http.Request) {
 	if cl == nil {
 		return
 	}
+	check := r.URL.Query().Get("check") == "1"
+	if d.Pending {
+		cfg, err := s.store.GetMailServer(ctx)
+		if err != nil {
+			s.internal(w, "mail server settings", err)
+			return
+		}
+		item := mailRecordJSON{Record: proofRecord(d.Name, cfg.Hostname)}
+		if check {
+			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			item.Status, item.Found = s.mailDNS(cctx, item.Record)
+			cancel()
+		}
+		writeJSON(w, http.StatusOK, mailDomainJSON{MailDomain: d, Records: []mailRecordJSON{item}})
+		return
+	}
 	sd, err := cl.Domain(ctx, d.StalwartID)
 	if err != nil {
 		s.mailError(w, "get mail domain", err)
 		return
 	}
 	out := mailDomainJSON{MailDomain: d, Records: []mailRecordJSON{}}
-	check := r.URL.Query().Get("check") == "1"
 	for _, rec := range mail.ParseZone(sd.ZoneFile) {
 		if !mail.Served(rec) {
 			continue
@@ -356,9 +460,11 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
-		s.mailError(w, "delete mail domain", err)
-		return
+	if !d.Pending { // a pending domain was never on the mail server
+		if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
+			s.mailError(w, "delete mail domain", err)
+			return
+		}
 	}
 	if s.storeError(w, "delete mail domain", s.store.DeleteMailDomain(ctx, d.ID), "delete the domain's mailboxes first") {
 		return
@@ -562,6 +668,9 @@ func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request)
 	ctx := r.Context()
 	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
 	if s.storeError(w, "get mail domain", err, "") {
+		return
+	}
+	if pendingDomain(w, d) {
 		return
 	}
 	if d.ForwardOnly {

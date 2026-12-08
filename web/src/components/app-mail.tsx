@@ -8,7 +8,7 @@ import { mailServerQuery } from '../routes/mail'
 import { Button, ConfirmButton, ErrorNote, Field, Panel } from './ui'
 
 type AppMail = { connected: boolean; account?: { address: string; domain_id: string; local_part: string }; variables: string[] }
-type MailDomain = { id: string; name: string; forward_only?: boolean }
+type MailDomain = { id: string; name: string; forward_only?: boolean; pending?: boolean }
 
 /** Settings → Environment: the address the app sends mail from, on the panel's mail server. */
 export function AppMailPanel({ app }: { app: App }) {
@@ -20,7 +20,7 @@ export function AppMailPanel({ app }: { app: App }) {
   const ready = server.data?.enabled && server.data.status === 'ready'
   // Forward-only domains have no mailboxes to send from.
   const domains = useQuery({ queryKey: ['mail', 'domains'], queryFn: () => api<MailDomain[]>('/mail/domains'), enabled: !!ready,
-    select: (list) => list.filter((d) => !d.forward_only) })
+    select: (list) => list.filter((d) => !d.forward_only && !d.pending) })
   const key = ['apps', app.id, 'mail'] as const
   const mail = useQuery({ queryKey: key, queryFn: () => api<AppMail>(`/apps/${app.id}/mail`), enabled: !!ready })
   const [domainID, setDomainID] = useState('')

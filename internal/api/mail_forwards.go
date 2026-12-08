@@ -109,6 +109,9 @@ func (s *Server) handleCreateMailForward(w http.ResponseWriter, r *http.Request)
 	if s.storeError(w, "get mail domain", err, "") {
 		return
 	}
+	if pendingDomain(w, d) {
+		return
+	}
 	in.LocalPart = strings.ToLower(strings.TrimSpace(in.LocalPart))
 	if !mailLocalPart.MatchString(in.LocalPart) {
 		invalid(w, "local_part must be the part before the @, like contact")
@@ -215,6 +218,9 @@ func (s *Server) handleUpdateMailDomain(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
 	if s.storeError(w, "get mail domain", err, "") {
+		return
+	}
+	if pendingDomain(w, d) {
 		return
 	}
 	forwardOnly, catchAll := d.ForwardOnly, d.CatchAll

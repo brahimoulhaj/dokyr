@@ -228,6 +228,9 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 // existing one of that address, or a new sending account (made says so). It writes the
 // error itself when it cannot.
 func (s *Server) sendingAccount(w http.ResponseWriter, ctx context.Context, cl *mail.Client, d store.MailDomain, localPart, name, appID string) (acc store.MailAccount, made, ok bool) {
+	if pendingDomain(w, d) {
+		return acc, false, false
+	}
 	if d.ForwardOnly {
 		writeError(w, http.StatusConflict, "conflict", "this domain only forwards mail: it has no mailboxes")
 		return acc, false, false

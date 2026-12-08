@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"panel/internal/secret"
 )
@@ -87,5 +88,27 @@ func TestMailDomainsAndAccounts(t *testing.T) {
 	}
 	if err := s.DeleteMailDomain(acme, d.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestForgetStaleMailDomain(t *testing.T) {
+	s := open(t)
+	acme := WithOrg(context.Background(), "org-acme")
+	d, err := s.CreateMailDomain(acme, "brand.ma", "", false)
+	if err != nil || !d.Pending {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if gone, err := s.ForgetStaleMailDomain(acme, "brand.ma", time.Now().Add(-time.Hour)); err != nil || gone {
+		t.Fatalf("fresh pending domain forgotten: %v %v", gone, err)
+	}
+	if gone, err := s.ForgetStaleMailDomain(acme, "brand.ma", time.Now().Add(time.Hour)); err != nil || !gone {
+		t.Fatalf("stale pending domain kept: %v %v", gone, err)
+	}
+	d, _ = s.CreateMailDomain(acme, "shop.ma", "", false)
+	if d, err = s.VerifyMailDomain(acme, d.ID, "s1"); err != nil || d.Pending || d.VerifiedAt == "" {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if gone, _ := s.ForgetStaleMailDomain(acme, "shop.ma", time.Now().Add(time.Hour)); gone {
+		t.Fatal("a proven domain was forgotten")
 	}
 }

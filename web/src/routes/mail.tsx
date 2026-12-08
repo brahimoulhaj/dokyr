@@ -22,7 +22,7 @@ export type MailServer = {
   webmail_url?: string
   webmail_state?: string
 }
-type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; catch_all: string; created_at: string }
+type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
 type MailRecord = {
   name: string
   type: string
@@ -272,7 +272,7 @@ function DomainsTab() {
                   className={cx('block w-full px-4 py-2.5 text-start text-sm', d.id === selected?.id ? 'bg-accent/10 text-fg' : 'text-muted hover:text-fg')}
                 >
                   <span dir="ltr" className="block truncate">{d.name}</span>
-                  <span className="text-xs text-muted">{d.forward_only ? tm.forwardOnly : tm.domainCounts(d.accounts, d.forwards)}</span>
+                  <span className="text-xs text-muted">{d.pending ? tm.pending : d.forward_only ? tm.forwardOnly : tm.domainCounts(d.accounts, d.forwards)}</span>
                 </button>
               </li>
             ))}
@@ -326,8 +326,9 @@ function Domain({ domain }: { domain: MailDomain }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as MailSearch
-  const views = domainViews.filter((v) => !(domain.forward_only && v === 'mailboxes'))
-  const fallback: DomainView = domain.forward_only ? 'forwards' : 'mailboxes'
+  // A domain waiting for its MX record has only that record to show.
+  const views = domain.pending ? (['dns'] as DomainView[]) : domainViews.filter((v) => !(domain.forward_only && v === 'mailboxes'))
+  const fallback: DomainView = domain.pending ? 'dns' : domain.forward_only ? 'forwards' : 'mailboxes'
   const view: DomainView = search.view && views.includes(search.view) ? search.view : fallback
   const remove = useMutation({
     mutationFn: () => api<void>(`/mail/domains/${domain.id}`, { method: 'DELETE' }),
@@ -343,6 +344,7 @@ function Domain({ domain }: { domain: MailDomain }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex flex-wrap items-center gap-2 text-base">
           <span dir="ltr">{domain.name}</span>
+          {domain.pending && <Badge tone="muted">{tm.pending}</Badge>}
           {domain.forward_only && <Badge tone="muted">{tm.forwardOnly}</Badge>}
         </h2>
         {can.remove && domain.accounts === 0 && (
@@ -350,12 +352,12 @@ function Domain({ domain }: { domain: MailDomain }) {
         )}
       </div>
       {remove.error && <ErrorNote>{remove.error.message}</ErrorNote>}
-      <TabBar<DomainView>
+      {views.length > 1 && <TabBar<DomainView>
         label={domain.name}
         items={views.map((name) => ({ name, label: label[name] }))}
         current={view}
         search={(name) => ({ domain: domain.id, view: name === fallback ? undefined : name })}
-      />
+      />}
       {view === 'mailboxes' && <Mailboxes domain={domain} />}
       {view === 'forwards' && <Forwards domain={domain} />}
       {view === 'dns' && <DnsRecords domain={domain} />}
@@ -365,14 +367,25 @@ function Domain({ domain }: { domain: MailDomain }) {
 }
 
 function DnsRecords({ domain }: { domain: MailDomain }) {
-  const tm = useT().mail
+  const t = useT()
+  const tm = t.mail
+  const can = useCan()
+  const qc = useQueryClient()
   const [checked, setChecked] = useState(false)
+  const verify = useMutation({
+    mutationFn: () => api<MailDomain>(`/mail/domains/${domain.id}/verify`, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: domainsKey })
+      void qc.invalidateQueries({ queryKey: ['mail', 'domain', domain.id] })
+    },
+    onError: () => setChecked(true),
+  })
   const [showOptional, setShowOptional] = useState(false)
   const detail = useQuery({
     queryKey: ['mail', 'domain', domain.id, checked],
     queryFn: () => api<MailDomainDetail>(`/mail/domains/${domain.id}${checked ? '?check=1' : ''}`),
     // The server makes the domain's second DKIM key a moment after the domain: read again.
-    refetchInterval: () => (Date.now() - new Date(domain.created_at).getTime() < 30_000 ? 3000 : false),
+    refetchInterval: () => (!domain.pending && Date.now() - new Date(domain.verified_at || domain.created_at).getTime() < 30_000 ? 3000 : false),
   })
   const records = [...(detail.data?.records ?? [])].sort((a, b) => recordRank(a) - recordRank(b))
   const optional = records.filter((r) => !r.required).length
@@ -381,13 +394,22 @@ function DnsRecords({ domain }: { domain: MailDomain }) {
     <Panel
       title={tm.records}
       actions={
-        <Button type="button" variant="ghost" className="h-8 px-3 text-xs" disabled={detail.isFetching}
-          onClick={() => (checked ? void detail.refetch() : setChecked(true))}>
-          {detail.isFetching && checked ? tm.checking : tm.check}
-        </Button>
+        domain.pending ? (
+          can.admin && (
+            <Button type="button" className="h-8 px-3 text-xs" disabled={verify.isPending} onClick={() => verify.mutate()}>
+              {verify.isPending ? t.common.working : tm.verify}
+            </Button>
+          )
+        ) : (
+          <Button type="button" variant="ghost" className="h-8 px-3 text-xs" disabled={detail.isFetching}
+            onClick={() => (checked ? void detail.refetch() : setChecked(true))}>
+            {detail.isFetching && checked ? tm.checking : tm.check}
+          </Button>
+        )
       }
     >
-      <p className="border-b border-line px-4 py-3 text-xs text-muted">{tm.recordsHint}</p>
+      <p className="border-b border-line px-4 py-3 text-xs text-muted">{domain.pending ? tm.pendingHint : tm.recordsHint}</p>
+      {verify.error && <div className="border-b border-line px-4 py-3"><ErrorNote>{verify.error.message}</ErrorNote></div>}
       {!detail.data ? (
         <div className="p-4"><QueryState loading={detail.isPending} error={detail.error} what={tm.what} /></div>
       ) : (
