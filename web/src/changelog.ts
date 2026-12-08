@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.43.0',
+    date: '2026-12-08',
+    changes: {
+      en: [
+        'AI agents (MCP) at /mcp: connect Claude, ChatGPT, VS Code or Cursor to inspect logs, deploy apps, and manage projects, databases and routes under your role.',
+        'OAuth 2.1 sign-in with PKCE on HTTPS panels: approve read-only or full role access in your browser, and disconnect clients under API tokens.',
+        'Every agent action appears in Activity under your account, and browser-only endpoints (users, backups, host terminal) stay off limits.',
+      ],
+      fr: [
+        'Agents IA (MCP) sur /mcp : connectez Claude, ChatGPT, VS Code ou Cursor pour lire les journaux, déployer et gérer projets, bases et routes avec votre rôle.',
+        'Connexion OAuth 2.1 avec PKCE sur les panneaux HTTPS : approuvez un accès en lecture seule ou complet dans votre navigateur, et déconnectez une application depuis Jetons API.',
+        'Chaque action d’agent apparaît dans l’Activité sous votre compte, et les écrans réservés au navigateur (utilisateurs, sauvegardes, terminal hôte) restent protégés.',
+      ],
+      ar: [
+        'وكلاء الذكاء الاصطناعي (MCP) على /mcp: اربط Claude أو ChatGPT أو VS Code أو Cursor لقراءة السجلات ونشر التطبيقات وإدارة المشاريع وقواعد البيانات والمسارات بصلاحيات دورك.',
+        'تسجيل دخول OAuth 2.1 مع PKCE على اللوحات التي تعمل عبر HTTPS: وافق على القراءة فقط أو كامل صلاحيات دورك من المتصفح، وافصل التطبيقات من رموز API.',
+        'تظهر كل عملية يقوم بها الوكيل في النشاط تحت حسابك، وتبقى الصفحات الحساسة (المستخدمون، النسخ الاحتياطية، طرفية الخادم) للمتصفح فقط.',
+      ],
+      es: [
+        'Agentes de IA (MCP) en /mcp: conecta Claude, ChatGPT, VS Code o Cursor para ver registros, desplegar apps y gestionar proyectos, bases de datos y rutas con tu rol.',
+        'Inicio de sesión OAuth 2.1 con PKCE en paneles HTTPS: aprueba acceso de solo lectura o completo en el navegador, y desconecta aplicaciones desde Tokens API.',
+        'Cada acción del agente aparece en Actividad bajo tu cuenta, y las funciones exclusivas del navegador (usuarios, copias de seguridad, terminal del host) siguen protegidas.',
+      ],
+    },
+  },
+  {
     version: '0.42.0',
     date: '2026-11-26',
     changes: {
