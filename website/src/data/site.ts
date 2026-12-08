@@ -41,3 +41,32 @@ export const sourceLogs = {
 } as const;
 
 export const builders = ['Automatic', 'Dockerfile', 'Railpack', 'Nixpacks', 'Buildpacks', 'Static'];
+
+export const mcpLogs = {
+  oauth: [
+    ['$', 'claude mcp add --transport http dokyr https://panel.example.com/mcp'],
+    ['>', 'GET /.well-known/oauth-protected-resource/mcp'],
+    ['>', 'OAuth 2.1 + PKCE (S256) in your browser'],
+    ['>', 'scope: mcp:read or everything your role allows'],
+    ['>', 'refresh token rotated on every use'],
+    ['ok', 'connected as you@example.com (Claude via MCP)'],
+  ],
+  tools: [
+    ['read', 'get_app_logs, get_app_metrics, list_deployments'],
+    ['write', 'deploy_app, create_app, create_database, create_route'],
+    ['delete', 'owner and admin only (hidden for maintainers)'],
+    ['guard', 'users, backups and host terminal stay browser only'],
+    ['audit', 'logged in Activity under your account and client'],
+    ['ok', 'same HTTP API handlers and permissions as the panel'],
+  ],
+  token: [
+    ['$', 'claude mcp add --transport http dokyr https://panel.example.com/mcp \\'],
+    ['', '  --header "Authorization: Bearer dkr_..."'],
+    ['>', 'works on any panel, including plain http://<ip>'],
+    ['>', 'inherits your role, revocable under API tokens'],
+    ['>', 'supports Cursor, VS Code and JSON MCP configs'],
+    ['ok', 'stateless Streamable HTTP at /mcp'],
+  ],
+} as const;
+
+export const mcpClients = ['Claude', 'Claude Code', 'ChatGPT', 'VS Code', 'Cursor'];

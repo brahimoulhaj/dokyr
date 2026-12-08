@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Wordmark from './Wordmark.astro';
 import { strings, locales, localeNames, pathFor, dir, type Locale } from '../i18n/strings';
 import { themes } from '../data/themes';
-import { repo, releases, installCmd, sourceLogs, builders, sitePath } from '../data/site';
+import { repo, releases, installCmd, sourceLogs, builders, mcpLogs, mcpClients, sitePath } from '../data/site';
 
 interface Props {
   lang: Locale;
@@ -11,6 +11,7 @@ interface Props {
 const { lang } = Astro.props;
 const t = strings[lang];
 const sources = ['git', 'image', 'compose', 'template'] as const;
+const mcpTabs = ['oauth', 'tools', 'token'] as const;
 const screens = ['overview', 'deployments', 'metrics', 'newApp'] as const;
 const shotFile = { overview: 'overview', deployments: 'deployments', metrics: 'metrics', newApp: 'new-app' } as const;
 ---
@@ -26,6 +27,7 @@ const shotFile = { overview: 'overview', deployments: 'deployments', metrics: 'm
       <nav class="nav-links" aria-label="Main">
         <a href="#panel">{t.nav.panel}</a>
         <a href="#deploy">{t.nav.deploy}</a>
+        <a href="#mcp">{t.nav.mcp}</a>
         <a href="#install">{t.nav.install}</a>
       </nav>
       <div class="nav-tools">
@@ -128,6 +130,40 @@ const shotFile = { overview: 'overview', deployments: 'deployments', metrics: 'm
                   <span class:list={['row', { 'row--ok': k === 'ok' }]}><span class="k">{k}</span>{v}</span>
                 ))}</pre>
                 <p class="pane-note">{t.deploy.notes[s]}</p>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="deploy" id="mcp">
+      <div class="container deploy-in">
+        <div class="deploy-copy">
+          <h2>{t.mcp.h2}</h2>
+          <p>{t.mcp.line}</p>
+          <dl class="builders">
+            <dt>{t.mcp.clients}</dt>
+            {mcpClients.map((c) => <dd dir="ltr">{c}</dd>)}
+          </dl>
+        </div>
+        <div class="tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label={t.mcp.tabsLabel}>
+            {
+              mcpTabs.map((s, i) => (
+                <button type="button" role="tab" id={`mcp-tab-${s}`} aria-selected={i === 0 ? 'true' : 'false'} aria-controls={`mcp-pane-${s}`} tabindex={i === 0 ? 0 : -1}>
+                  {t.mcp.tabs[s]}
+                </button>
+              ))
+            }
+          </div>
+          {
+            mcpTabs.map((s, i) => (
+              <div class="pane" role="tabpanel" id={`mcp-pane-${s}`} aria-labelledby={`mcp-tab-${s}`} hidden={i !== 0} tabindex="0">
+                <pre class="log" dir="ltr">{mcpLogs[s].map(([k, v]) => (
+                  <span class:list={['row', { 'row--ok': k === 'ok' }]}><span class="k">{k}</span>{v}</span>
+                ))}</pre>
+                <p class="pane-note">{t.mcp.notes[s]}</p>
               </div>
             ))
           }
