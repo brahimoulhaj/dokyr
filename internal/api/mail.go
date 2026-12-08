@@ -288,6 +288,9 @@ func (s *Server) handleGetMailDomain(w http.ResponseWriter, r *http.Request) {
 	out := mailDomainJSON{MailDomain: d, Records: []mailRecordJSON{}}
 	check := r.URL.Query().Get("check") == "1"
 	for _, rec := range mail.ParseZone(sd.ZoneFile) {
+		if !mail.Served(rec) {
+			continue
+		}
 		item := mailRecordJSON{Record: rec}
 		if check {
 			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -351,7 +354,7 @@ func lookupMailRecord(ctx context.Context, res *net.Resolver, rec mail.Record) (
 				continue
 			}
 			found = append(found, t)
-			match = match || squash.Replace(t) == squash.Replace(rec.Value)
+			match = match || squash.Replace(t) == squash.Replace(rec.Value) || (rec.Purpose == "spf" && mail.SPFCovers(t, rec.Value))
 		}
 	case "CNAME":
 		var cname string

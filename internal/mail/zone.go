@@ -127,3 +127,47 @@ func purpose(r Record) (string, bool) {
 		return "autoconfig", false
 	}
 }
+
+// Served says whether the panel backs a record up, so it is worth publishing. Stalwart's
+// zone file also lists what its own web listener would answer (MTA-STS policy, client
+// autoconfig, CalDAV/CardDAV/JMAP, POP3) and TLSA records; the panel routes none of that
+// web traffic to the server and does not publish POP3, and a TLSA record pins a
+// certificate that Caddy renews every couple of months, so mail breaks for DANE senders
+// when it goes stale. Left out: TLSA, mta-sts, autoconfig and SRV records other than
+// IMAP and submission.
+func Served(r Record) bool {
+	switch {
+	case r.Required:
+		return true
+	case r.Purpose == "tls-rpt":
+		return true
+	case r.Type == "SRV":
+		first, _, _ := strings.Cut(r.Name, ".")
+		return first == "_imaps" || first == "_submissions"
+	default:
+		return false
+	}
+}
+
+// SPFCovers says whether an SPF record found in DNS allows at least what the wanted one
+// does, so "v=spf1 +a +mx ip4:… -all" counts for "v=spf1 mx -all". The ending (-all, ~all)
+// must be the same.
+func SPFCovers(found, want string) bool {
+	norm := func(s string) map[string]bool {
+		set := map[string]bool{}
+		for _, t := range strings.Fields(strings.ToLower(s)) {
+			set[strings.TrimPrefix(t, "+")] = true
+		}
+		return set
+	}
+	have := norm(found)
+	if !have["v=spf1"] {
+		return false
+	}
+	for t := range norm(want) {
+		if !have[t] {
+			return false
+		}
+	}
+	return true
+}

@@ -221,3 +221,46 @@ func TestParseZone(t *testing.T) {
 		t.Fatalf("srv = %+v", r)
 	}
 }
+
+func TestServed(t *testing.T) {
+	raw, err := os.ReadFile("testdata/zone.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, r := range ParseZone(string(raw)) {
+		if Served(r) {
+			kept = append(kept, r.Purpose+" "+r.Name)
+		}
+	}
+	for _, r := range []Record{
+		{Type: "TLSA", Name: "_25._tcp.mail.shop.test", Purpose: "autoconfig"},
+		{Type: "SRV", Name: "_jmap._tcp.shop.test", Purpose: "discovery"},
+		{Type: "CNAME", Name: "mta-sts.shop.test", Purpose: "mta-sts"},
+	} {
+		if Served(r) {
+			t.Fatalf("%+v served", r)
+		}
+	}
+	if !Served(Record{Type: "SRV", Name: "_imaps._tcp.shop.test", Purpose: "discovery"}) {
+		t.Fatal("imaps SRV not served")
+	}
+	t.Log(kept)
+}
+
+func TestSPFCovers(t *testing.T) {
+	for _, c := range []struct {
+		found, want string
+		ok          bool
+	}{
+		{"v=spf1 mx -all", "v=spf1 mx -all", true},
+		{"v=spf1 +a +mx +ip4:84.247.160.44 -all", "v=spf1 mx -all", true},
+		{"v=spf1 a mx ~all", "v=spf1 mx -all", false},
+		{"v=spf1 include:_spf.google.com -all", "v=spf1 mx -all", false},
+		{"google-site-verification=x mx -all", "v=spf1 mx -all", false},
+	} {
+		if got := SPFCovers(c.found, c.want); got != c.ok {
+			t.Errorf("SPFCovers(%q) = %v", c.found, got)
+		}
+	}
+}

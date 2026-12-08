@@ -250,7 +250,10 @@ function Domain({ domain, server }: { domain: MailDomain; server: MailServer }) 
       navigate({ to: '/mail', search: {} })
     },
   })
-  const records = detail.data?.records ?? []
+  const records = [...(detail.data?.records ?? [])].sort((a, b) => recordRank(a) - recordRank(b))
+  const [showOptional, setShowOptional] = useState(false)
+  const optional = records.filter((r) => !r.required).length
+  const shown = showOptional ? records : records.filter((r) => r.required)
 
   return (
     <>
@@ -285,11 +288,18 @@ function Domain({ domain, server }: { domain: MailDomain; server: MailServer }) 
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {[...records].sort((a, b) => recordRank(a) - recordRank(b)).map((r) => (
+                {shown.map((r) => (
                   <RecordRow key={`${r.type} ${r.name} ${r.value}`} record={r} />
                 ))}
               </tbody>
             </table>
+            {optional > 0 && (
+              <div className="border-t border-line px-4 py-2">
+                <button type="button" className="text-xs text-accent hover:underline" onClick={() => setShowOptional((v) => !v)}>
+                  {showOptional ? tm.hideOptional : tm.showOptional(optional)}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Panel>
