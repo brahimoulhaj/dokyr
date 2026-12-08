@@ -44,6 +44,7 @@ import * as connectDb from './connectDb'
 import * as users from './users'
 import * as cronJobs from './cronJobs'
 import * as cli from './cli'
+import * as mcp from './mcp'
 
 type Code = 'en' | 'fr' | 'ar' | 'es'
 
@@ -57,6 +58,7 @@ const pick = (l: Code) => ({
   users: users[l] as typeof users.en,
   cronJobs: cronJobs[l] as typeof cronJobs.en,
   cli: cli[l] as typeof cli.en,
+  mcp: mcp[l] as typeof mcp.en,
   lists: lists[l] as typeof lists.en,
   command: command[l] as typeof command.en,
   dockerMetrics: dockerMetrics[l] as typeof dockerMetrics.en,

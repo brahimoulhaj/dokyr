@@ -22,6 +22,7 @@ import { StoragePage, storageTabs, type StorageTab } from './routes/storage'
 import { BackupsPage, GitPage, TokensPage } from './routes/system-pages'
 import { CronJobsPage } from './routes/cron-jobs'
 import { CliAuthorizePage, holdCliRequest, parseCliRequest, takeCliRequest } from './routes/cli-authorize'
+import { OAuthAuthorizePage, holdOAuthRequest, parseOAuthRequest, takeOAuthRequest } from './routes/oauth-authorize'
 
 type Ctx = { queryClient: QueryClient }
 
@@ -99,6 +100,23 @@ const cliAuthorizeRoute = createRoute({
   component: CliAuthorizePage,
 })
 
+// Where an AI application (MCP client) sends the browser to be approved, outside the
+// shell. Signed out, the request waits like a CLI sign-in does.
+const oauthAuthorizeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/oauth/authorize',
+  validateSearch: parseOAuthRequest,
+  beforeLoad: async ({ context, search }) => {
+    const meta = await context.queryClient.ensureQueryData(metaQuery)
+    if (meta.setup_required) throw redirect({ to: '/setup', search: { token: '' } })
+    if (!(await context.queryClient.ensureQueryData(meQuery))) {
+      holdOAuthRequest(search)
+      throw redirect({ to: '/login' })
+    }
+  },
+  component: OAuthAuthorizePage,
+})
+
 // Optional first-run steps, outside the shell. Reachable again from Settings.
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -118,6 +136,8 @@ const appRoute = createRoute({
     await requireUser(context.queryClient)
     const cli = takeCliRequest() // a CLI sign-in that waited for this one
     if (cli) throw redirect({ to: '/cli/authorize', search: cli })
+    const oauth = takeOAuthRequest() // an AI application's connection that waited too
+    if (oauth) throw redirect({ to: '/oauth/authorize', search: oauth })
     const onboarding = await context.queryClient.ensureQueryData(onboardingQuery)
     if (!onboarding.completed) throw redirect({ to: '/onboarding', search: { step: 0 } })
   },
@@ -223,6 +243,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   cliAuthorizeRoute,
+  oauthAuthorizeRoute,
   onboardingRoute,
   appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, routingRoute, domainsRoute,
     builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute]),

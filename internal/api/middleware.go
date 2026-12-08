@@ -30,6 +30,10 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	tokenKey
+	// principalKey carries who an in-process API request from an MCP tool acts as. Only
+	// mcpCaller sets it, on requests it builds itself; nothing from the network reaches
+	// a context value.
+	principalKey
 )
 
 func userFrom(ctx context.Context) store.User {
@@ -71,7 +75,8 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK, lang: i18n.FromRequest(r)}
 		next.ServeHTTP(sw, r)
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health" {
+		if (strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health") || r.URL.Path == mcpPath ||
+			strings.HasPrefix(r.URL.Path, "/oauth/") {
 			path := r.URL.Path
 			if strings.HasPrefix(path, deployHookPath) { // the rest of the path is the credential
 				path = deployHookPath + "[token]"
@@ -146,6 +151,15 @@ func sameOrigin(next http.Handler) http.Handler {
 // header is an API token and takes precedence; otherwise the session cookie is used.
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if p := principalFrom(r.Context()); p != nil {
+			// An MCP tool call: authenticated at /mcp, and treated as its token.
+			if !allowed(w, r, p.user) {
+				return
+			}
+			ctx := context.WithValue(context.WithValue(r.Context(), userKey, p.user), tokenKey, p.token)
+			next(w, r.WithContext(ctx))
+			return
+		}
 		if h := r.Header.Get("Authorization"); h != "" {
 			s.tokenAuth(w, r, h, next)
 			return
@@ -199,9 +213,10 @@ func (s *Server) tokenAuth(w http.ResponseWriter, r *http.Request, header string
 }
 
 // ownDeletes are the DELETE endpoints a maintainer keeps: their own sessions, login
-// methods and API tokens, and the reset of the build limits (which deletes nothing).
+// methods, API tokens and connected applications, and the reset of the build limits
+// (which deletes nothing).
 // Turning an app's deploy hook off is a switch, not a deletion, and stays open too.
-var ownDeletes = []string{"/api/auth/", "/api/tokens/", "/api/settings/builds"}
+var ownDeletes = []string{"/api/auth/", "/api/tokens/", "/api/oauth/grants/", "/api/settings/builds"}
 
 // allowed applies the one rule that covers a whole class of endpoints: a maintainer
 // cannot delete. It is checked for every authenticated request, so a DELETE endpoint

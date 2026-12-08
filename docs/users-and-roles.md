@@ -25,8 +25,9 @@ one the panel answers on. If the mail fails the invite stands and the link is st
 shown.
 
 A role change applies at once;
-removing a user ends their sessions and API tokens, and what they created stays. An API
-token carries the role of its user. A maintainer cannot reach the
+removing a user ends their sessions, API tokens and connected AI applications, and what
+they created stays. An API token, and an AI agent connected over [MCP](mcp.md), carries
+the role of its user. A maintainer cannot reach the
 host through an app either: mounting a host path and choosing a Buildpacks builder image
 need an admin (a maintainer keeps what an admin set). Inside an app the roles are no
 sandbox: a maintainer can open the container's terminal and read its variables.

@@ -1,3 +1,4 @@
+import { McpConnect } from '../components/mcp-connect'
 import { HelpTip, PageHeader } from '../components/ui'
 import { useT } from '../lib/i18n'
 import { PanelBackupSettings } from './settings-backup'
@@ -32,6 +33,7 @@ export function TokensPage() {
     <div className="space-y-6">
       <PageHeader title={<>{t.settingsTokens.title}<TokensHelp /></>} />
       <ApiTokens bare />
+      <McpConnect />
     </div>
   )
 }

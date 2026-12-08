@@ -377,5 +377,7 @@ func init() {
 		"with a deploy key, git_repository must be an SSH URL like git@github.com:org/app.git":                                          "avec une clé de déploiement, git_repository doit être une URL SSH comme git@github.com:org/app.git",
 		"your role cannot delete this; ask an admin":                                                                                    "votre rôle ne permet pas de supprimer ceci ; demandez à un administrateur",
 		"your role cannot do this; ask an admin":                                                                                        "votre rôle ne permet pas de faire ceci ; demandez à un administrateur",
+		"sign-in with OAuth needs the panel on its HTTPS domain":                                                                        "la connexion par OAuth nécessite le panneau sur son domaine HTTPS",
+		"this authorization request is not valid":                                                                                       "cette demande d’autorisation n’est pas valide",
 	}
 }
