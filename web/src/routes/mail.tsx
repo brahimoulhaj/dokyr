@@ -49,7 +49,7 @@ type MailAccount = {
 }
 type MailForward = { id: string; domain_id: string; local_part: string; address: string; to: string[] }
 
-export const mailTabs = ['domains', 'server'] as const
+export const mailTabs = ['domains', 'queue', 'server'] as const
 export type MailTab = (typeof mailTabs)[number]
 export const domainViews = ['mailboxes', 'forwards', 'dns', 'settings'] as const
 export type DomainView = (typeof domainViews)[number]
@@ -72,7 +72,9 @@ export function MailPage() {
   })
   const [installing, setInstalling] = useState(false)
   const data = server.data
-  const tab: MailTab = search.tab === 'server' ? 'server' : 'domains'
+  const tabs = mailTabs.filter((name) => name !== 'queue' || can.admin)
+  const tab: MailTab = tabs.includes(search.tab as MailTab) ? (search.tab as MailTab) : 'domains'
+  const tabLabel: Record<MailTab, string> = { domains: tm.tabDomains, queue: tm.tabQueue, server: tm.tabServer }
 
   return (
     <div className="space-y-6">
@@ -105,11 +107,11 @@ export function MailPage() {
         <>
           <TabBar<MailTab>
             label={tm.title}
-            items={mailTabs.map((name) => ({ name, label: name === 'server' ? tm.tabServer : tm.tabDomains }))}
+            items={tabs.map((name) => ({ name, label: tabLabel[name] }))}
             current={tab}
             search={(name) => ({ tab: name === 'domains' ? undefined : name })}
           />
-          {tab === 'server' ? <ServerTab server={data} /> : <DomainsTab />}
+          {tab === 'server' ? <ServerTab server={data} /> : tab === 'queue' ? <QueueTab /> : <DomainsTab />}
         </>
       )}
       <Sheet open={installing} onOpenChange={setInstalling} title={tm.installTitle} description={tm.installDescription}>
@@ -347,6 +349,77 @@ function Info({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-0.5 truncate">{children}</dd>
     </div>
+  )
+}
+
+// ---- Queue tab
+
+type QueuedRecipient = { address: string; state: 'waiting' | 'retrying' | 'failed' | 'delivered'; error?: string; host?: string; retries: number; expires_at?: string }
+type QueuedMessage = { id: string; from: string; created_at: string; next_retry?: string; size: number; recipients: QueuedRecipient[] }
+
+function QueueTab() {
+  const t = useT()
+  const tm = t.mail
+  const qc = useQueryClient()
+  const key = ['mail', 'queue'] as const
+  const queue = useQuery({ queryKey: key, queryFn: () => api<QueuedMessage[]>('/mail/queue'), refetchInterval: poll(10_000) })
+  const retry = useMutation({
+    mutationFn: (id: string) => api<void>(`/mail/queue/${id}/retry`, { method: 'POST' }),
+    onSuccess: () => setTimeout(() => void qc.invalidateQueries({ queryKey: key }), 1500),
+  })
+  const drop = useMutation({
+    mutationFn: (id: string) => api<void>(`/mail/queue/${id}`, { method: 'DELETE' }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  const when = (v?: string) => (v ? new Date(v).toLocaleString() : '')
+  return (
+    <Panel title={tm.queue}>
+      <p className="border-b border-line px-4 py-3 text-xs text-muted">{tm.queueHint}</p>
+      {(retry.error || drop.error) && <div className="border-b border-line px-4 py-3"><ErrorNote>{(retry.error ?? drop.error)?.message}</ErrorNote></div>}
+      {!queue.data ? (
+        <div className="p-4"><QueryState loading={queue.isPending} error={queue.error} what={tm.what} /></div>
+      ) : queue.data.length === 0 ? (
+        <Empty title={tm.queueEmpty} />
+      ) : (
+        <ul className="divide-y divide-line">
+          {queue.data.map((m) => (
+            <li key={m.id} className="space-y-2 px-4 py-3 text-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p dir="ltr" className="truncate">{m.from || tm.queueNoSender}</p>
+                  <p className="text-xs text-muted">
+                    {tm.queueQueued(when(m.created_at))}
+                    {m.next_retry && ` · ${tm.queueNextTry(when(m.next_retry))}`}
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Button type="button" variant="ghost" className="h-7 px-2 text-xs" disabled={retry.isPending && retry.variables === m.id}
+                    onClick={() => retry.mutate(m.id)}>{tm.queueRetry}</Button>
+                  <ConfirmButton label={tm.queueDelete} confirm={tm.queueYesDelete} pending={drop.isPending && drop.variables === m.id} onConfirm={() => drop.mutate(m.id)} />
+                </div>
+              </div>
+              <ul className="space-y-1.5 border-s-2 border-line ps-3">
+                {m.recipients.map((r) => (
+                  <li key={r.address} className="text-xs">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span dir="ltr" className="text-fg">{r.address}</span>
+                      <Badge tone={r.state === 'failed' ? 'danger' : r.state === 'delivered' ? 'accent' : 'muted'}>{tm.queueState[r.state] ?? r.state}</Badge>
+                      {r.retries > 0 && <span className="text-muted">{tm.queueTries(r.retries)}</span>}
+                    </span>
+                    {r.error && (
+                      <span dir="ltr" className="mt-0.5 block text-muted [overflow-wrap:anywhere]">
+                        {r.host && <span className="text-fg">{r.host}: </span>}{r.error}
+                      </span>
+                    )}
+                    {r.expires_at && r.state !== 'delivered' && <span className="block text-muted">{tm.queueGivesUp(when(r.expires_at))}</span>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   )
 }
 

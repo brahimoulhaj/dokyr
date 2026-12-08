@@ -810,3 +810,77 @@ func (c *Client) SetRelay(ctx context.Context, r *Relay) error {
 	}
 	return c.Action(ctx, "ReloadSettings")
 }
+
+// ---- Queue
+
+// QueuedMessage is a message waiting on the server to be delivered.
+type QueuedMessage struct {
+	ID         string                     `json:"id"`
+	ReturnPath string                     `json:"returnPath"`
+	CreatedAt  time.Time                  `json:"createdAt"`
+	NextRetry  *time.Time                 `json:"nextRetry"`
+	Size       int64                      `json:"size"`
+	Recipients map[string]QueuedRecipient `json:"recipients"`
+}
+
+// QueuedRecipient is one recipient of a queued message and how its delivery goes.
+type QueuedRecipient struct {
+	RetryCount int `json:"retryCount"`
+	Expires    struct {
+		ExpiresAt *time.Time `json:"expiresAt"`
+	} `json:"expires"`
+	Status struct {
+		Type             string `json:"@type"` // Scheduled, Completed, TemporaryFailure, PermanentFailure
+		ErrorType        string `json:"errorType"`
+		ErrorMessage     string `json:"errorMessage"`
+		ResponseHostname string `json:"responseHostname"`
+		ResponseCode     *int   `json:"responseCode"`
+		ResponseMessage  string `json:"responseMessage"`
+	} `json:"status"`
+}
+
+// Queue lists the messages waiting to be delivered.
+func (c *Client) Queue(ctx context.Context) ([]QueuedMessage, error) {
+	ids, err := c.query(ctx, "x:QueuedMessage", nil)
+	if err != nil || len(ids) == 0 {
+		return []QueuedMessage{}, err
+	}
+	var out []QueuedMessage
+	if err := c.get(ctx, "x:QueuedMessage", ids, []string{"returnPath", "createdAt", "nextRetry", "size", "recipients"}, &out); err != nil {
+		var e *Error
+		if !errors.As(err, &e) || e.Type != "notFound" {
+			return nil, err
+		}
+		// Delivered between the two calls: read what is left.
+		out = nil
+		for _, id := range ids {
+			var one []QueuedMessage
+			if err := c.get(ctx, "x:QueuedMessage", []string{id}, []string{"returnPath", "createdAt", "nextRetry", "size", "recipients"}, &one); err == nil {
+				out = append(out, one...)
+			}
+		}
+	}
+	return out, nil
+}
+
+// QueuedMessageByID reads one queued message.
+func (c *Client) QueuedMessageByID(ctx context.Context, id string) (QueuedMessage, error) {
+	var out []QueuedMessage
+	if err := c.get(ctx, "x:QueuedMessage", []string{id}, []string{"returnPath", "createdAt", "nextRetry", "size", "recipients"}, &out); err != nil {
+		return QueuedMessage{}, err
+	}
+	if len(out) != 1 {
+		return QueuedMessage{}, &Error{Type: "notFound", Description: "x:QueuedMessage " + id}
+	}
+	return out[0], nil
+}
+
+// RetryQueued tries to deliver a queued message now.
+func (c *Client) RetryQueued(ctx context.Context, id string) error {
+	return c.update(ctx, "x:QueuedMessage", id, map[string]any{"nextRetry": time.Now().UTC().Format(time.RFC3339)})
+}
+
+// DeleteQueued drops a queued message: it is not delivered and no bounce is sent.
+func (c *Client) DeleteQueued(ctx context.Context, id string) error {
+	return c.destroy(ctx, "x:QueuedMessage", id)
+}

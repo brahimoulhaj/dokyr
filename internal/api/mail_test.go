@@ -26,6 +26,8 @@ type fakeStalwart struct {
 	appPws   map[string]map[string]string // account id → app password id → description
 	catchAll map[string]any               // domain id → catch-all address
 	lists    map[string]map[string]any    // forward id → object
+	queue    map[string]map[string]any    // queued message id → object
+	retried  []string
 }
 
 func (f *fakeStalwart) id() string { f.next++; return fmt.Sprintf("s%d", f.next) }
@@ -166,6 +168,35 @@ func (f *fakeStalwart) handle(name string, args map[string]any) any {
 			list = append(list, map[string]any{"id": id, "name": l["name"], "domainId": l["domainId"], "recipients": l["recipients"]})
 		}
 		return map[string]any{"list": list}
+	case "x:QueuedMessage/query":
+		ids := []string{}
+		for id := range f.queue {
+			ids = append(ids, id)
+		}
+		return map[string]any{"ids": ids}
+	case "x:QueuedMessage/get":
+		list, notFound := []any{}, []string{}
+		ids, _ := args["ids"].([]any)
+		for _, v := range ids {
+			if m, ok := f.queue[v.(string)]; ok {
+				list = append(list, m)
+			} else {
+				notFound = append(notFound, v.(string))
+			}
+		}
+		return map[string]any{"list": list, "notFound": notFound}
+	case "x:QueuedMessage/set":
+		if u, ok := args["update"].(map[string]any); ok {
+			for id := range u {
+				f.retried = append(f.retried, id)
+			}
+		}
+		if d, ok := args["destroy"].([]any); ok {
+			for _, id := range d {
+				delete(f.queue, id.(string))
+			}
+		}
+		return map[string]any{"updated": map[string]any{}, "destroyed": args["destroy"]}
 	case "x:DkimSignature/query":
 		return map[string]any{"ids": []string{}}
 	case "x:DkimSignature/set":
@@ -674,4 +705,54 @@ func TestMailRelay(t *testing.T) {
 	// An admin who is not the owner cannot.
 	admin := e.join("ann@b.co", "admin")
 	admin.must(403, "PUT", "/api/mail/relay", map[string]any{"host": "smtp-relay.brevo.com"})
+}
+
+func TestMailQueue(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	fm, fs := newFakeMail(t)
+	fm.ready = true
+	e.srv.SetMail(fm)
+	e.srv.mailDNS = func(context.Context, mail.Record) (string, []string) { return "ok", nil }
+	if err := e.srv.store.SetMailServer(context.Background(), store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test"}); err != nil {
+		t.Fatal(err)
+	}
+	orgB := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta Corp"})["id"].(string)
+	b := e.inOrg(orgB).join("bob@b.co", "admin")
+	e.srv.SetMultiTenant(true)
+	dB := b.must(201, "POST", "/api/mail/domains", map[string]any{"name": "beta.ma"})["id"].(string)
+	b.must(200, "POST", "/api/mail/domains/"+dB+"/verify", nil)
+
+	code := 421
+	fs.queue = map[string]map[string]any{
+		"q1": {"id": "q1", "returnPath": "app@beta.ma", "createdAt": "2026-12-08T10:00:00Z", "nextRetry": "2026-12-08T10:05:00Z", "size": 120,
+			"recipients": map[string]any{"x@gmail.com": map[string]any{"retryCount": 2, "status": map[string]any{
+				"@type": "TemporaryFailure", "responseHostname": "mx.gmail.com", "responseCode": code, "responseMessage": "try again later"}}}},
+		"q2": {"id": "q2", "returnPath": "noreply@alpha.ma", "createdAt": "2026-12-08T11:00:00Z", "size": 50,
+			"recipients": map[string]any{"y@yahoo.com": map[string]any{"status": map[string]any{"@type": "Scheduled"}}}},
+	}
+	// The platform admin sees all; a team, what its own domains send.
+	if list := e.list("/api/mail/queue"); len(list) != 2 || list[0]["id"] != "q2" {
+		t.Fatalf("admin queue = %v", list)
+	}
+	list := b.list("/api/mail/queue")
+	if len(list) != 1 || list[0]["from"] != "app@beta.ma" {
+		t.Fatalf("team queue = %v", list)
+	}
+	r := list[0]["recipients"].([]any)[0].(map[string]any)
+	if r["state"] != "retrying" || r["error"] != "421 try again later" || r["host"] != "mx.gmail.com" || r["retries"] != float64(2) {
+		t.Fatalf("recipient = %v", r)
+	}
+	b.must(404, "POST", "/api/mail/queue/q2/retry", nil)
+	b.must(404, "DELETE", "/api/mail/queue/q2", nil)
+	b.must(204, "POST", "/api/mail/queue/q1/retry", nil)
+	if len(fs.retried) != 1 || fs.retried[0] != "q1" {
+		t.Fatalf("retried = %v", fs.retried)
+	}
+	b.must(204, "DELETE", "/api/mail/queue/q1", nil)
+	if _, ok := fs.queue["q1"]; ok {
+		t.Fatal("q1 still queued")
+	}
+	b.must(404, "DELETE", "/api/mail/queue/q1", nil)
 }

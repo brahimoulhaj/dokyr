@@ -37,6 +37,7 @@ const (
 	kindChild    = "child"    // inside a resource checked by an earlier rule of the same path
 	kindName     = "name"     // not a resource: a template or an action name
 	kindPlatform = "platform" // the server's own: platform admins only (multi-tenant panels)
+	kindFiltered = "filtered" // shared by teams: the handler shows a team only its own
 )
 
 var scopeRules = []scopeRule{
@@ -65,6 +66,7 @@ var scopeRules = []scopeRule{
 	{"/api/mail/domains/{id}", "id", store.KindMailDomain},
 	{"/api/mail/accounts/{id}", "id", store.KindMailAccount},
 	{"/api/mail/forwards/{id}", "id", store.KindMailForward},
+	{"/api/mail/queue/{id}", "id", kindFiltered},
 	{"/api/mail/accounts/{id}/app-passwords/{password}", "password", kindChild},
 	{"/api/users/{id}", "id", kindMember},
 	{"/api/auth/sessions/{id}", "id", kindSelf},
@@ -180,7 +182,7 @@ func (s *Server) scope(w http.ResponseWriter, r *http.Request) bool {
 			return false
 		}
 		switch rule.kind {
-		case kindSelf, kindChild, kindName, kindPlatform:
+		case kindSelf, kindChild, kindName, kindPlatform, kindFiltered:
 			continue
 		case kindMember:
 			if _, err := s.store.MemberRole(ctx, store.OrgFrom(ctx), r.PathValue(name)); err != nil {
