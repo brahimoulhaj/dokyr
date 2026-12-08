@@ -9,6 +9,7 @@
 #   sh migrate.sh import     # creates the apps in Dokyr, stopped; CapRover keeps running
 #   sh migrate.sh cutover    # stops CapRover's apps and proxy, moves Dokyr's proxy to 80/443,
 #                            # routes the domains and starts the apps in Dokyr
+#   sh migrate.sh status     # each app in Dokyr: running, last deployment, its error
 #   sh migrate.sh rollback   # stops them in Dokyr and starts CapRover's again
 #
 # Options (environment):
@@ -141,16 +142,24 @@ cmd_import() {
 
 cmd_cutover() {
   need
-  [ ! -f "$STATE" ] || die "a cutover is recorded in $STATE already; roll back first, or remove it"
-  local result apps
+  # Run again after a cutover, it stops what the first run missed and deploys what does
+  # not run yet.
+  local result apps again=false
+  [ ! -f "$STATE" ] || again=true
   result=$(run_import true false)
   apps=$(echo "$result" | jq -r '.apps[] | select(.status == "exists") | .name')
   [ -n "$apps" ] || die "no imported app: run: sh $0 import"
 
   step "Stopping CapRover's apps and proxy"
-  : >"$STATE"
-  for svc in captain-nginx $(echo "$apps" | sed 's/^/srv-captain--/'); do
-    docker service inspect "$svc" >/dev/null 2>&1 || continue
+  [ "$again" = true ] || : >"$STATE"
+  for name in captain-nginx $apps; do
+    # CapRover names an app's service srv-captain--<app>, or <app> for some.
+    svc=""
+    for candidate in "srv-captain--$name" "$name"; do
+      if docker service inspect "$candidate" >/dev/null 2>&1; then svc=$candidate; break; fi
+    done
+    [ -n "$svc" ] || continue
+    if grep -q "^$svc|" "$STATE"; then continue; fi # stopped by an earlier run
     replicas=$(docker service inspect "$svc" --format '{{if .Spec.Mode.Replicated}}{{.Spec.Mode.Replicated.Replicas}}{{else}}global{{end}}')
     ports=$(published "$svc" | tr '\n' ' ')
     printf '%s|%s|%s\n' "$svc" "$replicas" "$ports" >>"$STATE"
@@ -172,16 +181,39 @@ cmd_cutover() {
   while IFS='|' read -r svc _ _; do wait_gone "$svc"; done <"$STATE"
 
   step "Moving Dokyr's proxy to 80 and 443"
-  set_ports 80 443
+  if [ "$again" = true ] && grep -q '^DOKYR_PROXY_HTTP_PORT=80$' "$DIR/panel.env"; then
+    say "already there"
+  else
+    set_ports 80 443
+  fi
 
   step "Routing the domains and starting the apps in Dokyr"
   result=$(run_import false true)
   echo "$result" | show
   # Apps that are not web first: the databases the others connect to.
   for id in $(echo "$result" | jq -r '.apps | sort_by(.web) | .[].id'); do
+    if [ "$again" = true ] && [ "$(api GET "/api/apps/$id" | jq -r '.runtime_state // ""')" = running ]; then
+      continue
+    fi
     api POST "/api/apps/$id/deploy" >/dev/null && say "deploying $(echo "$result" | jq -r --arg id "$id" '.apps[] | select(.id == $id) | .name')"
   done
   say "Done. Follow the deployments in Dokyr. To go back: sh $0 rollback"
+}
+
+cmd_status() {
+  need
+  local result
+  result=$(run_import true false)
+  printf '%-18s %-10s %-12s %s\n' APP RUNNING DEPLOYMENT ERROR
+  for id in $(echo "$result" | jq -r '.apps[] | select(.status == "exists") | .id'); do
+    app=$(api GET "/api/apps/$id")
+    dep=$(api GET "/api/apps/$id/deployments" | jq -c 'if type == "array" then .[0] else (.deployments // .items // [])[0] end')
+    printf '%-18s %-10s %-12s %s\n' "$(echo "$app" | jq -r .name)" "$(echo "$app" | jq -r '.runtime_state // "-"')" \
+      "$(echo "$dep" | jq -r '.status // "-"')" "$(echo "$dep" | jq -r '.error // ""' | head -c 120)"
+  done
+  echo
+  echo "CapRover services still running:"
+  docker service ls --format '{{.Name}} {{.Replicas}}' | grep -v ' 0/' || true
 }
 
 cmd_rollback() {
@@ -225,6 +257,7 @@ case "${1:-}" in
   plan) cmd_plan ;;
   import) cmd_import ;;
   cutover) cmd_cutover ;;
+  status) cmd_status ;;
   rollback) cmd_rollback ;;
   *) sed -n '3,25p' "$0"; exit 2 ;;
 esac
