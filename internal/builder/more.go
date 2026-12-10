@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // NixpacksVersion is the Nixpacks CLI shipped in the panel image; keep it equal to the

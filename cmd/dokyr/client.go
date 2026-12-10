@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // apiClient speaks the panel's JSON API. token is empty before sign-in.

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // CronJob is a command the panel runs on the host on a schedule.

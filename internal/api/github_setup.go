@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"time"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 const githubSetupCallback = "/api/auth/github/setup/callback"

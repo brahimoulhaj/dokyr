@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // Volume backup states.

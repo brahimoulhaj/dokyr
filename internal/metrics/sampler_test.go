@@ -10,9 +10,9 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 
-	"panel/internal/executor"
-	"panel/internal/hostmetrics"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/hostmetrics"
+	"app/internal/store"
 )
 
 type fakeHost struct {

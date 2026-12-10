@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/id"
-	"panel/internal/secret"
+	"app/internal/id"
+	"app/internal/secret"
 )
 
 // DockerHub is the server name of Docker Hub, where images without a registry host live.

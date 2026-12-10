@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // publicAddrs lists this machine's public unicast addresses: what a hostname has to

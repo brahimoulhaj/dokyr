@@ -24,8 +24,8 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 const (

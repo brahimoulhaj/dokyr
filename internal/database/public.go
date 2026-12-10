@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"panel/internal/brand"
-	"panel/internal/dbgate"
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/dbgate"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // GateName is the container that publishes an instance's public port.

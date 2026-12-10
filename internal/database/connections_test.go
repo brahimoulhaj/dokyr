@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestConnectionFormats(t *testing.T) {

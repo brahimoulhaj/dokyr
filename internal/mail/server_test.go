@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/executor/executortest"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/executor/executortest"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func testStore(t *testing.T) *store.Store {

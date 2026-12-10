@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
+	"app/internal/auth"
+	"app/internal/brand"
 )
 
 const cliTestState = "state-0123456789abcdef"

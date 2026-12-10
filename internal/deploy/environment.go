@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"panel/internal/builder"
-	"panel/internal/store"
+	"app/internal/builder"
+	"app/internal/store"
 )
 
 // projectRef is a reference to a project variable inside an app's value: ${project.NAME}.

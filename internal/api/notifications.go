@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/notify"
-	"panel/internal/store"
+	"app/internal/notify"
+	"app/internal/store"
 )
 
 // Notifier sends test messages; the store's event hook does the rest.

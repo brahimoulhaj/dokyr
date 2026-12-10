@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // TestImportCapRover: a dry run creates nothing; the import creates the apps stopped,

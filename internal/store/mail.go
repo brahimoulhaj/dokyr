@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 const settingMailServer = "mail_server"

@@ -1,8 +1,8 @@
 package api
 
 import (
+	"app/internal/store"
 	"net/http"
-	"panel/internal/store"
 )
 
 func (s *Server) handleDatabaseBackups(w http.ResponseWriter, r *http.Request) {

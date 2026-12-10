@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // Connection exposes only the scoped application user, never the administrator.

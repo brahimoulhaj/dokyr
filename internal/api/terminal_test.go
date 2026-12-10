@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/executor"
 	"github.com/gorilla/websocket"
-	"panel/internal/executor"
 )
 
 func TestTerminalOriginAndDimensions(t *testing.T) {

@@ -18,9 +18,9 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"panel/internal/executor/executortest"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/executor/executortest"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func TestBucketPolicy(t *testing.T) {

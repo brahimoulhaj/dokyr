@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 type runtimeSnapshot struct {

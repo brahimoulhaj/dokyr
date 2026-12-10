@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"panel/internal/brand"
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 func managementAction(action string) bool {

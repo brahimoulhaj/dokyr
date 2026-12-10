@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/auth"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/store"
 )
 
 const (

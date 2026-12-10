@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 func listedSessions(t *testing.T, e *env) []store.Session {

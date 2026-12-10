@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 const (

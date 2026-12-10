@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // DBInstance contains no credentials. Passwords are read separately and encrypted

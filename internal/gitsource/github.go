@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // Manifest is what the browser needs to create the GitHub App: it posts Manifest as the

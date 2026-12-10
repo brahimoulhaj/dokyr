@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // Labels on app containers: the deployment that made the container, and, on the

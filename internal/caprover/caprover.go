@@ -19,8 +19,8 @@ import (
 	"sort"
 	"strings"
 
-	"panel/internal/compose"
-	"panel/internal/store"
+	"app/internal/compose"
+	"app/internal/store"
 )
 
 // Note is one difference between CapRover's app and the panel's (see compose.Note).

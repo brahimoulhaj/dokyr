@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/store"
-	"panel/internal/volumebackup"
+	"app/internal/store"
+	"app/internal/volumebackup"
 )
 
 // VolumeBackups backs up and restores the named volumes of apps (see volumebackup.Service).

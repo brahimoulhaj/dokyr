@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // An app is reached through the proxy, by its hostnames. Two settings reach past it, and

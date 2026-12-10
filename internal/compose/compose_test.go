@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 const wordpress = `

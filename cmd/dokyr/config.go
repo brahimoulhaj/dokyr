@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // config is what the CLI remembers between runs: one context per panel, and which one

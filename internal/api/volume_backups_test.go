@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"panel/internal/store"
-	"panel/internal/volumebackup"
+	"app/internal/store"
+	"app/internal/volumebackup"
 )
 
 type volumeStub struct {

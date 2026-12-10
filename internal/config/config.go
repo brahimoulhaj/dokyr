@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 type Config struct {

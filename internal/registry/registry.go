@@ -23,8 +23,8 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 const (

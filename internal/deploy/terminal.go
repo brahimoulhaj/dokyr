@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 func (s *Service) OpenTerminal(ctx context.Context, appID, shell string, cols, rows uint) (executor.Terminal, error) {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // RegistryChecker logs in to a registry to check credentials; *executor.Docker implements it.

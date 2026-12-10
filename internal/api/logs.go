@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/i18n"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/i18n"
+	"app/internal/store"
 )
 
 const (

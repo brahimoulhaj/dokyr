@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/database"
+	"app/internal/database"
 )
 
 func (s *Server) handleAdminer(w http.ResponseWriter, r *http.Request) {

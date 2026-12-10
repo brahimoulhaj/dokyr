@@ -7,8 +7,8 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
-	"panel/internal/storage"
-	"panel/internal/store"
+	"app/internal/storage"
+	"app/internal/store"
 )
 
 type s3Objects struct {

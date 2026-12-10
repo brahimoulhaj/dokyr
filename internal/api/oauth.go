@@ -20,9 +20,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // The panel is its own OAuth 2.1 authorization server for the MCP endpoint, so an AI

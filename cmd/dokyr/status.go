@@ -12,7 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // errStatusShown ends a command with a failing exit code after it has said why itself:

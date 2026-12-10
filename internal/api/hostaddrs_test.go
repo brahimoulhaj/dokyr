@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 const fibTrie = `Main:

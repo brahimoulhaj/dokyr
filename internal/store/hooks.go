@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"panel/internal/secret"
+	"app/internal/secret"
 )
 
 func hookHash(token string) string {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/hostcron"
-	"panel/internal/store"
+	"app/internal/hostcron"
+	"app/internal/store"
 )
 
 func TestCronJobs(t *testing.T) {

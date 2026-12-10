@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 type ManagedDatabase struct {

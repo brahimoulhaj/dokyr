@@ -20,7 +20,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // SwapOptions describes one swap, run by the helper container (`panel update-apply`).

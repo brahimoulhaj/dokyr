@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/executor"
+	"app/internal/brand"
+	"app/internal/executor"
 )
 
 func TestSharedAdminerGateway(t *testing.T) {

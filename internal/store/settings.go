@@ -7,8 +7,8 @@ import (
 	"math"
 	"strconv"
 
-	"panel/internal/id"
-	"panel/internal/store/sqlcgen"
+	"app/internal/id"
+	"app/internal/store/sqlcgen"
 )
 
 // Setting keys.

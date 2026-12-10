@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/deploy"
-	"panel/internal/executor"
-	"panel/internal/gitsource"
-	"panel/internal/i18n"
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/deploy"
+	"app/internal/executor"
+	"app/internal/gitsource"
+	"app/internal/i18n"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 // Deployer runs apps; *deploy.Service implements it.

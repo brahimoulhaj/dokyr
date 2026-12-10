@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // Database is the database a template's app needs: its owner connects one after creating the app.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 // ProxyApplier pushes the routing state in the database to the running proxy.

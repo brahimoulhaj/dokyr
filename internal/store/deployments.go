@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 const (

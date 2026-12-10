@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 const passphrase = "correct horse battery staple"

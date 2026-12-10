@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 // Fake keeps containers in a map. The exported fields tune its behaviour; set them

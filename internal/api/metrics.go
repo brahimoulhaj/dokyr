@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"panel/internal/hostmetrics"
+	"app/internal/hostmetrics"
 )
 
 type HostMetrics interface{ Snapshot() hostmetrics.Snapshot }

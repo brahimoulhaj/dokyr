@@ -1,8 +1,8 @@
 package deploy
 
 import (
+	"app/internal/store"
 	"os"
-	"panel/internal/store"
 	"testing"
 )
 

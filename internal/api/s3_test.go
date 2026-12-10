@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestS3ConnectionsAPI(t *testing.T) {

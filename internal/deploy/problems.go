@@ -3,8 +3,8 @@ package deploy
 import (
 	"context"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // AppProblems observes all current apps in one Docker call. A Docker outage is an

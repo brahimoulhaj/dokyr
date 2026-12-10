@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/executor"
+	"app/internal/brand"
+	"app/internal/executor"
 )
 
 //go:embed adminer.php

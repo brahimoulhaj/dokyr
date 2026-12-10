@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // metricsCheck is how often the stream looks for a fresh sample. The collectors keep the

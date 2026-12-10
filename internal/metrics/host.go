@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"panel/internal/hostmetrics"
-	"panel/internal/store"
+	"app/internal/hostmetrics"
+	"app/internal/store"
 )
 
 // FromHost turns the host collector's latest snapshot into a sample: CPU in cores used,

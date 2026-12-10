@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/executor"
-	"panel/internal/id"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/executor"
+	"app/internal/id"
+	"app/internal/store"
 )
 
 // Folder holds the volume backups under an S3 connection's prefix.

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/dockermetrics"
+	"app/internal/dockermetrics"
 )
 
 type fakeDockerMetrics struct{ snapshot dockermetrics.Snapshot }

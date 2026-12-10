@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"panel/internal/secret"
-	"panel/internal/store/sqlcgen"
+	"app/internal/secret"
+	"app/internal/store/sqlcgen"
 )
 
 // ErrNotFound is returned when a single-row lookup matches nothing.

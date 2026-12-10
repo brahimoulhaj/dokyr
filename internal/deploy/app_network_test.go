@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // TestLocalImageFallback: a failed pull deploys the copy already on the server, only when

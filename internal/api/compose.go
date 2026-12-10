@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"panel/internal/compose"
-	"panel/internal/store"
+	"app/internal/compose"
+	"app/internal/store"
 )
 
 // composeAppJSON is one app a Compose file becomes: what the review shows before anything

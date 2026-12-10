@@ -14,14 +14,14 @@ import (
 	"testing/fstest"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/database"
-	"panel/internal/deploy"
-	"panel/internal/executor/executortest"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/database"
+	"app/internal/deploy"
+	"app/internal/executor/executortest"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func TestTemplates(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/gitsource"
-	"panel/internal/store"
+	"app/internal/gitsource"
+	"app/internal/store"
 )
 
 // SetGitSources connects the Git connections service; without one, the endpoints answer

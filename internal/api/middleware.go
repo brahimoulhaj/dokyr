@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/i18n"
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/i18n"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 // deployHookPath is followed by an app's webhook token.

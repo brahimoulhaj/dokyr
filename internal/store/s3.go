@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
-	"panel/internal/secret"
+	"app/internal/id"
+	"app/internal/secret"
 )
 
 // S3Connection is an S3-compatible bucket the panel stores data in, without its secret key.

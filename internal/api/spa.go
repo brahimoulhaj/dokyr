@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 var inlineScriptRe = regexp.MustCompile(`(?s)<script>(.*?)</script>`)

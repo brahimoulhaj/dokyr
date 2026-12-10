@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
-	"panel/internal/store/sqlcgen"
+	"app/internal/id"
+	"app/internal/store/sqlcgen"
 )
 
 // APIToken is a long-lived bearer credential. Only the token's hash is stored.

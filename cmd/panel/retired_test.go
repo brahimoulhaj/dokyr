@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"panel/internal/proxy"
+	"app/internal/proxy"
 )
 
 func TestRetiredSites(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"runtime"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // SetBuildDefaults sets the build limits that apply until they are changed in Settings

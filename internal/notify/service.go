@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/hostmetrics"
-	"panel/internal/store"
+	"app/internal/hostmetrics"
+	"app/internal/store"
 )
 
 // Events that alert rules can name. Rules for deployment.failed also match a

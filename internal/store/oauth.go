@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // OAuth scopes a grant may hold. Read answers GET requests only; write is everything the

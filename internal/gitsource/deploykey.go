@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // AddDeployKey generates an SSH key pair for cloning over SSH. The owner adds the public

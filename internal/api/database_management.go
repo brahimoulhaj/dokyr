@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"panel/internal/database"
-	"panel/internal/store"
+	"app/internal/database"
+	"app/internal/store"
 )
 
 func (s *Server) handleDatabaseCatalog(w http.ResponseWriter, r *http.Request) {

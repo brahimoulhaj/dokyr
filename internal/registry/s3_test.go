@@ -11,9 +11,9 @@ import (
 
 	"github.com/minio/minio-go/v7"
 
-	"panel/internal/executor"
-	"panel/internal/storage"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/storage"
+	"app/internal/store"
 )
 
 // TestRealRegistryS3 stores the registry's images in S3 (a throwaway RustFS): the

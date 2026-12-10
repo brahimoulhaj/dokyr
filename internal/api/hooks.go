@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // tagRe is an image tag, as Docker accepts it.

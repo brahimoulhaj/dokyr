@@ -17,7 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // app is what the CLI reads of an app from the API (GET /api/projects/{id}/apps and

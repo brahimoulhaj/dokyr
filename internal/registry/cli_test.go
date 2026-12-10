@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // TestDockerCLI pushes and pulls with the docker CLI: docker login against the panel's

@@ -17,7 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // deployment is what the CLI reads of a deployment from the API.

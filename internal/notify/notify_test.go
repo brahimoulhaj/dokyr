@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/hostmetrics"
-	"panel/internal/store"
+	"app/internal/hostmetrics"
+	"app/internal/store"
 )
 
 type received struct {

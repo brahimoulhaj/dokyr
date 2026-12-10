@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"panel/internal/mail"
-	"panel/internal/notify"
-	"panel/internal/store"
+	"app/internal/mail"
+	"app/internal/notify"
+	"app/internal/store"
 )
 
 // ---- app passwords

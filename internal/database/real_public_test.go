@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // Run on a Docker-enabled machine with alpine:3.22 pulled:

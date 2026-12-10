@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 var (

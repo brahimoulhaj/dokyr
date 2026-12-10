@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // Health statuses of a running app, as the monitor last saw it.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 type fakeChecker struct{ calls []executor.RegistryAuth }

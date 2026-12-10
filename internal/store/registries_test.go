@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/secret"
+	"app/internal/secret"
 )
 
 func TestRegistries(t *testing.T) {

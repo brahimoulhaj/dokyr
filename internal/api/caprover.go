@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"panel/internal/caprover"
-	"panel/internal/store"
+	"app/internal/caprover"
+	"app/internal/store"
 )
 
 // maxCapRoverConfig bounds the config an import reads: CapRover keeps every version of

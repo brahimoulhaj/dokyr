@@ -12,8 +12,8 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"panel/internal/id"
-	"panel/internal/store"
+	"app/internal/id"
+	"app/internal/store"
 )
 
 // Client opens a client for a connection.

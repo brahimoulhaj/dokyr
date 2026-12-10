@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // metricRange maps a requested window to the stored resolution it reads and the

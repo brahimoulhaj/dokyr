@@ -16,7 +16,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // project is a row of GET /api/projects: the project and its counts.

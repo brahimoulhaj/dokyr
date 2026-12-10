@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"panel/internal/secret"
+	"app/internal/secret"
 )
 
 // UseSecrets sets the key that encrypts app environments at rest, then encrypts every

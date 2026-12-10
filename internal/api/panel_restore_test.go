@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/selfbackup"
-	"panel/internal/store"
+	"app/internal/selfbackup"
+	"app/internal/store"
 )
 
 // restoreStub stands in for the panel backups: one backup, opened by one passphrase.

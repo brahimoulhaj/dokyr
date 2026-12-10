@@ -15,7 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // Result is what a Compose file becomes.

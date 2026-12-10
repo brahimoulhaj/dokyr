@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // LineFunc receives each output line of a fetch or a build.

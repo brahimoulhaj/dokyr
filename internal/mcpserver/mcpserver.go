@@ -18,7 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // Request is one call to the panel's HTTP API. Path starts with /api/.

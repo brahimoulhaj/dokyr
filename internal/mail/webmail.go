@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // Webmail is Roundcube, on the mail hostname at /webmail. People sign in with their

@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 type inviteJSON struct {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 // TestOrphanContainers: an admin sees and removes the containers of apps and databases

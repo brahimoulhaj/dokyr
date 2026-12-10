@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestHealthCheckAPI(t *testing.T) {

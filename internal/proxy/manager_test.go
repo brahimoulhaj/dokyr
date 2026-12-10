@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 const (

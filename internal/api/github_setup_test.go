@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func beginGitHubSetup(t *testing.T, e *env) string {

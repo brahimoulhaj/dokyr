@@ -21,11 +21,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"app/internal/account"
+	"app/internal/auth"
+	"app/internal/secret"
+	"app/internal/store"
 	"github.com/fxamacker/cbor/v2"
-	"panel/internal/account"
-	"panel/internal/auth"
-	"panel/internal/secret"
-	"panel/internal/store"
 )
 
 func loginMethodEnv(t *testing.T) (*env, store.User) {

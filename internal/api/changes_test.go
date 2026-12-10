@@ -13,10 +13,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 func TestChangeStream(t *testing.T) {

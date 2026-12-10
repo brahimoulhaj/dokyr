@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/secret"
+	"app/internal/secret"
 )
 
 func TestMailServerSettingsSealed(t *testing.T) {

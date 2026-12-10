@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/mail"
+	"app/internal/mail"
 )
 
 // ---- the mail queue: messages the server has yet to deliver

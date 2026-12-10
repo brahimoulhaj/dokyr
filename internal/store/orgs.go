@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // DefaultOrgID is the organisation every install has: the one a single-company panel

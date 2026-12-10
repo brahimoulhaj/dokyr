@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/executor"
+	"app/internal/executor"
 )
 
 // OrphanContainers lists and removes the containers of apps and databases the panel no

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/gitsource"
-	"panel/internal/secret"
+	"app/internal/gitsource"
+	"app/internal/secret"
 )
 
 func TestGitSourcesAPI(t *testing.T) {

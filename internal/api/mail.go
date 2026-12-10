@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/mail"
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/mail"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 // MailServer runs the panel's mail server (internal/mail).

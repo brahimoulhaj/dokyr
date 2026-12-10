@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"panel/internal/i18n"
+	"app/internal/i18n"
 )
 
 type errorBody struct {

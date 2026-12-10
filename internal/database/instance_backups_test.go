@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // instanceTestHost dumps "-- dump of <db>" per database, reports PostgreSQL owners

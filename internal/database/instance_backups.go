@@ -10,8 +10,8 @@ import (
 	"path"
 	"strings"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // instanceManifest describes a whole-instance backup. It holds names, owners and

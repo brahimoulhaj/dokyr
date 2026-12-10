@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 type Engine struct {

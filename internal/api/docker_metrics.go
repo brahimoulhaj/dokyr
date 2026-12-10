@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"panel/internal/dockermetrics"
+	"app/internal/dockermetrics"
 )
 
 type DockerMetrics interface{ Snapshot() dockermetrics.Snapshot }

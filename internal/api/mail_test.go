@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"panel/internal/mail"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/mail"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 // fakeStalwart keeps domains and accounts in memory and answers the JMAP calls the mail

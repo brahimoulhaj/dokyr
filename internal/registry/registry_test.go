@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 func TestParseScope(t *testing.T) {

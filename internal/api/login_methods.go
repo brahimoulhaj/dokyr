@@ -19,10 +19,10 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"panel/internal/account"
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 const githubLoginCallback = "/api/auth/github/callback"

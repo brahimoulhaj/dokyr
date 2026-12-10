@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func newService(t *testing.T) (*Service, *store.Store) {

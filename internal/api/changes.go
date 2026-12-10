@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 	"slices"
 	"time"
 )

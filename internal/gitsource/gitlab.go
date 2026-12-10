@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // AddGitLab stores an access token for gitlab.com or a self-hosted GitLab, after checking

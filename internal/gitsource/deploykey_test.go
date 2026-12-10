@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestDeployKey(t *testing.T) {

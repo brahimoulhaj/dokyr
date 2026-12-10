@@ -14,9 +14,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"panel/internal/auth"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // Sign-in of the remote CLI through the browser (an authorization code with PKCE):

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // realImage is small, starts fast and stays up; a start command that exits makes it fail.

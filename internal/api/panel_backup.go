@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/selfbackup"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/selfbackup"
+	"app/internal/store"
 )
 
 // PanelBackups backs up the panel's own database and key.

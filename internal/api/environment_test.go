@@ -1,10 +1,10 @@
 package api
 
 import (
+	"app/internal/store"
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"panel/internal/store"
 	"strings"
 	"testing"
 )

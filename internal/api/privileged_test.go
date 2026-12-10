@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // A maintainer must not reach the host through an app: no new bind mounts, no builder

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // S3Tester checks a connection before it is saved; storage.Test is the real one.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 type DBOperation struct {

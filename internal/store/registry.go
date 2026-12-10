@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // RegistrySettings configure the built-in registry. It is off until enabled, and needs a

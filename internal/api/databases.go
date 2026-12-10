@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/database"
-	"panel/internal/store"
+	"app/internal/database"
+	"app/internal/store"
 )
 
 func (s *Server) SetDatabases(d *database.Service) { s.databases = d }

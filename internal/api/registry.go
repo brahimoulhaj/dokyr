@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/proxy"
-	"panel/internal/registry"
-	"panel/internal/store"
+	"app/internal/proxy"
+	"app/internal/registry"
+	"app/internal/store"
 )
 
 // BuiltinRegistry is the built-in registry; *registry.Service implements it.

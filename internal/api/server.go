@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/database"
-	"panel/internal/gitsource"
-	"panel/internal/mail"
-	"panel/internal/proxy"
-	"panel/internal/storage"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/database"
+	"app/internal/gitsource"
+	"app/internal/mail"
+	"app/internal/proxy"
+	"app/internal/storage"
+	"app/internal/store"
 )
 
 type Server struct {

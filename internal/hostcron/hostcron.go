@@ -15,9 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"panel/internal/executor"
-	"panel/internal/selfbackup"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/selfbackup"
+	"app/internal/store"
 )
 
 const (

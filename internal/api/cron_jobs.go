@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/hostcron"
-	"panel/internal/store"
+	"app/internal/hostcron"
+	"app/internal/store"
 )
 
 // CronJobs starts runs of cron jobs and knows which are in progress.

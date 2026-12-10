@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 // fakeHost stands in for Docker: a helper container "holds" the volume as a byte slice,

@@ -10,9 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"panel/internal/brand"
-	"panel/internal/config"
-	"panel/internal/selfbackup"
+	"app/internal/brand"
+	"app/internal/config"
+	"app/internal/selfbackup"
 )
 
 // restore stages a panel backup; the panel swaps it in on its next start. It never

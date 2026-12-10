@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/registry"
-	"panel/internal/store"
+	"app/internal/registry"
+	"app/internal/store"
 )
 
 // fakeRegistry stands in for the built-in registry; it trusts the store's tokens.

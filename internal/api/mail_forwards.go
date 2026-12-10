@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	mailsrv "panel/internal/mail"
-	"panel/internal/store"
+	mailsrv "app/internal/mail"
+	"app/internal/store"
 )
 
 // A forward delivers mail for one address of a domain to other addresses, on the server or

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func (s *Server) browserSessionDetails(r *http.Request) store.SessionDetails {

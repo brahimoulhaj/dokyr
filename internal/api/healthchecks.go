@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 type healthCheckJSON struct {

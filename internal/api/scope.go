@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // An authenticated request acts in one organisation (see store.WithOrg). Before its

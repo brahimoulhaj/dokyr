@@ -13,12 +13,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"app/internal/brand"
+	"app/internal/executor"
+	"app/internal/store"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/gorilla/websocket"
-	"panel/internal/brand"
-	"panel/internal/executor"
-	"panel/internal/store"
 )
 
 type terminalDeployer interface {

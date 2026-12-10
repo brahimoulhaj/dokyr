@@ -12,8 +12,8 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 const Interval = 10 * time.Second

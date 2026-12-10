@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/executor/executortest"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/executor/executortest"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 func setup(t *testing.T) (*Service, *store.Store, *executortest.Fake) {

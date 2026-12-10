@@ -1,16 +1,16 @@
 package deploy
 
 import (
+	"app/internal/builder"
 	"context"
 	"errors"
-	"panel/internal/builder"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"panel/internal/database"
-	"panel/internal/store"
+	"app/internal/database"
+	"app/internal/store"
 )
 
 func TestDeployDatabaseEnvironment(t *testing.T) {

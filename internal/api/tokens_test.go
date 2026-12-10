@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // bearer sends a request with an API token and no cookies.

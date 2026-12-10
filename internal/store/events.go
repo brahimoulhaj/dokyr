@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // Event is one entry of the audit log.

@@ -27,7 +27,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // Status of the update machinery.

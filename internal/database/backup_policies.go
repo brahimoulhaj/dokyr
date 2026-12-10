@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/store"
 	"github.com/robfig/cron/v3"
-	"panel/internal/store"
 )
 
 // cronParser accepts the standard 5 fields only: no descriptors such as @every,

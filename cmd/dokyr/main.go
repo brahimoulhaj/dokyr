@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".

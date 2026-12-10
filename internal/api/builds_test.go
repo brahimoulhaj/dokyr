@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestBuildSettings(t *testing.T) {

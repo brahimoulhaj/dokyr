@@ -14,7 +14,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // appNameRe is the panel's rule for an app's name, checked while the user types. The

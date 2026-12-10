@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/builder"
-	"panel/internal/executor"
-	"panel/internal/executor/executortest"
-	"panel/internal/store"
+	"app/internal/builder"
+	"app/internal/executor"
+	"app/internal/executor/executortest"
+	"app/internal/store"
 )
 
 type fakeRouter struct {

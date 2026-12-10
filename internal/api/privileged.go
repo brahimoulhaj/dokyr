@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 // isAdmin is true for the owner and admins: the roles that may reach the host.

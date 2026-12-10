@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // Route sends a path of a hostname (and everything under it) to an app. The hostname is

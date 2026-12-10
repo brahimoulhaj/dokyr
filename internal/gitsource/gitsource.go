@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/builder"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/builder"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 var (

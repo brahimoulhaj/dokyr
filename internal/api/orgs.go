@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 type orgJSON struct {

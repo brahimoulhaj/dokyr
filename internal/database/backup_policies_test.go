@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestNextBackupRun(t *testing.T) {

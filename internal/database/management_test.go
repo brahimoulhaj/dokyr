@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 func TestManageDatabasesUsersAndGrants(t *testing.T) {

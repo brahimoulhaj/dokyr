@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // Redirect sends every request for a hostname to another hostname, keeping the path and

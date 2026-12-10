@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // Run on a Docker-enabled machine: go test ./internal/database -run TestRealDatabaseInstances -v

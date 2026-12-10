@@ -1,10 +1,10 @@
 package deploy
 
 import (
+	"app/internal/executor"
+	"app/internal/store"
 	"fmt"
 	"os"
-	"panel/internal/executor"
-	"panel/internal/store"
 	"path/filepath"
 )
 

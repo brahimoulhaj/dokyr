@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"panel/internal/database"
-	"panel/internal/deploy"
-	"panel/internal/store"
-	"panel/internal/templates"
+	"app/internal/database"
+	"app/internal/deploy"
+	"app/internal/store"
+	"app/internal/templates"
 )
 
 // templateJSON is a template of the catalog with the names of the variables it sets.

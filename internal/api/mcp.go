@@ -11,9 +11,9 @@ import (
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 
-	"panel/internal/auth"
-	"panel/internal/mcpserver"
-	"panel/internal/store"
+	"app/internal/auth"
+	"app/internal/mcpserver"
+	"app/internal/store"
 )
 
 // The MCP endpoint (/mcp) lets AI agents drive the panel. Its tools call the panel's own

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // NotificationChannel is where alerts go. Config holds the kind's settings,

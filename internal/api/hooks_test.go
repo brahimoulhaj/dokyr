@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/gitsource"
-	"panel/internal/secret"
-	"panel/internal/store"
+	"app/internal/gitsource"
+	"app/internal/secret"
+	"app/internal/store"
 )
 
 // hook calls a deploy webhook the way a Git host or CI does: no cookie, maybe event

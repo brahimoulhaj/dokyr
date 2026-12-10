@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 type redirectJSON struct {

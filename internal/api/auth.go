@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/store"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/store"
 )
 
 type userJSON struct {

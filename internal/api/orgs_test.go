@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // inOrg is the same browser acting in another organisation.

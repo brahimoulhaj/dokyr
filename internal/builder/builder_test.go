@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func write(t *testing.T, path, body string) {

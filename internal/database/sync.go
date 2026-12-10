@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 // Catalog sync: the panel's lists of an instance's databases, users and permissions are

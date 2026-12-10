@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 func TestPublicAccess(t *testing.T) {

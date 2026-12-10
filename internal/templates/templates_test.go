@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/database"
-	"panel/internal/store"
+	"app/internal/database"
+	"app/internal/store"
 )
 
 // Every template of the catalog must make an app and a database the panel accepts.

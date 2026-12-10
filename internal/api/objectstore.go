@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/objectstore"
-	"panel/internal/proxy"
-	"panel/internal/store"
+	"app/internal/objectstore"
+	"app/internal/proxy"
+	"app/internal/store"
 )
 
 // ObjectStore runs the built-in S3 storage.

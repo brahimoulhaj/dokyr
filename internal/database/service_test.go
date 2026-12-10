@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/executor"
-	"panel/internal/executor/executortest"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/executor/executortest"
+	"app/internal/store"
 )
 
 type testHost struct {

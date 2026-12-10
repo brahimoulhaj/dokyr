@@ -18,9 +18,9 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/robfig/cron/v3"
 
-	"panel/internal/brand"
-	"panel/internal/storage"
-	"panel/internal/store"
+	"app/internal/brand"
+	"app/internal/storage"
+	"app/internal/store"
 )
 
 // Folder holds panel backups under the storage connection's prefix.

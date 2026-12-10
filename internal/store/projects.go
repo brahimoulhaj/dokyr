@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/id"
+	"app/internal/id"
 )
 
 // ErrConflict is returned when a write breaks a uniqueness rule or would orphan rows.

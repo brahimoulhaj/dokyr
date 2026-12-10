@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"panel/internal/store"
-	"panel/internal/update"
+	"app/internal/store"
+	"app/internal/update"
 )
 
 // Updater keeps the panel itself up to date (internal/update).

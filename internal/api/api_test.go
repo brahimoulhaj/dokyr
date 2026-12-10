@@ -18,12 +18,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"panel/internal/account"
-	"panel/internal/brand"
-	"panel/internal/deploy"
-	"panel/internal/executor/executortest"
-	"panel/internal/store"
-	"panel/internal/update"
+	"app/internal/account"
+	"app/internal/brand"
+	"app/internal/deploy"
+	"app/internal/executor/executortest"
+	"app/internal/store"
+	"app/internal/update"
 )
 
 type env struct {

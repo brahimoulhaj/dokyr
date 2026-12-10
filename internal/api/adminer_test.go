@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 type adminerTransport func(*http.Request) (*http.Response, error)

@@ -26,10 +26,10 @@ import (
 	"sync"
 	"time"
 
-	"panel/internal/builder"
-	"panel/internal/database"
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/builder"
+	"app/internal/database"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 var (

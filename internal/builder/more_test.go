@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestMountSecrets(t *testing.T) {

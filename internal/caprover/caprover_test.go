@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 func TestConvert(t *testing.T) {

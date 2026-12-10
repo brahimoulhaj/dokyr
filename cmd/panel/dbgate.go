@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	"panel/internal/brand"
-	"panel/internal/dbgate"
+	"app/internal/brand"
+	"app/internal/dbgate"
 )
 
 // dbGate runs the public entrance of one database instance. Its settings come from

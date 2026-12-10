@@ -24,7 +24,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
-	"panel/internal/brand"
+	"app/internal/brand"
 )
 
 // loginWait is how long the CLI waits for the approval; the panel's code lives 5 minutes.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"panel/internal/store"
+	"app/internal/store"
 )
 
 // Usage rules compare stored container metrics against their own threshold, so

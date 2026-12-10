@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"panel/internal/executor"
-	"panel/internal/store"
+	"app/internal/executor"
+	"app/internal/store"
 )
 
 func TestHealthMonitor(t *testing.T) {
