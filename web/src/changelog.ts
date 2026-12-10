@@ -15,6 +15,36 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.44.0',
+    date: '2026-12-10',
+    changes: {
+      en: [
+        'Teams: host many customers on one server, each team with its own projects, members and limits, managed from Settings.',
+        'Move apps from CapRover: import apps with their ports, aliases and images, then cut over when ready.',
+        'Mail server: domains proved by their MX record, mailboxes, forwards and catch-all, webmail, and SMTP for your apps.',
+        'Outgoing mail can go through a relay, waits in a Queue tab, respects a per-domain hourly limit, and forwarded mail is sent as the forwarding address.',
+      ],
+      fr: [
+        'Équipes : hébergez plusieurs clients sur un même serveur, chaque équipe avec ses projets, ses membres et ses limites, gérées depuis les Paramètres.',
+        'Migration depuis CapRover : importez vos applications avec leurs ports, alias et images, puis basculez quand vous êtes prêt.',
+        'Serveur mail : domaines vérifiés par leur enregistrement MX, boîtes aux lettres, transferts et catch-all, webmail, et SMTP pour vos applications.',
+        'Le courrier sortant peut passer par un relais, attend dans un onglet File d’attente, respecte une limite horaire par domaine, et les transferts partent sous l’adresse de transfert.',
+      ],
+      ar: [
+        'الفرق: استضف عدة عملاء على خادم واحد، لكل فريق مشاريعه وأعضاؤه وحدوده، وتُدار من الإعدادات.',
+        'الانتقال من CapRover: استورد التطبيقات مع منافذها وأسمائها البديلة وصورها، ثم انتقل عندما تكون جاهزًا.',
+        'خادم البريد: نطاقات يُتحقق منها عبر سجل MX، وصناديق بريد، وتحويلات وعنوان شامل، وبريد ويب، وSMTP لتطبيقاتك.',
+        'يمكن إرسال البريد الصادر عبر مُرحِّل، وينتظر في تبويب قائمة الانتظار، ويلتزم بحد إرسال لكل ساعة لكل نطاق، ويُرسل البريد المحوَّل باسم عنوان التحويل.',
+      ],
+      es: [
+        'Equipos: aloja muchos clientes en un mismo servidor, cada equipo con sus proyectos, miembros y límites, gestionados desde Ajustes.',
+        'Migra desde CapRover: importa apps con sus puertos, alias e imágenes, y haz el cambio cuando estés listo.',
+        'Servidor de correo: dominios verificados por su registro MX, buzones, reenvíos y catch-all, webmail y SMTP para tus apps.',
+        'El correo saliente puede pasar por un relé, espera en una pestaña Cola, respeta un límite por hora por dominio, y el correo reenviado sale con la dirección de reenvío.',
+      ],
+    },
+  },
+  {
     version: '0.43.0',
     date: '2026-12-08',
     changes: {
