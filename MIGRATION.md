@@ -89,8 +89,8 @@ screen by screen, while:
 - [x] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup` (`cf22f33`)
 - [x] Invites (`/invite`): `account.InviteByToken`, `AcceptInvite` (`4c69be5`)
 - [x] Passkey login and passkey unlock (`web/src/lib/passkeys.ts`, `internal/api` passkey handlers) (`418e773`)
-- [x] GitHub login (`/api/auth/github/*`, login methods)
-- [ ] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash)
+- [x] GitHub login (`/api/auth/github/*`, login methods) (`815eede`)
+- [x] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash)
 - [ ] Onboarding (`/onboarding`)
 - [ ] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`)
 

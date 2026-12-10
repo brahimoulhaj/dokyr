@@ -14,6 +14,7 @@ import (
 	"app/handlers/githubauth"
 	"app/handlers/invites"
 	"app/handlers/passkeys"
+	"app/handlers/passwords"
 	"app/handlers/sessions"
 	"app/handlers/setup"
 )
@@ -41,6 +42,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/", dashboard.Show).Name("dashboard")
 		route.Post("/logout", sessions.Destroy).Name("logout")
 		route.Put("/org", currentorg.Update).Name("org")
+		route.Get("/password", passwords.Edit).Name("password.edit")
+		route.Put("/password", passwords.Update).Name("password.update")
 
 		route.Middleware(middleware.ThrottlePerMinute(15)).Group(func(route *routing.Router) {
 			route.Post("/auth/passkeys/host-unlock/begin", passkeys.BeginHostUnlock)
