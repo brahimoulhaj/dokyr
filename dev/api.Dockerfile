@@ -3,7 +3,8 @@
 # The same Alpine as the runtime image (Dockerfile), so the pinned tools below are the same builds.
 FROM golang:1.26-alpine3.22
 
-ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+# go.mod asks for a newer Go than the Alpine 3.22 image has: fetch that toolchain.
+ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto
 # git fetches Git apps (ssh for deploy keys); the docker CLI with buildx builds them on the mounted daemon.
 # Pinned to a release each: Alpine replaces a package's revision (-r5) in place when it
 # patches it, so the pin is on the version and takes those fixes, not on the revision,
