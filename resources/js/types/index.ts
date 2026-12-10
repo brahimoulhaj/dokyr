@@ -1,11 +1,20 @@
+export type Role = 'owner' | 'admin' | 'maintainer';
+
 export type User = {
     id: string;
     email: string;
-    role: 'owner' | 'admin' | 'maintainer';
+    role: Role;
     platform_admin: boolean;
 };
 
+export type Org = { id: string; name: string; status: 'active' | 'suspended' };
+
 export type SharedProps = {
     name: string;
-    auth: { user: User | null };
+    version: string;
+    auth: {
+        user: User | null;
+        team: { id: string; name: string; suspended: boolean } | null;
+        orgs: Org[];
+    };
 };

@@ -20,3 +20,6 @@ func Network() string { return Slug }
 
 // SessionCookie is the name of the browser session cookie.
 func SessionCookie() string { return Slug + "_session" }
+
+// Version is set at build time: -ldflags "-X app/internal/brand.Version=1.2.3".
+var Version = "dev"

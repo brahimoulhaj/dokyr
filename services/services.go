@@ -2,9 +2,14 @@ package services
 
 import (
 	"context"
+	"database/sql"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+
+	"app/internal/account"
+	"app/internal/store"
 )
 
 type Services struct{}
@@ -15,4 +20,49 @@ func New(env *config.Env, app *laravel.App) Services {
 
 func From(ctx context.Context) *Services {
 	return laravel.ServicesOf[*Services](ctx)
+}
+
+// Store is the panel's store on the request's database connection, so its queries join
+// any transaction Laravel is in (a test's, for one) and see the same rows.
+func Store(ctx context.Context) *store.Store {
+	conn := db.From(ctx)
+
+	return store.FromConn(conn, func(ctx context.Context) (store.Tx, error) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return laravelTx{tx: tx, ctx: ctx}, nil
+	})
+}
+
+// laravelTx gives a Laravel transaction the Commit and Rollback of *sql.Tx.
+type laravelTx struct {
+	tx  *db.DB
+	ctx context.Context
+}
+
+func (t laravelTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return t.tx.ExecContext(ctx, query, args...)
+}
+
+func (t laravelTx) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return t.tx.PrepareContext(ctx, query)
+}
+
+func (t laravelTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return t.tx.QueryContext(ctx, query, args...)
+}
+
+func (t laravelTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return t.tx.QueryRowContext(ctx, query, args...)
+}
+
+func (t laravelTx) Commit() error { return t.tx.Commit(t.ctx) }
+
+func (t laravelTx) Rollback() error { return t.tx.Rollback(t.ctx) }
+
+func Accounts(ctx context.Context) *account.Service {
+	return account.New(Store(ctx))
 }

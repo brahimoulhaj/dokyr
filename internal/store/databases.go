@@ -75,7 +75,7 @@ var ErrDBInstanceBusy = errors.New("store: database operation in progress")
 // MoveDBInstance changes project membership only. Instance-owned resources and
 // historical operation snapshots remain attached to the same instance ID.
 func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBInstance, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return DBInstance{}, err
 	}

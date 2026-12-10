@@ -204,10 +204,10 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, u store.User, tok
 			org, fromCookie = c.Value, true
 		}
 	}
-	acting, org, err := s.actAs(ctx, u, org)
+	acting, org, err := s.accounts.ActAs(ctx, u, org)
 	if fromCookie && errors.Is(err, store.ErrNotFound) {
 		// A cookie left from an organisation they have since left: their first one.
-		acting, org, err = s.actAs(ctx, u, "")
+		acting, org, err = s.accounts.ActAs(ctx, u, "")
 	}
 	u = acting
 	if errors.Is(err, store.ErrNotFound) {
@@ -231,41 +231,6 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, u store.User, tok
 		return
 	}
 	next(w, r)
-}
-
-// actAs gives u their role in org ("" for their first organisation) and answers the
-// organisation. A platform admin acts as an owner in any organisation; anyone else must
-// be a member (ErrNotFound). In a suspended organisation, members can only look.
-func (s *Server) actAs(ctx context.Context, u store.User, org string) (store.User, string, error) {
-	if org == "" {
-		orgs, err := s.store.UserOrganizations(ctx, u.ID)
-		if err != nil {
-			return u, "", err
-		}
-		if len(orgs) == 0 && !u.PlatformAdmin {
-			return u, "", store.ErrNotFound
-		}
-		org = store.DefaultOrgID
-		if len(orgs) > 0 {
-			org = orgs[0].ID
-		}
-	}
-	o, err := s.store.GetOrganization(ctx, org)
-	if err != nil {
-		return u, "", err
-	}
-	role, err := s.store.MemberRole(ctx, org, u.ID)
-	if errors.Is(err, store.ErrNotFound) && u.PlatformAdmin {
-		role, err = account.RoleOwner, nil
-	}
-	if err != nil {
-		return u, "", err
-	}
-	u.Role = role
-	if o.Status == store.OrgSuspended && !u.PlatformAdmin {
-		u.Suspended = true
-	}
-	return u, org, nil
 }
 
 func (s *Server) tokenAuth(w http.ResponseWriter, r *http.Request, header string, next http.HandlerFunc) {

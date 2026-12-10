@@ -20,7 +20,7 @@ func (s *Store) UseSecrets(ctx context.Context, box *secret.Box) (int, error) {
 		return 0, errors.New("store: no secret key")
 	}
 	s.box = box
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -322,7 +322,7 @@ func (s *Store) SetProjectEnvOrder(ctx context.Context, projectID string, order 
 // exists, whatever its value: one the user emptied or changed stays as they left it. It
 // returns the app as stored afterwards and whether the variable was added.
 func (s *Store) AddAppBuildVariable(ctx context.Context, appID, name, value string) (App, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return App{}, false, err
 	}

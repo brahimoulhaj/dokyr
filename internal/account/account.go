@@ -342,3 +342,38 @@ func checkPassword(p string) error {
 	}
 	return nil
 }
+
+// ActAs gives u their role in org ("" for their first organisation) and answers the
+// organisation. A platform admin acts as an owner in any organisation; anyone else must
+// be a member (ErrNotFound). In a suspended organisation, members can only look.
+func (s *Service) ActAs(ctx context.Context, u store.User, org string) (store.User, string, error) {
+	if org == "" {
+		orgs, err := s.store.UserOrganizations(ctx, u.ID)
+		if err != nil {
+			return u, "", err
+		}
+		if len(orgs) == 0 && !u.PlatformAdmin {
+			return u, "", store.ErrNotFound
+		}
+		org = store.DefaultOrgID
+		if len(orgs) > 0 {
+			org = orgs[0].ID
+		}
+	}
+	o, err := s.store.GetOrganization(ctx, org)
+	if err != nil {
+		return u, "", err
+	}
+	role, err := s.store.MemberRole(ctx, org, u.ID)
+	if errors.Is(err, store.ErrNotFound) && u.PlatformAdmin {
+		role, err = RoleOwner, nil
+	}
+	if err != nil {
+		return u, "", err
+	}
+	u.Role = role
+	if o.Status == store.OrgSuspended && !u.PlatformAdmin {
+		u.Suspended = true
+	}
+	return u, org, nil
+}

@@ -13,12 +13,14 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/internal/brand"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/teams"
 )
 
 func Options() laravel.Options {
@@ -31,6 +33,7 @@ func Options() laravel.Options {
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Web.Append(auth.Session[models.User]{})
+			m.Web.Append(teams.Resolve{})
 
 			m.Web.Append(inertia.Middleware{
 				Share:          share,
@@ -56,8 +59,32 @@ func Options() laravel.Options {
 
 func share(r *web.Request) (inertia.Props, error) {
 	return inertia.Props{
-		"name":   config.From(r).App.Name,
-		"status": r.Session().Get("status"),
-		"auth":   inertia.Props{"user": models.CurrentUser(r)},
+		"name":    config.From(r).App.Name,
+		"version": brand.Version,
+		"status":  r.Session().Get("status"),
+		"auth":    authProps(r),
 	}, nil
+}
+
+// authProps is the signed-in user as the pages see them: with their role in the team the
+// request acts in, not the role stored on their row.
+func authProps(r *web.Request) inertia.Props {
+	user := models.CurrentUser(r)
+	team := teams.FromContext(r)
+	if user == nil || team == nil {
+		return inertia.Props{"user": nil, "team": nil, "orgs": []any{}}
+	}
+
+	acting := *user
+	acting.Role = team.Role
+	orgs := make([]inertia.Props, len(team.Orgs))
+	for i, o := range team.Orgs {
+		orgs[i] = inertia.Props{"id": o.ID, "name": o.Name, "status": o.Status}
+	}
+
+	return inertia.Props{
+		"user": acting,
+		"team": inertia.Props{"id": team.ID, "name": team.Name, "suspended": team.Suspended},
+		"orgs": orgs,
+	}
 }

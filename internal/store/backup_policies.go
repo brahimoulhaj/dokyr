@@ -91,7 +91,7 @@ func (s *Store) QueuePolicyBackup(ctx context.Context, p BackupPolicy, d DBInsta
 	if e != nil {
 		return DBOperation{}, e
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
+	tx, e := s.begin(ctx)
 	if e != nil {
 		return DBOperation{}, e
 	}

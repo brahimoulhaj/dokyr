@@ -50,7 +50,7 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, role string
 	u := User{ID: id.New(), Email: email, PasswordHash: passwordHash, Role: role}
 	ts := now()
 	u.CreatedAt, u.UpdatedAt = parseTime(ts), parseTime(ts)
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return User{}, err
 	}
@@ -128,7 +128,7 @@ func (s *Store) UpdateUserRole(ctx context.Context, userID, role string) error {
 // owner fromID an admin, both or neither. ErrNotFound when fromID is not its owner or toID
 // is not another of its members.
 func (s *Store) TransferOwnership(ctx context.Context, fromID, toID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (s *Store) TransferOwnership(ctx context.Context, fromID, toID string) erro
 // login methods go with them. Their tokens and connected applications in this
 // organisation go either way.
 func (s *Store) DeleteUser(ctx context.Context, userID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}

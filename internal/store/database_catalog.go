@@ -156,7 +156,7 @@ func (s *Store) DatabaseCatalog(ctx context.Context, instanceID string) (Databas
 // RemoveManagedDatabase forgets a dropped database: its grants cascade, and its
 // backup schedule goes with it. Existing backups stay listed and restorable.
 func (s *Store) RemoveManagedDatabase(ctx context.Context, instanceID, name string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}

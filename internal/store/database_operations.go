@@ -60,7 +60,7 @@ func (s *Store) CreateDBOperationPayload(ctx context.Context, d DBInstance, acti
 	if err != nil {
 		return DBOperation{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return DBOperation{}, err
 	}

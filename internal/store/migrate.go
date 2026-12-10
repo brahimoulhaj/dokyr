@@ -60,7 +60,7 @@ func (s *Store) Migrate(ctx context.Context) ([]int, error) { return s.migrate(c
 // MigrateDB applies pending migrations to a database someone else opened, without the
 // pre-migration backup. The Laravel app runs it from its own migrations so that fresh
 // installs and its in-memory test databases get the panel's schema too.
-func MigrateDB(ctx context.Context, db *sql.DB) ([]int, error) { return (&Store{db: db}).migrate(ctx, 0) }
+func MigrateDB(ctx context.Context, db *sql.DB) ([]int, error) { return FromDB(db).migrate(ctx, 0) }
 
 // migrate applies pending migrations up to version limit (0 = all); tests use a
 // limit to seed an older schema and then check the upgrade.
@@ -93,7 +93,7 @@ func (s *Store) migrate(ctx context.Context, limit int) ([]int, error) {
 	}
 	var applied []int
 	for _, m := range pending {
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, err := s.begin(ctx)
 		if err != nil {
 			return applied, err
 		}

@@ -136,7 +136,7 @@ func (s *Store) OAuthAccess(ctx context.Context, accessHash string) (OAuthGrant,
 // current, unexpired refresh token for clientID. A refresh token that was already
 // rotated out revokes the grant and answers ErrRefreshReused (RFC 9700 §4.14.2).
 func (s *Store) RotateOAuthGrant(ctx context.Context, clientID, refreshHash string, t OAuthTokens) (OAuthGrant, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return OAuthGrant{}, err
 	}

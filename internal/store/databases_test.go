@@ -30,7 +30,7 @@ func TestDatabasePersistence(t *testing.T) {
 		t.Fatalf("instance = %+v", d)
 	}
 	var raw string
-	if err := s.db.QueryRow(`SELECT credentials FROM db_instances WHERE id = ?`, d.ID).Scan(&raw); err != nil {
+	if err := s.pool.QueryRow(`SELECT credentials FROM db_instances WHERE id = ?`, d.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	if !secret.IsSealed(raw) || strings.Contains(raw, "secret") {
@@ -44,7 +44,7 @@ func TestDatabasePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT credentials FROM db_users WHERE id = ?`, u.ID).Scan(&raw); err != nil {
+	if err := s.pool.QueryRow(`SELECT credentials FROM db_users WHERE id = ?`, u.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	if !secret.IsSealed(raw) || strings.Contains(raw, "reader-password") {
@@ -54,7 +54,7 @@ func TestDatabasePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT payload FROM db_operations WHERE id = ?`, op.ID).Scan(&raw); err != nil {
+	if err := s.pool.QueryRow(`SELECT payload FROM db_operations WHERE id = ?`, op.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	if !secret.IsSealed(raw) || strings.Contains(raw, "operation-password") {

@@ -93,7 +93,7 @@ func scanOrg(row scanner, extra ...any) (Organization, error) {
 // CreateOrganization creates an organisation with ownerID as its owner. ErrConflict when
 // the slug is taken.
 func (s *Store) CreateOrganization(ctx context.Context, name, slug, ownerID string) (Organization, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Organization{}, err
 	}

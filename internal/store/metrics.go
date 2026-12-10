@@ -43,7 +43,7 @@ func (s *Store) AddMetricSamples(ctx context.Context, ts int64, samples []Metric
 	if len(samples) == 0 {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}

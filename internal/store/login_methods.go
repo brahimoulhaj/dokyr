@@ -142,7 +142,7 @@ func (s *Store) setGitHubLoginConfig(ctx context.Context, cfg GitHubLoginConfig,
 		return err
 	}
 	// Changing providers invalidates existing links; IDs are scoped to this configuration.
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}

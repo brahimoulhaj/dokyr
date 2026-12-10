@@ -45,7 +45,7 @@ func TestChanges(t *testing.T) {
 	wait("apps")
 
 	// Several writes in one transaction arrive together, once committed.
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestChanges(t *testing.T) {
 	wait("apps", "projects")
 
 	// A rolled-back write announces nothing.
-	tx, err = s.db.BeginTx(ctx, nil)
+	tx, err = s.pool.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
