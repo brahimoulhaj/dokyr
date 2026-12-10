@@ -80,7 +80,7 @@ screen by screen, while:
 
 - [x] Rename the Go module `panel` → `app`, Go 1.27 (`3a30917`)
 - [x] Add the Laravel Go skeleton beside the panel, SQLite, split air configs (`701cb19`)
-- [x] Docker build image on Go 1.27 (`6005525`)
+- [x] Docker build image on Go 1.27 (`6005525`); dev API image fetches Go 1.27 via `GOTOOLCHAIN=auto` (`f443b3f`)
 
 ### Phase 1 · Auth and shell
 
@@ -100,7 +100,7 @@ screen by screen, while:
 - [ ] Settings sub-tabs under Settings in the sidebar
 - [ ] Command palette (`web/src/components/command-palette.tsx`)
 - [ ] Update check and "update available" badge (`update-check.tsx`, `internal/update`)
-- [ ] Queue menu and deploy toasts (active deployments, database and mail operations)
+- [ ] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`)
 - [ ] Live updates: the panel's change hub (`store.Changes`) does not see writes made through Laravel's connection (`FromConn` announces nothing). Pick an approach (Laravel broadcasting/Reverb, or polling) before porting screens that refresh live.
 - [ ] Host terminal dock (password/passkey unlock, admins only)
 - [ ] Pages for not-yet-ported links: today they 404. Decide whether to proxy or link to the old panel in the meantime.
@@ -115,7 +115,7 @@ screen by screen, while:
 - [ ] App (`/projects/{id}/apps/{app}`): deployments, logs, environment, mounts, processes, health checks, routing, metrics, terminal
 - [ ] Databases (`/databases`) and database (`/databases/{id}`): backups, policies, users, public port, Adminer
 - [ ] Routing (`/routing`) and domains (`/domains`)
-- [ ] Mail (`/mail`): wait for the in-progress mail work to land first
+- [ ] Mail (`/mail`): the mail work has landed (Stalwart, plus install/turn-off operations with a log, `c51c9cf` on main). Port its operation toast and setup log too (`web/src/components/mail-operation.tsx`, `GET /api/mail/server/operation[/log]`, admins only).
 - [ ] Storage (`/storage`)
 - [ ] Registry (`/registry`, `/registry/builtin`)
 - [ ] Git connections (`/git`)
@@ -150,4 +150,6 @@ screen by screen, while:
 - `models.User` keeps `CreatedAt`/`UpdatedAt` as RFC 3339 **strings**, the panel's format (`internal/store` `timeLayout`). Laravel's automatic timestamps do not fill them, so set them when creating users.
 - `database/factories.User` joins the default org (`store.DefaultOrgID`) with its role; `factories.Teamless` does not.
 - `ActingAs` in tests lasts one request and does not touch the session. Log in through `POST /login` (see `logIn` in `tests/feature/teams_test.go`) when a test needs the session.
+- The mail server's current operation and its log live in memory on `mail.Server` (`internal/mail/operation.go`), not in the DB. The Laravel app sees them only if it uses the same `mail.Server` instance, i.e. after both apps run in one process (Phase 5), or the state moves to the DB.
+- `main` keeps getting fixes during the migration: merge `main` into `laravel-go` regularly (last: `2c7f30b`).
 - `npm run check` (Vite Plus) is told to skip `web/`, `website/`, `internal/` and the old YAML/TOML configs; they keep their own tooling.
