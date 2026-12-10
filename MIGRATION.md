@@ -1,0 +1,153 @@
+# Migrating Dokyr to Laravel Go
+
+This document tracks the move of Dokyr's panel from hand-written Go (`net/http` API +
+TanStack Router SPA) to [Laravel Go](https://laravel.com/go/docs) (Inertia + React),
+done **in place in this repository** so the git history stays intact. It is written so
+that a person or an AI agent can pick the work up cold: read it top to bottom, then
+continue from the first unchecked step.
+
+**Status marks:** `[ ]` not started · `[~]` in progress · `[x]` done and verified (tests
+pass, and checked in the browser where there is UI). Commit hashes are on branch
+`laravel-go`.
+
+## Goal
+
+One Laravel Go application (`main.go`, `bootstrap/`, `routes/`, `handlers/`, …) that
+replaces the old panel (`cmd/panel` + `internal/api` + `internal/webui` + `web/`)
+screen by screen, while:
+
+- **keeping history:** small commits, files moved with `git mv`, no "rewrite everything" commit;
+- **reusing the domain code:** the packages in `internal/` (deploy, builder, proxy,
+  compose, database, mail, registry, store, …) are plain Go and are imported as they are,
+  not rewritten;
+- **keeping both apps running** until the end: the old panel still builds and serves
+  (`make dev-api`), the Laravel app runs beside it (`laravel dev`, port 8000);
+- **tracking the beta:** Laravel Go is pre-1.0 (`go.laravel.com v0.3.0`). Upgrade with
+  each release, one commit per upgrade (skill: `.agents/skills/upgrading-laravel-go`).
+  1.0 is expected around January 2027 with an AI SDK; `internal/mcpserver` is kept
+  isolated so it can move onto that.
+
+## Decisions already made (don't relitigate)
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Go module | Renamed `panel` → `app` | Laravel Go requires the module to be `app`. |
+| Database | **One SQLite file shared by both apps** | Same data, no sync. `go.laravel.com/db/sqlite` uses `modernc.org/sqlite`, the panel's driver, so `CGO_ENABLED=0` still works. |
+| Schema ownership | The panel's SQL migrations (`internal/store/migrations`) own its tables, `users` included. Laravel's first migration runs them via `store.MigrateDB`. New tables may be Laravel migrations. | One owner per table; fresh installs and in-memory test DBs get the panel schema. |
+| Laravel sessions | Table `web_sessions` (`SESSION_TABLE`) | The panel's `sessions` table holds its API sessions. |
+| Passwords | Stay PBKDF2 (`internal/auth`). Check with `auth.VerifyPassword`, then `laravelauth.Login`. **Never** `auth.Attempt`, `hash.Check` or `auth.CurrentPassword` (they are bcrypt). | Every existing account keeps working. |
+| Store on Laravel's connection | `services.Store(ctx)` → `store.FromConn(db.From(ctx), …)` | The store's queries join Laravel's transactions; tests run each case in one transaction on a 1-connection in-memory DB, so `Pool()` deadlocks. |
+| Team and role | `teams.Resolve` middleware, via `account.ActAs` (shared with the old API). Pages see the **acting role in the team**, not `users.role`. Chosen team in the session; `PUT /org` switches. | One implementation of the security-critical rule. |
+| Blanket rules | `teams.allowed`: suspended team = view only; maintainers cannot `DELETE`. Applied to every web route. | Mirrors `internal/api.allowed`, so new routes are covered by default. |
+| Frontend reuse | Pages import the old UI kit, i18n (en/fr/ar/es), theme and fonts from `web/src` through the `@legacy` Vite alias, not copies. | No duplication; at the end, `git mv` those modules into `resources/js` so history follows. |
+| Layout | Inertia persistent layout `resources/js/layouts/AppLayout.tsx` (`Page.layout = …`). | Shell stays mounted between pages. |
+
+## How to work on it
+
+- Read `AGENTS.md` (conventions) and load the skills in `.agents/skills/` for the area.
+  Framework docs for the installed version: run
+  `.agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`. Never guess Laravel Go
+  APIs from Laravel PHP.
+- Before porting a screen, read the old one: route in `web/src/router.tsx`, page in
+  `web/src/routes/`, data in `web/src/lib/api.ts`, server side in `internal/api/` (the
+  handler **and** its permission wrapper: `ownerOnly`, `adminOnly`, `serverOwnerOnly`,
+  `sessionOnly`, `scope.go`).
+- Port one resource per commit: Go handler(s) in `handlers/<resource>`, route in
+  `routes/web.go`, page in `resources/js/pages`, feature tests in `tests/feature`.
+  Data comes from `services.Store(r)` and the existing `internal/` services. Props replace
+  the old `/api/...` JSON calls.
+- Permission checks must match the old API exactly (see the threat model: owner > admin >
+  maintainer, and maintainer → host escalation is a real finding). Add a feature test for
+  each role a screen treats differently.
+- Checks before each commit:
+
+  ```bash
+  gofmt -l . | grep -v node_modules   # must print nothing
+  go vet ./... && go test ./...
+  npm run check && npm run types:check && npm run build
+  ```
+
+- Try it in a browser: `laravel dev` (or `go run . serve` after `npm run build`), on
+  `storage/database.sqlite`. To rebuild it with a test owner (`test@example.com` /
+  `password`): `go run . migrate:fresh --seed`. To use real data, point `DATABASE_URL` at
+  the panel's database (`.data/dokyr.db` in development).
+- Commit only your own files. Other work may be in progress in the same tree. Build and
+  test the staged tree on its own (`git checkout-index -a --prefix=<tmp>/`) when unsure.
+
+## Steps
+
+### Phase 0 · Foundation
+
+- [x] Rename the Go module `panel` → `app`, Go 1.27 (`3a30917`)
+- [x] Add the Laravel Go skeleton beside the panel, SQLite, split air configs (`701cb19`)
+- [x] Docker build image on Go 1.27 (`6005525`)
+
+### Phase 1 · Auth and shell
+
+- [x] Log in / log out with panel accounts, shared DB, `web_sessions`, rate limit (`7515926`)
+- [x] App shell: navbar, sidebar, account menu, team switch, acting role, blanket rules (`c7c37a1`)
+- [ ] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup`
+- [ ] Invites (`/invite`): `account.InviteByToken`, `AcceptInvite`
+- [ ] Passkey login and passkey unlock (`web/src/lib/passkeys.ts`, `internal/api` passkey handlers)
+- [ ] GitHub login (`/api/auth/github/*`, login methods)
+- [ ] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash)
+- [ ] Onboarding (`/onboarding`)
+- [ ] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`)
+
+### Phase 2 · Shell, rest
+
+- [ ] Sidebar counts and the recent-projects list (projects, databases, routes, registries, git sources, storage state)
+- [ ] Settings sub-tabs under Settings in the sidebar
+- [ ] Command palette (`web/src/components/command-palette.tsx`)
+- [ ] Update check and "update available" badge (`update-check.tsx`, `internal/update`)
+- [ ] Queue menu and deploy toasts (active deployments, database and mail operations)
+- [ ] Live updates: the panel's change hub (`store.Changes`) does not see writes made through Laravel's connection (`FromConn` announces nothing). Pick an approach (Laravel broadcasting/Reverb, or polling) before porting screens that refresh live.
+- [ ] Host terminal dock (password/passkey unlock, admins only)
+- [ ] Pages for not-yet-ported links: today they 404. Decide whether to proxy or link to the old panel in the meantime.
+
+### Phase 3 · Screens (one commit each, with role tests)
+
+- [ ] Overview (`/`, now a placeholder in `resources/js/pages/Dashboard.tsx`)
+- [ ] Activity (`/activity`)
+- [ ] Projects list (`/projects`) and new project
+- [ ] Project (`/projects/{id}`)
+- [ ] New app (`/projects/{id}/new`), templates, sources
+- [ ] App (`/projects/{id}/apps/{app}`): deployments, logs, environment, mounts, processes, health checks, routing, metrics, terminal
+- [ ] Databases (`/databases`) and database (`/databases/{id}`): backups, policies, users, public port, Adminer
+- [ ] Routing (`/routing`) and domains (`/domains`)
+- [ ] Mail (`/mail`): wait for the in-progress mail work to land first
+- [ ] Storage (`/storage`)
+- [ ] Registry (`/registry`, `/registry/builtin`)
+- [ ] Git connections (`/git`)
+- [ ] Backups (`/backups`, admins)
+- [ ] Cron jobs (`/cron`, admins)
+- [ ] API tokens (`/tokens`, browser session only, never via a token)
+- [ ] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup
+
+### Phase 4 · Non-UI surfaces
+
+- [ ] JSON API for `cmd/dokyr` (the remote CLI): keep `/api/...` paths and `api_version` stable. Bearer tokens via an `auth.Via` request guard (SHA-256 token lookup, as `tokenAuth` does).
+- [ ] MCP server (`internal/mcpserver`): mount on a Laravel route unchanged; move to the framework's AI SDK once 1.0 ships
+- [ ] Webhooks / deploy hooks, OAuth grants
+- [ ] Server-sent events and WebSockets (logs, terminals): check what Laravel Go offers, or mount the existing handlers
+- [ ] Background work: map `hostcron`, metrics collection, backup schedules and health monitoring onto Laravel jobs, schedule and workflows (or keep them as services started by the app)
+- [ ] Security headers, same-origin (CSRF), trusted-proxy client IP: compare `internal/api/middleware.go` with Laravel's defaults
+
+### Phase 5 · Cut-over
+
+- [ ] One binary: the Laravel app serves everything; `cmd/panel serve` retired (keep its other subcommands as Laravel commands)
+- [ ] Docker image and `install/` build the Laravel app; set `-X app/internal/brand.Version` at build time; `SESSION_TABLE=web_sessions` in the production env; embed or ship `public/build`
+- [ ] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in
+- [ ] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui`
+- [ ] Remove the old air config (`.air.panel.toml`) and `make dev-api`
+- [ ] Docs (`docs/`, `README.md`, `Roadmap.md`) updated for the new layout
+- [ ] Laravel Go 1.0: upgrade, then MCP onto the AI SDK
+
+## Known gaps and gotchas
+
+- The 820 kB JS bundle comes from the legacy i18n tables (all four languages), as in the old panel. Code-split later.
+- `teams.allowed` (maintainers cannot `DELETE`) has no feature test yet because no `DELETE` route exists. Add one with the first.
+- `models.User` keeps `CreatedAt`/`UpdatedAt` as RFC 3339 **strings**, the panel's format (`internal/store` `timeLayout`). Laravel's automatic timestamps do not fill them, so set them when creating users.
+- `database/factories.User` joins the default org (`store.DefaultOrgID`) with its role; `factories.Teamless` does not.
+- `ActingAs` in tests lasts one request and does not touch the session. Log in through `POST /login` (see `logIn` in `tests/feature/teams_test.go`) when a test needs the session.
+- `npm run check` (Vite Plus) is told to skip `web/`, `website/`, `internal/` and the old YAML/TOML configs; they keep their own tooling.
