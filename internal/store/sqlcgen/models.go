@@ -495,6 +495,7 @@ type User struct {
 	CreatedAt     string
 	UpdatedAt     string
 	PlatformAdmin int64
+	RememberToken sql.NullString
 }
 
 type UserInvite struct {

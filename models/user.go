@@ -2,31 +2,41 @@ package models
 
 import (
 	"context"
-	"strconv"
-	"time"
 
 	"go.laravel.com/auth"
 )
 
+type Role string
+
+const (
+	Owner      Role = "owner"
+	Admin      Role = "admin"
+	Maintainer Role = "maintainer"
+)
+
+// User is a row of the panel's users table, which the panel's own migrations create.
+// Passwords are PBKDF2 hashes (internal/auth), not bcrypt, so logins check them with
+// internal/auth rather than auth.Attempt.
 type User struct {
-	ID              int64      `json:"id"`
-	Name            string     `json:"name"`
-	Email           string     `json:"email"`
-	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        string     `json:"-"`
-	RememberToken   *string    `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID            string  `json:"id" db:",ulid"`
+	Email         string  `json:"email"`
+	PasswordHash  string  `json:"-"`
+	Role          Role    `json:"role"`
+	PlatformAdmin bool    `json:"platform_admin"`
+	RememberToken *string `json:"-"`
+	// The panel stores times as RFC 3339 text (see internal/store).
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 var _ auth.Authenticatable = User{}
 
 func (u User) AuthIdentifier() string {
-	return strconv.FormatInt(u.ID, 10)
+	return u.ID
 }
 
 func (u User) AuthPassword() string {
-	return u.Password
+	return u.PasswordHash
 }
 
 func (u User) AuthRememberToken() string {

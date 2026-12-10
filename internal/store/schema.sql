@@ -460,7 +460,7 @@ CREATE TABLE users (
     role          TEXT NOT NULL DEFAULT 'owner',
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
-, platform_admin INTEGER NOT NULL DEFAULT 0 CHECK (platform_admin IN (0, 1)));
+, platform_admin INTEGER NOT NULL DEFAULT 0 CHECK (platform_admin IN (0, 1)), remember_token TEXT);
 
 CREATE TABLE volume_backups (
     id               TEXT PRIMARY KEY,

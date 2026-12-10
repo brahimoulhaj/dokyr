@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -55,6 +56,11 @@ func loadMigrations() ([]migration, error) {
 // already holds data, a consistent copy is written to the backup directory first.
 // It returns the versions it applied.
 func (s *Store) Migrate(ctx context.Context) ([]int, error) { return s.migrate(ctx, 0) }
+
+// MigrateDB applies pending migrations to a database someone else opened, without the
+// pre-migration backup. The Laravel app runs it from its own migrations so that fresh
+// installs and its in-memory test databases get the panel's schema too.
+func MigrateDB(ctx context.Context, db *sql.DB) ([]int, error) { return (&Store{db: db}).migrate(ctx, 0) }
 
 // migrate applies pending migrations up to version limit (0 = all); tests use a
 // limit to seed an older schema and then check the upgrade.
