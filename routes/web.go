@@ -5,12 +5,14 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
 	"app/handlers/invites"
+	"app/handlers/passkeys"
 	"app/handlers/sessions"
 	"app/handlers/setup"
 )
@@ -24,12 +26,24 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/setup", setup.Store)
 		route.Get("/login", sessions.Create).Name("login")
 		route.Post("/login", sessions.Store)
+
+		route.Middleware(middleware.ThrottlePerMinute(15)).Group(func(route *routing.Router) {
+			route.Post("/auth/passkeys/login/begin", passkeys.BeginLogin)
+			route.Post("/auth/passkeys/login/finish", passkeys.FinishLogin)
+		})
 	})
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", dashboard.Show).Name("dashboard")
 		route.Post("/logout", sessions.Destroy).Name("logout")
 		route.Put("/org", currentorg.Update).Name("org")
+
+		route.Middleware(middleware.ThrottlePerMinute(15)).Group(func(route *routing.Router) {
+			route.Post("/auth/passkeys/host-unlock/begin", passkeys.BeginHostUnlock)
+			route.Post("/auth/passkeys/host-unlock/finish", passkeys.FinishHostUnlock)
+			route.Post("/auth/passkeys/confirm/begin", passkeys.BeginConfirm)
+			route.Post("/auth/passkeys/confirm/finish", passkeys.FinishConfirm)
+		})
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

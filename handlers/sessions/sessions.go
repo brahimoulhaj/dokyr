@@ -15,6 +15,7 @@ import (
 
 	"app/internal/auth"
 	"app/models"
+	"app/support/authflow"
 )
 
 type Login struct {
@@ -30,7 +31,11 @@ func (f *Login) Rules() validation.Rules {
 }
 
 func Create(r *web.Request) *web.Response {
-	return inertia.Render("auth/Login", nil)
+	_, originErr := authflow.Origin(r)
+
+	return inertia.Render("auth/Login", inertia.Props{
+		"passkeys": originErr == nil,
+	})
 }
 
 func Store(r *web.Request) *web.Response {
