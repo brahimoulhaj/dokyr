@@ -130,5 +130,5 @@ func Store(r *web.Request) *web.Response {
 	}
 	slog.InfoContext(r, "owner created", "email", user.Email)
 
-	return web.RedirectRoute("dashboard")
+	return web.RedirectRoute("onboarding")
 }

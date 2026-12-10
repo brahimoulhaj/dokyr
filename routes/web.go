@@ -13,6 +13,7 @@ import (
 	"app/handlers/dashboard"
 	"app/handlers/githubauth"
 	"app/handlers/invites"
+	"app/handlers/onboarding"
 	"app/handlers/passkeys"
 	"app/handlers/passwords"
 	"app/handlers/sessions"
@@ -40,6 +41,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", dashboard.Show).Name("dashboard")
+		route.Get("/onboarding", onboarding.Show).Name("onboarding")
+		route.Post("/onboarding/complete", onboarding.Store).Name("onboarding.complete")
 		route.Post("/logout", sessions.Destroy).Name("logout")
 		route.Put("/org", currentorg.Update).Name("org")
 		route.Get("/password", passwords.Edit).Name("password.edit")

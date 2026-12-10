@@ -76,7 +76,7 @@ func TestSetupCreatesTheOwnerAndSignsThemIn(t *testing.T) {
 		"token":    {token},
 		"email":    {"Owner@Example.com"},
 		"password": {"s3cret-pass"},
-	}).AssertRedirect("/").AssertAuthenticated()
+	}).AssertRedirect("/onboarding").AssertAuthenticated()
 
 	user, err := model.Query[models.User]().Where("email", "=", "owner@example.com").First(client.Context())
 	if err != nil {
