@@ -19,7 +19,7 @@ function xsrfToken(): string {
     return match ? decodeURIComponent(match[1]) : '';
 }
 
-async function postJSON<T = void>(url: string, body: unknown = {}): Promise<T> {
+export async function postJSON<T = void>(url: string, body: unknown = {}): Promise<T> {
     const headers: Record<string, string> = {
         Accept: 'application/json',
         'Content-Type': 'application/json',

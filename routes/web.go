@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
+	"app/handlers/githubauth"
 	"app/handlers/invites"
 	"app/handlers/passkeys"
 	"app/handlers/sessions"
@@ -20,6 +21,9 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/invite", invites.Show).Name("invite")
 	route.Post("/invite", invites.Store)
+	route.Get("/api/auth/methods", githubauth.Methods)
+	route.Post("/api/auth/github/start", githubauth.Start).Middleware(middleware.ThrottlePerMinute(15))
+	route.Get(githubauth.CallbackPath, githubauth.Callback)
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/setup", setup.Create).Name("setup")

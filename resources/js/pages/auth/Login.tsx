@@ -1,45 +1,61 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Fingerprint } from '@phosphor-icons/react';
+import { Fingerprint, GithubLogo } from '@phosphor-icons/react';
 import { type FormEvent, useState } from 'react';
 
 import { AuthCard, Button, ErrorNote, Field } from '@legacy/components/ui';
 import { useT } from '@legacy/lib/i18n';
 
-import { loginWithPasskey, passkeysSupported } from '@/lib/passkeys';
+import { loginWithPasskey, passkeysSupported, postJSON } from '@/lib/passkeys';
 import type { SharedProps } from '@/types';
 
 type Props = {
     passkeys?: boolean;
+    github?: boolean;
+    auth_error?: string;
 };
 
-export default function Login({ passkeys = false }: Props) {
+export default function Login({ passkeys = false, github = false, auth_error = '' }: Props) {
     const { name } = usePage<SharedProps>().props;
     const t = useT();
     const form = useForm({ email: '', password: '' });
     const [passkeyBusy, setPasskeyBusy] = useState(false);
-    const [passkeyError, setPasskeyError] = useState<string | null>(null);
+    const [githubBusy, setGithubBusy] = useState(false);
+    const [methodError, setMethodError] = useState<string | null>(null);
     const supported = passkeysSupported();
+    const busy = form.processing || passkeyBusy || githubBusy;
 
     function submit(e: FormEvent) {
         e.preventDefault();
-        setPasskeyError(null);
+        setMethodError(null);
         form.post('/login', { onFinish: () => form.reset('password') });
     }
 
     async function signInWithPasskey() {
-        setPasskeyError(null);
+        setMethodError(null);
         setPasskeyBusy(true);
         try {
             const { redirect } = await loginWithPasskey();
             router.visit(redirect);
         } catch (err) {
             if (err instanceof DOMException && err.name === 'NotAllowedError') {
-                setPasskeyError(t.security.cancelled);
+                setMethodError(t.security.cancelled);
             } else {
-                setPasskeyError(err instanceof Error ? err.message : String(err));
+                setMethodError(err instanceof Error ? err.message : String(err));
             }
         } finally {
             setPasskeyBusy(false);
+        }
+    }
+
+    async function signInWithGitHub() {
+        setMethodError(null);
+        setGithubBusy(true);
+        try {
+            const { url } = await postJSON<{ url: string }>('/api/auth/github/start', {});
+            window.location.assign(url);
+        } catch (err) {
+            setMethodError(err instanceof Error ? err.message : String(err));
+            setGithubBusy(false);
         }
     }
 
@@ -72,30 +88,51 @@ export default function Login({ passkeys = false }: Props) {
                         onChange={(e) => form.setData('password', e.target.value)}
                     />
                     {error && <ErrorNote>{error}</ErrorNote>}
-                    <Button type="submit" className="w-full" disabled={form.processing || passkeyBusy}>
+                    <Button type="submit" className="w-full" disabled={busy}>
                         {form.processing ? t.auth.signingIn : t.auth.signIn}
                     </Button>
                 </form>
-                {passkeys && (
+                {(passkeys || github) && (
                     <div className="mt-4 space-y-2 border-t border-line pt-4">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            className="w-full justify-center gap-2"
-                            disabled={form.processing || passkeyBusy || !supported}
-                            onClick={signInWithPasskey}
-                        >
-                            <Fingerprint size={16} />
-                            {passkeyBusy ? t.auth.signingIn : t.security.signInPasskey}
-                        </Button>
-                        <p className="text-center text-xs text-muted">
-                            {supported ? t.security.enrollHint : t.security.unsupported}
-                        </p>
+                        {passkeys && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full justify-center gap-2"
+                                disabled={busy || !supported}
+                                onClick={signInWithPasskey}
+                            >
+                                <Fingerprint size={16} />
+                                {passkeyBusy ? t.auth.signingIn : t.security.signInPasskey}
+                            </Button>
+                        )}
+                        {github && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full justify-center gap-2"
+                                disabled={busy}
+                                onClick={signInWithGitHub}
+                            >
+                                <GithubLogo size={16} />
+                                {t.security.signInGitHub}
+                            </Button>
+                        )}
+                        {passkeys && (
+                            <p className="text-center text-xs text-muted">
+                                {supported ? t.security.enrollHint : t.security.unsupported}
+                            </p>
+                        )}
                     </div>
                 )}
-                {passkeyError && (
+                {methodError && (
                     <div className="mt-3">
-                        <ErrorNote>{passkeyError}</ErrorNote>
+                        <ErrorNote>{methodError}</ErrorNote>
+                    </div>
+                )}
+                {auth_error && (
+                    <div className="mt-3">
+                        <ErrorNote>{t.security.githubError}</ErrorNote>
                     </div>
                 )}
             </AuthCard>

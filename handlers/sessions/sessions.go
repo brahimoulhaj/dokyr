@@ -15,8 +15,13 @@ import (
 
 	"app/internal/auth"
 	"app/models"
+	"app/services"
 	"app/support/authflow"
 )
+
+type LoginQuery struct {
+	AuthError string `json:"auth_error"`
+}
 
 type Login struct {
 	Email    string `json:"email" transform:"lowercase"`
@@ -31,10 +36,21 @@ func (f *Login) Rules() validation.Rules {
 }
 
 func Create(r *web.Request) *web.Response {
+	query, err := r.Query[LoginQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	_, originErr := authflow.Origin(r)
+	cfg, err := services.Store(r).GitHubLoginConfig(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return inertia.Render("auth/Login", inertia.Props{
-		"passkeys": originErr == nil,
+		"passkeys":   originErr == nil,
+		"github":     originErr == nil && cfg.ClientID != "" && cfg.ClientSecret != "",
+		"auth_error": query.AuthError,
 	})
 }
 
