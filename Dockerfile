@@ -12,7 +12,7 @@ COPY web/ ./
 # vite writes to ../internal/webui/dist
 RUN pnpm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
