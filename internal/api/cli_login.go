@@ -46,6 +46,7 @@ var (
 // cliGrant is an approval waiting for its exchange.
 type cliGrant struct {
 	userID    string
+	orgID     string // where the approval was given: the token acts there
 	challenge string
 	device    string
 	expires   time.Time
@@ -120,7 +121,7 @@ func (s *Server) handleCLIAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := auth.NewToken()
-	grant := cliGrant{userID: userFrom(r.Context()).ID, challenge: in.Challenge, device: cliDeviceName(in.Device), expires: time.Now().Add(cliGrantTTL)}
+	grant := cliGrant{userID: userFrom(r.Context()).ID, orgID: store.OrgFrom(r.Context()), challenge: in.Challenge, device: cliDeviceName(in.Device), expires: time.Now().Add(cliGrantTTL)}
 	if !s.cliGrants.add(auth.HashToken(code), grant) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, try again later")
 		return
@@ -157,7 +158,11 @@ func (s *Server) handleCLIToken(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
+	r = r.WithContext(store.WithOrg(r.Context(), grant.orgID))
 	u, err := s.store.GetUserByID(r.Context(), grant.userID)
+	if err == nil && u.Role == "" && !u.PlatformAdmin {
+		err = store.ErrNotFound // no longer a member
+	}
 	if err == store.ErrNotFound { // removed between the approval and the exchange
 		refuse()
 		return

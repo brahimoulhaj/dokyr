@@ -52,8 +52,9 @@ func scanVolumeBackup(row scanner) (VolumeBackup, error) {
 // CreateVolumeBackup records a backup that has just started.
 func (s *Store) CreateVolumeBackup(ctx context.Context, appID, appName, volume, s3ConnectionID, objectKey string) (VolumeBackup, error) {
 	bid := id.New()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO volume_backups (id, app_id, app_name, volume, s3_connection_id, object_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		bid, appID, appName, volume, s3ConnectionID, objectKey, now()); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO volume_backups (id, org_id, app_id, app_name, volume, s3_connection_id, object_key, created_at)
+		VALUES (?, COALESCE((SELECT p.org_id FROM apps a JOIN projects p ON p.id = a.project_id WHERE a.id = ?), ''), ?, ?, ?, ?, ?, ?)`,
+		bid, appID, appID, appName, volume, s3ConnectionID, objectKey, now()); err != nil {
 		return VolumeBackup{}, err
 	}
 	return s.GetVolumeBackup(ctx, bid)

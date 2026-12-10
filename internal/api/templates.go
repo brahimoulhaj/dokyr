@@ -183,7 +183,7 @@ func (s *Server) handleConnectDatabase(w http.ResponseWriter, r *http.Request) {
 	env, secret := tpl.Connect(d.Name, fields)
 	input := store.AppInput{
 		Mounts: a.Mounts, Processes: a.Processes, Environment: maps.Clone(a.Environment), EnvMeta: maps.Clone(a.EnvMeta), EnvOrder: a.EnvOrder, Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, Git: a.Git,
-		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB,
+		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB, Ports: a.Ports, Aliases: a.Aliases,
 	}
 	for key, value := range env {
 		input.Environment[key] = value

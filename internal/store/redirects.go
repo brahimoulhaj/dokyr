@@ -34,7 +34,7 @@ func scanRedirect(row scanner) (Redirect, error) {
 
 // ListRedirects lists every redirect, by hostname.
 func (s *Store) ListRedirects(ctx context.Context) ([]Redirect, error) {
-	rows, err := s.db.QueryContext(ctx, redirectSelect+` ORDER BY hostname`)
+	rows, err := s.db.QueryContext(ctx, redirectSelect+` WHERE (? = '' OR org_id = ?) ORDER BY hostname`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}
@@ -56,8 +56,8 @@ func (s *Store) CreateRedirect(ctx context.Context, hostname, target, tlsMode st
 		tlsMode = TLSAuto
 	}
 	rid, ts := id.New(), now()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO redirects (id, hostname, target, tls_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		rid, hostname, target, tlsMode, ts, ts); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO redirects (id, org_id, hostname, target, tls_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		rid, ownerOrg(ctx), hostname, target, tlsMode, ts, ts); err != nil {
 		return Redirect{}, conflict(err)
 	}
 	return s.GetRedirect(ctx, rid)

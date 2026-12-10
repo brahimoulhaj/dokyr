@@ -11,14 +11,15 @@ import (
 )
 
 const aPITokenUser = `-- name: APITokenUser :one
-SELECT t.id, t.user_id, t.name, t.last_used_at, t.created_at,
-       u.id AS owner_id, u.email, u.password_hash, u.role, u.created_at AS owner_created_at, u.updated_at AS owner_updated_at
+SELECT t.id, t.org_id, t.user_id, t.name, t.last_used_at, t.created_at,
+       u.id AS owner_id, u.email, u.password_hash, u.platform_admin, u.created_at AS owner_created_at, u.updated_at AS owner_updated_at
 FROM api_tokens t JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = ?
 `
 
 type APITokenUserRow struct {
 	ID             string
+	OrgID          string
 	UserID         string
 	Name           string
 	LastUsedAt     sql.NullString
@@ -26,7 +27,7 @@ type APITokenUserRow struct {
 	OwnerID        string
 	Email          string
 	PasswordHash   string
-	Role           string
+	PlatformAdmin  int64
 	OwnerCreatedAt string
 	OwnerUpdatedAt string
 }
@@ -36,6 +37,7 @@ func (q *Queries) APITokenUser(ctx context.Context, tokenHash string) (APITokenU
 	var i APITokenUserRow
 	err := row.Scan(
 		&i.ID,
+		&i.OrgID,
 		&i.UserID,
 		&i.Name,
 		&i.LastUsedAt,
@@ -43,7 +45,7 @@ func (q *Queries) APITokenUser(ctx context.Context, tokenHash string) (APITokenU
 		&i.OwnerID,
 		&i.Email,
 		&i.PasswordHash,
-		&i.Role,
+		&i.PlatformAdmin,
 		&i.OwnerCreatedAt,
 		&i.OwnerUpdatedAt,
 	)
@@ -51,11 +53,12 @@ func (q *Queries) APITokenUser(ctx context.Context, tokenHash string) (APITokenU
 }
 
 const createAPIToken = `-- name: CreateAPIToken :exec
-INSERT INTO api_tokens (id, user_id, name, token_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAPITokenParams struct {
 	ID        string
+	OrgID     string
 	UserID    string
 	Name      string
 	TokenHash string
@@ -66,6 +69,7 @@ type CreateAPITokenParams struct {
 func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) error {
 	_, err := q.db.ExecContext(ctx, createAPIToken,
 		arg.ID,
+		arg.OrgID,
 		arg.UserID,
 		arg.Name,
 		arg.TokenHash,
@@ -106,8 +110,13 @@ func (q *Queries) DeleteAPIToken(ctx context.Context, arg DeleteAPITokenParams) 
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT id, user_id, name, last_used_at, created_at FROM api_tokens WHERE user_id = ? ORDER BY id DESC
+SELECT id, user_id, name, last_used_at, created_at FROM api_tokens WHERE user_id = ? AND org_id = ? ORDER BY id DESC
 `
+
+type ListAPITokensParams struct {
+	UserID string
+	OrgID  string
+}
 
 type ListAPITokensRow struct {
 	ID         string
@@ -117,8 +126,8 @@ type ListAPITokensRow struct {
 	CreatedAt  string
 }
 
-func (q *Queries) ListAPITokens(ctx context.Context, userID string) ([]ListAPITokensRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAPITokens, userID)
+func (q *Queries) ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([]ListAPITokensRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAPITokens, arg.UserID, arg.OrgID)
 	if err != nil {
 		return nil, err
 	}

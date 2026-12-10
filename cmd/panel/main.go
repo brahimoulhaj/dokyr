@@ -37,6 +37,7 @@ import (
 	"panel/internal/gitsource"
 	"panel/internal/hostcron"
 	"panel/internal/hostmetrics"
+	"panel/internal/mail"
 	containermetrics "panel/internal/metrics"
 	"panel/internal/notify"
 	"panel/internal/objectstore"
@@ -266,7 +267,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		AdminPort:     cfg.Proxy.AdminPort,
 		PanelUpstream: panelUpstream(cfg),
 		PanelToken:    proxyToken,
-		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port)),
+		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port), brand.Slug+"-mail-webmail:80"),
 	})
 	if err != nil {
 		return err
@@ -347,6 +348,20 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	go objects.Supervise(ctx, 30*time.Second)
+	mailServer, err := mail.New(mail.Options{
+		Executor: ex, Store: st, Log: log,
+		Name:             brand.Slug + "-mail",
+		Image:            os.Getenv(brand.EnvPrefix() + "MAIL_IMAGE"),
+		ConfigVolume:     brand.Slug + "-mail-etc",
+		DataVolume:       brand.Slug + "-mail-data",
+		ProxyDir:         cfg.ProxyDir(),
+		AdminPublishPort: mailAdminPort(),
+		HostPorts:        mailHostPorts(os.Getenv(brand.EnvPrefix()+"MAIL_PORTS"), log),
+	})
+	if err != nil {
+		return err
+	}
+	go mailServer.Supervise(ctx, time.Minute)
 	buildLimits, err := st.GetBuildLimits(ctx, buildDefaults)
 	if err != nil {
 		return err
@@ -355,6 +370,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
 		Ready: proxyReady, OutsideNetwork: !inContainer(), Registry: reg,
+		LocalImages: os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") != "1",
 	})
 	if r, err := deployer.Recover(ctx); err != nil {
 		return err
@@ -366,6 +382,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	apiSrv := api.New(st, acc, log, version, webui.FS())
 	apiSrv.SetAuthPublicURL(cfg.PublicURL)
 	apiSrv.SetProxyToken(proxyToken)
+	if os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") == "1" {
+		apiSrv.SetMultiTenant(true)
+		log.Info("multi-tenant: the server's own settings, shell and jobs are for platform admins only")
+	}
 	databases := database.New(ctx, st, ex)
 	if !inContainer() {
 		databases.AdminerPort = 18081
@@ -391,6 +411,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	// The proxy's image is on every server already and has the sh, tar and find the helper needs.
 	apiSrv.SetVolumeBackups(volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)))
 	apiSrv.SetDatabases(databases)
+	apiSrv.SetMail(mailServer)
 	apiSrv.SetBuildDefaults(buildDefaults)
 	apiSrv.SetWeakPasswords(cfg.WeakPasswords)
 	if cfg.WeakPasswords {
@@ -515,13 +536,13 @@ func knownResource(st *store.Store) func(ctx context.Context, kind executor.Kind
 			_, err := st.GetDBInstance(ctx, id)
 			return err == nil || !errors.Is(err, store.ErrNotFound)
 		}
-		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id)
+		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id)
 	}
 }
 
 // proxySource reads the routing state from the database: the panel's own domain and one
 // site per project domain with its path routes, and the built-in registry when on.
-func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(context.Context) (proxy.Config, error) {
+func proxySource(st *store.Store, registryUpstream, s3Upstream, webmailUpstream string) func(context.Context) (proxy.Config, error) {
 	return func(ctx context.Context) (proxy.Config, error) {
 		domain, _, err := st.GetSetting(ctx, store.SettingPanelDomain)
 		if err != nil {
@@ -580,6 +601,20 @@ func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(cont
 				route.HTTPOnly = []string{obs.Domain}
 			}
 			cfg.Routes = append(cfg.Routes, route)
+		}
+		// The mail server's hostname: routed so the proxy holds its certificate, which the
+		// mail server reads; nothing is served there (503).
+		if ms, err := st.GetMailServer(ctx); err != nil {
+			return proxy.Config{}, err
+		} else if ms.Enabled && ms.Hostname != "" && ms.Webmail {
+			// With the webmail: Roundcube at /webmail, and at / too so the bare name opens it.
+			up := []string{webmailUpstream} // the mail container's name + "-webmail"
+			cfg.Sites = append(cfg.Sites, proxy.Site{Host: ms.Hostname, Paths: []proxy.Path{
+				{ID: "webmail", Prefix: mail.WebmailPath, Strip: true, Upstreams: up},
+				{ID: "webmail-root", Prefix: "/", Upstreams: up},
+			}})
+		} else if ms.Enabled && ms.Hostname != "" {
+			cfg.Routes = append(cfg.Routes, proxy.Route{ID: "mail", Hosts: []string{ms.Hostname}})
 		}
 		cfg.Sites = append(cfg.Sites, retiredPanelSites(ctx, st, cfg)...)
 		return cfg, nil
@@ -858,6 +893,36 @@ func registryPort(cfg config.Config) int {
 
 // s3Port is where the built-in S3 storage is published on 127.0.0.1 for a panel on the
 // host (development); 0 in a container.
+// mailAdminPort publishes the mail server's admin API on the host for a panel that runs
+// there (development); in a container the panel reaches it on the shared network.
+func mailAdminPort() int {
+	if inContainer() {
+		return 0
+	}
+	return 9082
+}
+
+// mailHostPorts reads <PREFIX>MAIL_PORTS, "25:2525,587:2587": mail ports published on other
+// host ports (development, or a host whose port 25 is taken).
+func mailHostPorts(spec string, log *slog.Logger) map[int]int {
+	out := map[int]int{}
+	for _, pair := range strings.Split(spec, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		c, h, ok := strings.Cut(pair, ":")
+		cp, err1 := strconv.Atoi(c)
+		hp, err2 := strconv.Atoi(h)
+		if !ok || err1 != nil || err2 != nil || hp < 1 || hp > 65535 {
+			log.Warn("ignored mail port mapping", "value", pair)
+			continue
+		}
+		out[cp] = hp
+	}
+	return out
+}
+
 func s3Port(cfg config.Config) int {
 	if cfg.S3Port > 0 {
 		return cfg.S3Port

@@ -28,6 +28,7 @@ type ApiToken struct {
 	LastUsedAt sql.NullString
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
 }
 
 type App struct {
@@ -63,6 +64,8 @@ type App struct {
 	DeployedConfig      string
 	BuildOptions        string
 	WatchPaths          string
+	PublishedPorts      string
+	Aliases             string
 }
 
 type AppHealthCheck struct {
@@ -235,6 +238,7 @@ type Event struct {
 	Detail     string
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
 }
 
 type GitSource struct {
@@ -245,6 +249,7 @@ type GitSource struct {
 	Secret    string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type LoginIdentity struct {
@@ -253,6 +258,51 @@ type LoginIdentity struct {
 	Subject   string
 	Login     string
 	CreatedAt string
+}
+
+type MailAccount struct {
+	ID          string
+	OrgID       string
+	DomainID    string
+	LocalPart   string
+	DisplayName string
+	Kind        string
+	QuotaMb     int64
+	Aliases     string
+	StalwartID  string
+	AppID       string
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+type MailAppLink struct {
+	AppID         string
+	AccountID     string
+	AppPasswordID string
+	CreatedAt     string
+}
+
+type MailDomain struct {
+	ID          string
+	OrgID       string
+	Name        string
+	StalwartID  string
+	VerifiedAt  string
+	CreatedAt   string
+	UpdatedAt   string
+	ForwardOnly int64
+	CatchAll    string
+}
+
+type MailForward struct {
+	ID         string
+	OrgID      string
+	DomainID   string
+	LocalPart  string
+	Recipients string
+	StalwartID string
+	CreatedAt  string
+	UpdatedAt  string
 }
 
 type MetricsSample struct {
@@ -280,6 +330,7 @@ type NotificationChannel struct {
 	LastError  string
 	CreatedAt  string
 	UpdatedAt  string
+	OrgID      string
 }
 
 type OauthClient struct {
@@ -305,6 +356,24 @@ type OauthGrant struct {
 	LastUsedAt       sql.NullString
 	CreatedAt        string
 	UpdatedAt        string
+	OrgID            string
+}
+
+type OrgMember struct {
+	OrgID     string
+	UserID    string
+	Role      string
+	CreatedAt string
+	UpdatedAt string
+}
+
+type Organization struct {
+	ID        string
+	Name      string
+	Slug      string
+	Status    string
+	CreatedAt string
+	UpdatedAt string
 }
 
 type Passkey struct {
@@ -327,6 +396,7 @@ type Project struct {
 	Environment      string
 	EnvInherit       int64
 	EnvironmentOrder string
+	OrgID            string
 }
 
 type Redirect struct {
@@ -336,6 +406,7 @@ type Redirect struct {
 	TlsMode   string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type Registry struct {
@@ -346,6 +417,7 @@ type Registry struct {
 	Secret    string
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type RegistryToken struct {
@@ -392,6 +464,7 @@ type S3Connection struct {
 	PathStyle int64
 	CreatedAt string
 	UpdatedAt string
+	OrgID     string
 }
 
 type Session struct {
@@ -415,16 +488,18 @@ type Setting struct {
 }
 
 type User struct {
-	ID           string
-	Email        string
-	PasswordHash string
-	Role         string
-	CreatedAt    string
-	UpdatedAt    string
+	ID            string
+	Email         string
+	PasswordHash  string
+	Role          string
+	CreatedAt     string
+	UpdatedAt     string
+	PlatformAdmin int64
 }
 
 type UserInvite struct {
 	ID        string
+	OrgID     string
 	Email     string
 	Role      string
 	TokenHash string
@@ -446,4 +521,5 @@ type VolumeBackup struct {
 	Error          string
 	CreatedAt      string
 	FinishedAt     sql.NullString
+	OrgID          string
 }

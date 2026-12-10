@@ -197,7 +197,7 @@ func TestDatabaseAPI(t *testing.T) {
 	call("POST", path+"/restore", map[string]string{}, "token", 403)
 	call("GET", path+"/backups", nil, "session", 200)
 	call("GET", "/api/databases/missing/backups", nil, "session", 404)
-	call("POST", path+"/backups", map[string]string{"database": "missing", "s3_connection_id": "missing"}, "session", 404)
+	call("POST", path+"/backups", map[string]string{"database": "missing", "s3_connection_id": "missing"}, "session", 422)
 	call("POST", path+"/restore", map[string]string{"backup_id": "missing", "name": "restored"}, "session", 404)
 	call("GET", path+"/metrics", nil, "", 401)
 	call("GET", path+"/metrics?range=2y", nil, "session", 422)
@@ -312,7 +312,7 @@ func TestDatabaseAPI(t *testing.T) {
 	move := map[string]string{"project_id": emptyProject.ID}
 	call("PATCH", path, move, "", 401)
 	call("PATCH", path, map[string]string{"project_id": ""}, "session", 422)
-	call("PATCH", path, map[string]string{"project_id": "missing"}, "session", 404)
+	call("PATCH", path, map[string]string{"project_id": "missing"}, "session", 422)
 	call("PATCH", "/api/databases/missing", move, "session", 404)
 	call("PATCH", path, map[string]string{"project_id": other.ID}, "session", 409)
 	// A persisted job must block movement, including during panel recovery.

@@ -30,6 +30,7 @@ type AlertRule struct {
 	// Usage rules only: cores (CPU) or percent of the memory limit, and for how long.
 	Threshold float64 `json:"threshold"`
 	Duration  int     `json:"duration_s"`
+	OrgID     string  `json:"-"` // its channel's organisation
 }
 
 const channelCols = `id,name,kind,config,last_sent_at,last_error,created_at`
@@ -56,7 +57,7 @@ func (s *Store) scanChannel(row interface{ Scan(...any) error }) (NotificationCh
 }
 
 func (s *Store) ListNotificationChannels(ctx context.Context) ([]NotificationChannel, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+channelCols+` FROM notification_channels ORDER BY name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+channelCols+` FROM notification_channels WHERE (? = '' OR org_id = ?) ORDER BY name`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func (s *Store) CreateNotificationChannel(ctx context.Context, name, kind string
 		return NotificationChannel{}, err
 	}
 	cid, ts := id.New(), now()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO notification_channels(id,name,kind,config,created_at,updated_at) VALUES(?,?,?,?,?,?)`, cid, name, kind, sealed, ts, ts); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO notification_channels(id,org_id,name,kind,config,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, cid, ownerOrg(ctx), name, kind, sealed, ts, ts); err != nil {
 		return NotificationChannel{}, conflict(err)
 	}
 	return s.GetNotificationChannel(ctx, cid)
@@ -112,20 +113,30 @@ func (s *Store) RecordNotificationResult(ctx context.Context, cid, errMsg string
 	return err
 }
 
-const ruleCols = `id,event,target_id,channel_id,enabled,threshold,duration_s`
+const ruleCols = `id,event,target_id,channel_id,enabled,threshold,duration_s,
+	COALESCE((SELECT c.org_id FROM notification_channels c WHERE c.id = channel_id), '')`
 
-// EnabledAlertRules returns the enabled rules for an event, whatever their target.
+// EnabledAlertRules returns the enabled rules for an event, whatever their target, of
+// every organisation (each rule carries its own).
 func (s *Store) EnabledAlertRules(ctx context.Context, event string) ([]AlertRule, error) {
 	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE enabled=1 AND event=?`, event)
 }
 
 func (s *Store) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
-	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules ORDER BY event,target_id,channel_id`)
+	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules
+		WHERE (? = '' OR channel_id IN (SELECT id FROM notification_channels WHERE org_id = ?))
+		ORDER BY event,target_id,channel_id`, inOrg(ctx)...)
 }
 
-// MatchingAlertRules returns the enabled rules for an event on a target.
-func (s *Store) MatchingAlertRules(ctx context.Context, event, targetID string) ([]AlertRule, error) {
-	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE enabled=1 AND event=? AND (target_id='' OR target_id=?)`, event, targetID)
+// MatchingAlertRules returns the enabled rules for an event on a target, of the
+// organisation the event happened in: a rule for "every app" is never told about
+// another organisation's. org "" is the server's own events, for the default organisation.
+func (s *Store) MatchingAlertRules(ctx context.Context, org, event, targetID string) ([]AlertRule, error) {
+	if org == "" {
+		org = DefaultOrgID
+	}
+	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE enabled=1 AND event=? AND (target_id='' OR target_id=?)
+		AND channel_id IN (SELECT id FROM notification_channels WHERE org_id = ?)`, event, targetID, org)
 }
 
 func (s *Store) alertRules(ctx context.Context, query string, args ...any) ([]AlertRule, error) {
@@ -137,7 +148,7 @@ func (s *Store) alertRules(ctx context.Context, query string, args ...any) ([]Al
 	out := []AlertRule{}
 	for rows.Next() {
 		var r AlertRule
-		if err := rows.Scan(&r.ID, &r.Event, &r.TargetID, &r.ChannelID, &r.Enabled, &r.Threshold, &r.Duration); err != nil {
+		if err := rows.Scan(&r.ID, &r.Event, &r.TargetID, &r.ChannelID, &r.Enabled, &r.Threshold, &r.Duration, &r.OrgID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

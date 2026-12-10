@@ -35,13 +35,16 @@ func searchFold(s string) string {
 // had more matches than that.
 func (s *Store) SearchResources(ctx context.Context, query string) ([]SearchResult, bool, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT 'project', id, name, description, id, name FROM projects
-		UNION ALL SELECT 'app', a.id, a.name, '', p.id, p.name FROM apps a JOIN projects p ON p.id = a.project_id
-		UNION ALL SELECT 'database', d.id, d.name, d.engine || ' ' || d.version, p.id, p.name FROM db_instances d JOIN projects p ON p.id = d.project_id
-		UNION ALL SELECT 'domain', MIN(r.id), r.hostname, '', MIN(p.id), MIN(p.name) FROM routes r JOIN apps a ON a.id = r.app_id JOIN projects p ON p.id = a.project_id GROUP BY r.hostname
-		UNION ALL SELECT 'registry', id, name, server, '', '' FROM registries
-		UNION ALL SELECT 'git', id, name, base_url, '', '' FROM git_sources
-		UNION ALL SELECT 'storage', id, name, endpoint || ' / ' || bucket, '', '' FROM s3_connections`)
+		WITH o(org) AS (SELECT ?)
+		SELECT 'project', id, name, description, id, name FROM projects, o WHERE (org = '' OR org_id = org)
+		UNION ALL SELECT 'app', a.id, a.name, '', p.id, p.name FROM apps a JOIN projects p ON p.id = a.project_id, o WHERE (org = '' OR p.org_id = org)
+		UNION ALL SELECT 'database', d.id, d.name, d.engine || ' ' || d.version, p.id, p.name FROM db_instances d JOIN projects p ON p.id = d.project_id, o
+			WHERE (org = '' OR p.org_id = org)
+		UNION ALL SELECT 'domain', MIN(r.id), r.hostname, '', MIN(p.id), MIN(p.name) FROM routes r JOIN apps a ON a.id = r.app_id JOIN projects p ON p.id = a.project_id, o
+			WHERE (org = '' OR p.org_id = org) GROUP BY r.hostname
+		UNION ALL SELECT 'registry', id, name, server, '', '' FROM registries, o WHERE (org = '' OR org_id = org)
+		UNION ALL SELECT 'git', id, name, base_url, '', '' FROM git_sources, o WHERE (org = '' OR org_id = org)
+		UNION ALL SELECT 'storage', id, name, endpoint || ' / ' || bucket, '', '' FROM s3_connections, o WHERE (org = '' OR org_id = org)`, OrgFrom(ctx))
 	if err != nil {
 		return nil, false, err
 	}

@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -49,7 +50,7 @@ func (s *Service) checkUsage(ctx context.Context, now time.Time, fired map[strin
 		}
 		for _, r := range rules {
 			window := time.Duration(max(60, r.Duration)) * time.Second
-			list, err := s.st.MetricWindows(ctx, "", r.TargetID, now.Add(-window).Unix())
+			list, err := s.st.MetricWindows(store.WithOrg(ctx, cmp.Or(r.OrgID, store.DefaultOrgID)), "", r.TargetID, now.Add(-window).Unix())
 			if err != nil {
 				s.log.Error("usage metrics", "error", err)
 				return

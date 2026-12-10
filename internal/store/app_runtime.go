@@ -22,7 +22,8 @@ func (s *Store) AppRuntimeTargets(ctx context.Context) ([]AppRuntimeTarget, erro
  JOIN deployments d ON d.id = a.current_deployment_id
  WHERE a.desired_state = 'running'
  AND NOT EXISTS (SELECT 1 FROM deployments active WHERE active.app_id = a.id AND active.status = 'running')
- ORDER BY p.name, a.name, a.id`)
+ AND (? = '' OR p.org_id = ?)
+ ORDER BY p.name, a.name, a.id`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}

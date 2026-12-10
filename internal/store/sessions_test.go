@@ -17,8 +17,10 @@ func TestSessionsSurviveDetailsMigration(t *testing.T) {
 	if _, err := s.migrate(ctx, 34); err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.CreateUser(ctx, "owner@example.com", "hash", "owner")
-	if err != nil {
+	// Raw SQL: CreateUser writes columns that later migrations add.
+	user := User{ID: "u1"}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO users (id, email, password_hash, role, created_at, updated_at)
+		VALUES ('u1', 'owner@example.com', 'hash', 'owner', 'now', 'now')`); err != nil {
 		t.Fatal(err)
 	}
 	ts := now()

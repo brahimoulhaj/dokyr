@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func (s *Store) DeleteRoute(ctx context.Context, routeID string) error {
 
 // AllRoutes lists every route, by hostname then path.
 func (s *Store) AllRoutes(ctx context.Context) ([]Route, error) {
-	return s.listRoutes(ctx, `1 = 1`)
+	return s.listRoutes(ctx, fmt.Sprintf(appInOrg, "r.app_id"), inOrg(ctx)...)
 }
 
 // AppRoutes lists the routes that send traffic to an app.

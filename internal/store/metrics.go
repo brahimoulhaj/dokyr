@@ -114,14 +114,17 @@ type MetricWindow struct {
 
 // MetricWindows returns a window per resource of kind ("" = apps and databases),
 // or of one resource when resourceID is set, over raw samples at or after from.
+// With a context scoped to an organisation, only its apps and databases.
 func (s *Store) MetricWindows(ctx context.Context, kind, resourceID string, from int64) ([]MetricWindow, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH w AS (
  SELECT kind,resource_id,ts,cpu,CASE WHEN memory_limit>0 THEN 100.0*memory/memory_limit ELSE 0 END AS pct
- FROM metrics_samples WHERE resolution=? AND ts>=? AND ((?='' AND kind IN ('app','database')) OR kind=?) AND (?='' OR resource_id=?))
+ FROM metrics_samples WHERE resolution=? AND ts>=? AND ((?='' AND kind IN ('app','database')) OR kind=?) AND (?='' OR resource_id=?)
+ AND (?='' OR resource_id IN (SELECT a.id FROM apps a JOIN projects p ON p.id=a.project_id WHERE p.org_id=?
+   UNION SELECT d.id FROM db_instances d JOIN projects p ON p.id=d.project_id WHERE p.org_id=?)))
 SELECT kind,resource_id,COUNT(*),MIN(cpu),MIN(pct),
  (SELECT cpu FROM w l WHERE l.kind=w.kind AND l.resource_id=w.resource_id ORDER BY ts DESC LIMIT 1),
  (SELECT pct FROM w l WHERE l.kind=w.kind AND l.resource_id=w.resource_id ORDER BY ts DESC LIMIT 1)
-FROM w GROUP BY kind,resource_id`, MetricRaw, from, kind, kind, resourceID, resourceID)
+FROM w GROUP BY kind,resource_id`, MetricRaw, from, kind, kind, resourceID, resourceID, OrgFrom(ctx), OrgFrom(ctx), OrgFrom(ctx))
 	if err != nil {
 		return nil, err
 	}

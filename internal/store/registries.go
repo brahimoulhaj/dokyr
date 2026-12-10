@@ -55,8 +55,8 @@ func (s *Store) CreateRegistry(ctx context.Context, name string, c RegistryCrede
 	}
 	rid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO registries (id, name, server, username, secret, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		rid, name, c.Server, c.Username, sealed, ts, ts)
+		`INSERT INTO registries (id, org_id, name, server, username, secret, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		rid, ownerOrg(ctx), name, c.Server, c.Username, sealed, ts, ts)
 	if err != nil {
 		return Registry{}, conflict(err)
 	}
@@ -68,7 +68,7 @@ func (s *Store) GetRegistry(ctx context.Context, registryID string) (Registry, e
 }
 
 func (s *Store) ListRegistries(ctx context.Context) ([]Registry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+registryCols+` FROM registries ORDER BY name, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+registryCols+` FROM registries WHERE (? = '' OR org_id = ?) ORDER BY name, id`, inOrg(ctx)...)
 	if err != nil {
 		return nil, err
 	}

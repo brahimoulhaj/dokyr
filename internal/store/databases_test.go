@@ -130,16 +130,20 @@ func TestOperationsRebuildKeepsBackupReference(t *testing.T) {
 // Rebuilding backup_policies (0027) must keep scheduled backups linked to their policy.
 func TestPolicyRebuildKeepsBackupLinks(t *testing.T) {
 	s, ctx := openAt(t, 26), context.Background()
-	p, _ := s.CreateProject(ctx, "shop", "")
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 'now', 'now')`); err != nil {
+		t.Fatal(err)
+	}
+	p := Project{ID: "p1"}
 	// Raw SQL: the current instance queries expect columns added after version 26.
 	d := DBInstance{ID: "inst", ProjectID: p.ID, Name: "main", Engine: "postgres", Version: "18", DatabaseName: "app", Username: "app", DesiredState: "running", Status: "running"}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO db_instances (id, project_id, name, engine, version, database_name, username, credentials, status, created_at, updated_at) VALUES ('inst', ?, 'main', 'postgres', '18', 'app', 'app', '{}', 'running', 'now', 'now')`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.CreateS3Connection(ctx, S3Input{S3Connection: S3Connection{Name: "s3", Endpoint: "s3.example", Bucket: "b"}, SecretKey: "k"})
-	if err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO s3_connections (id, name, endpoint, bucket, access_key, secret_key, created_at, updated_at)
+		VALUES ('s3', 's3', 's3.example', 'b', '', 'k', 'now', 'now')`); err != nil {
 		t.Fatal(err)
 	}
+	c := S3Connection{ID: "s3"}
 	// Seed with SQL: the current store code expects the newer columns.
 	policy := BackupPolicy{ID: "policy"}
 	op, err := s.CreateDBOperationPayload(ctx, d, "backup", "app", map[string]string{})

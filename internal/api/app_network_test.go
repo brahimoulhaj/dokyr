@@ -1,0 +1,40 @@
+package api
+
+import "testing"
+
+// TestAppPortsAndAliases: an admin publishes ports and adds aliases; a maintainer keeps
+// them but cannot change them; on a multi-tenant panel only a platform admin can.
+func TestAppPortsAndAliases(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Mail"})["id"].(string)
+	ports := []map[string]any{{"host_port": 25, "container_port": 25}, {"host_port": 993, "container_port": 993, "protocol": "TCP"}}
+	app := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "wamail", "image": "stalwartlabs/stalwart:latest", "port": 8080,
+		"ports": ports, "aliases": []string{"srv-captain--wamail"}})
+	if got := app["ports"].([]any); len(got) != 2 || got[1].(map[string]any)["protocol"] != "tcp" {
+		t.Fatalf("ports = %v", got)
+	}
+	if app["strategy"] != "recreate" {
+		t.Fatalf("strategy = %v", app["strategy"])
+	}
+	path := "/api/apps/" + app["id"].(string)
+
+	e.must(422, "PATCH", path, map[string]any{"ports": []map[string]any{{"host_port": 0, "container_port": 25}}})
+	e.must(422, "PATCH", path, map[string]any{"ports": []map[string]any{{"host_port": 25, "container_port": 25, "protocol": "sctp"}}})
+	e.must(422, "PATCH", path, map[string]any{"ports": []map[string]any{{"host_port": 25, "container_port": 25}, {"host_port": 25, "container_port": 26}}})
+	e.must(422, "PATCH", path, map[string]any{"aliases": []string{"Not A Name!"}})
+	e.must(422, "PATCH", path, map[string]any{"aliases": []string{"dokyr-proxy"}})
+
+	m := e.join("m@b.co", "maintainer")
+	m.must(200, "PATCH", path, map[string]any{"memory_limit_mb": 128}) // keeps what the admin set
+	m.must(403, "PATCH", path, map[string]any{"ports": []map[string]any{}})
+	m.must(403, "PATCH", path, map[string]any{"aliases": []string{"other"}})
+	m.must(403, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "db", "image": "postgres:17", "port": 5432,
+		"ports": []map[string]any{{"host_port": 2345, "container_port": 5432}}})
+
+	e.srv.SetMultiTenant(true)
+	admin := e.join("adm@b.co", "admin")
+	admin.must(403, "PATCH", path, map[string]any{"aliases": []string{}})
+	e.must(200, "PATCH", path, map[string]any{"aliases": []string{}}) // the first user is a platform admin
+}

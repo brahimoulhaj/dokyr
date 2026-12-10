@@ -13,17 +13,24 @@ type User struct {
 	ID           string
 	Email        string
 	PasswordHash string
-	Role         string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	Role         string // in the organisation the lookup was scoped to; "" when not a member
+	// PlatformAdmin runs the server itself: every organisation, the host, updates.
+	PlatformAdmin bool
+	// Suspended: the organisation the request acts in is suspended (set by the API).
+	Suspended bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
-const userCols = `id, email, password_hash, role, created_at, updated_at`
+// userSelect reads a user with their role in one organisation (the first argument).
+const userSelect = `SELECT u.id, u.email, u.password_hash,
+	COALESCE((SELECT m.role FROM org_members m WHERE m.user_id = u.id AND m.org_id = ?), ''),
+	u.platform_admin, u.created_at, u.updated_at FROM users u`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var created, updated string
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &created, &updated)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.PlatformAdmin, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -37,28 +44,45 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// CreateUser creates a user as a member of the organisation ctx is scoped to (the default
+// one for the system), with role. The first user of the panel is its platform admin.
 func (s *Store) CreateUser(ctx context.Context, email, passwordHash, role string) (User, error) {
 	u := User{ID: id.New(), Email: email, PasswordHash: passwordHash, Role: role}
 	ts := now()
 	u.CreatedAt, u.UpdatedAt = parseTime(ts), parseTime(ts)
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (`+userCols+`) VALUES (?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Email, u.PasswordHash, u.Role, ts, ts)
-	return u, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM users)`).Scan(&u.PlatformAdmin); err != nil {
+		return User{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO users (id, email, password_hash, role, platform_admin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Email, u.PasswordHash, u.Role, u.PlatformAdmin, ts, ts); err != nil {
+		return User{}, conflict(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO org_members (org_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		ownerOrg(ctx), u.ID, role, ts, ts); err != nil {
+		return User{}, err
+	}
+	return u, tx.Commit()
 }
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (User, error) {
-	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE email = ?`, email))
+	return scanUser(s.db.QueryRowContext(ctx, userSelect+` WHERE u.email = ?`, ownerOrg(ctx), email))
 }
 
 func (s *Store) GetUserByID(ctx context.Context, userID string) (User, error) {
-	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, userID))
+	return scanUser(s.db.QueryRowContext(ctx, userSelect+` WHERE u.id = ?`, ownerOrg(ctx), userID))
 }
 
-// FirstOwner returns the earliest-created owner.
+// FirstOwner returns the earliest-created owner of the organisation ctx is scoped to.
 func (s *Store) FirstOwner(ctx context.Context) (User, error) {
-	return scanUser(s.db.QueryRowContext(ctx,
-		`SELECT `+userCols+` FROM users WHERE role = 'owner' ORDER BY id LIMIT 1`))
+	org := ownerOrg(ctx)
+	return scanUser(s.db.QueryRowContext(ctx, userSelect+`
+		WHERE u.id IN (SELECT user_id FROM org_members WHERE org_id = ? AND role = 'owner') ORDER BY u.id LIMIT 1`, org, org))
 }
 
 func (s *Store) UpdateUserPassword(ctx context.Context, userID, passwordHash string) error {
@@ -73,9 +97,12 @@ func (s *Store) UpdateUserPassword(ctx context.Context, userID, passwordHash str
 	return nil
 }
 
-// ListUsers returns every user, oldest first.
+// ListUsers returns the members of the organisation ctx is scoped to (the default one for
+// the system), oldest first.
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+	org := ownerOrg(ctx)
+	rows, err := s.db.QueryContext(ctx, userSelect+`
+		WHERE u.id IN (SELECT user_id FROM org_members WHERE org_id = ?) ORDER BY u.id`, org, org)
 	if err != nil {
 		return nil, err
 	}
@@ -91,48 +118,78 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 	return out, rows.Err()
 }
 
+// UpdateUserRole changes a member's role in the organisation ctx is scoped to.
 func (s *Store) UpdateUserRole(ctx context.Context, userID, role string) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, role, now(), userID))
+	return affected(s.db.ExecContext(ctx, `UPDATE org_members SET role = ?, updated_at = ? WHERE org_id = ? AND user_id = ?`,
+		role, now(), ownerOrg(ctx), userID))
 }
 
-// TransferOwnership makes toID the owner and the owner fromID an admin, both or neither.
-// ErrNotFound when fromID is not the owner or toID is not another existing user.
+// TransferOwnership makes toID the owner of the organisation ctx is scoped to and its
+// owner fromID an admin, both or neither. ErrNotFound when fromID is not its owner or toID
+// is not another of its members.
 func (s *Store) TransferOwnership(ctx context.Context, fromID, toID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	ts := now()
-	if err := affected(tx.ExecContext(ctx, `UPDATE users SET role = 'admin', updated_at = ? WHERE id = ? AND role = 'owner'`, ts, fromID)); err != nil {
+	ts, org := now(), ownerOrg(ctx)
+	if err := affected(tx.ExecContext(ctx, `UPDATE org_members SET role = 'admin', updated_at = ?
+		WHERE org_id = ? AND user_id = ? AND role = 'owner'`, ts, org, fromID)); err != nil {
 		return err
 	}
-	if err := affected(tx.ExecContext(ctx, `UPDATE users SET role = 'owner', updated_at = ? WHERE id = ? AND id <> ?`, ts, toID, fromID)); err != nil {
+	if err := affected(tx.ExecContext(ctx, `UPDATE org_members SET role = 'owner', updated_at = ?
+		WHERE org_id = ? AND user_id = ? AND user_id <> ?`, ts, org, toID, fromID)); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// DeleteUser removes a user; their sessions, API tokens and login methods go with them.
+// DeleteUser removes a member from the organisation ctx is scoped to. A user left in no
+// organisation, and not a platform admin, is deleted: their sessions, API tokens and
+// login methods go with them. Their tokens and connected applications in this
+// organisation go either way.
 func (s *Store) DeleteUser(ctx context.Context, userID string) error {
-	return affected(s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	org := ownerOrg(ctx)
+	if err := affected(tx.ExecContext(ctx, `DELETE FROM org_members WHERE org_id = ? AND user_id = ?`, org, userID)); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM api_tokens WHERE org_id = ? AND user_id = ?`,
+		`DELETE FROM oauth_grants WHERE org_id = ? AND user_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, org, userID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND platform_admin = 0
+		AND NOT EXISTS (SELECT 1 FROM org_members WHERE user_id = ?)`, userID, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Invite is a pending invitation to join the panel with a role.
 type Invite struct {
 	ID        string
+	OrgID     string // the organisation it joins
 	Email     string
 	Role      string
 	ExpiresAt time.Time
 	CreatedAt time.Time
 }
 
-const inviteCols = `id, email, role, expires_at, created_at`
+const inviteCols = `id, org_id, email, role, expires_at, created_at`
 
 func scanInvite(row interface{ Scan(...any) error }) (Invite, error) {
 	var i Invite
 	var expires, created string
-	err := row.Scan(&i.ID, &i.Email, &i.Role, &expires, &created)
+	err := row.Scan(&i.ID, &i.OrgID, &i.Email, &i.Role, &expires, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrNotFound
 	}
@@ -140,21 +197,24 @@ func scanInvite(row interface{ Scan(...any) error }) (Invite, error) {
 	return i, err
 }
 
-// SaveInvite stores an invite for the email, replacing an earlier one (and its link).
+// SaveInvite stores an invite to the organisation ctx is scoped to for the email,
+// replacing an earlier one to the same organisation (and its link).
 func (s *Store) SaveInvite(ctx context.Context, email, role, tokenHash, invitedBy string, expiresAt time.Time) (Invite, error) {
 	ts := now()
 	return scanInvite(s.db.QueryRowContext(ctx, `
-		INSERT INTO user_invites (id, email, role, token_hash, invited_by, expires_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)
-		ON CONFLICT(email) DO UPDATE SET role = excluded.role, token_hash = excluded.token_hash,
+		INSERT INTO user_invites (id, org_id, email, role, token_hash, invited_by, expires_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)
+		ON CONFLICT(org_id, email) DO UPDATE SET role = excluded.role, token_hash = excluded.token_hash,
 			invited_by = excluded.invited_by, expires_at = excluded.expires_at, updated_at = excluded.updated_at
 		RETURNING `+inviteCols,
-		id.New(), email, role, tokenHash, invitedBy, fmtTime(expiresAt), ts, ts))
+		id.New(), ownerOrg(ctx), email, role, tokenHash, invitedBy, fmtTime(expiresAt), ts, ts))
 }
 
-// ListInvites returns pending invites, newest first; expired ones are included.
+// ListInvites returns the pending invites to the organisation ctx is scoped to, newest
+// first; expired ones are included.
 func (s *Store) ListInvites(ctx context.Context) ([]Invite, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+inviteCols+` FROM user_invites ORDER BY updated_at DESC, id DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+inviteCols+` FROM user_invites WHERE org_id = ?
+		ORDER BY updated_at DESC, id DESC`, ownerOrg(ctx))
 	if err != nil {
 		return nil, err
 	}

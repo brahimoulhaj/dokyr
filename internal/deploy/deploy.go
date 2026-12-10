@@ -135,6 +135,16 @@ type Options struct {
 	// Ready, when set, holds back the deployments Recover resumes until it is closed — the
 	// proxy is up, so their traffic switch can work. New deploys do not wait.
 	Ready <-chan struct{}
+	// LocalImages lets an image app deploy the copy of its image already on the server
+	// when the pull fails (registry down, credentials not set up yet: an app moved from
+	// another platform). Off on a multi-tenant panel, where that copy may be another
+	// customer's private image.
+	LocalImages bool
+}
+
+// imageChecker is an executor that can tell whether an image is on the server.
+type imageChecker interface {
+	HasImage(ctx context.Context, ref string) (bool, error)
 }
 
 type Service struct {
@@ -686,8 +696,10 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 			return
 		}
 		if err := s.retry(ctx, logw, "Pull", func() error { return s.pull(ctx, image, auth, logw) }); err != nil {
-			fail("", err)
-			return
+			if !s.localImage(ctx, image, err, logw) {
+				fail("", err)
+				return
+			}
 		}
 	}
 
@@ -720,7 +732,8 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name:       name,
-		Aliases:    []string{AppHost(app.ID)},
+		Aliases:    append([]string{AppHost(app.ID)}, app.Aliases...),
+		Ports:      publishedPorts(app.Ports),
 		Image:      image,
 		Kind:       executor.KindApp,
 		ResourceID: app.ID,
@@ -1034,6 +1047,20 @@ func (s *Service) pull(ctx context.Context, image string, auth *executor.Registr
 			logw.printf("  %s: %s", p.Layer, p.Status)
 		}
 	})
+}
+
+// localImage reports whether a failed pull may go on with the copy of image already on
+// the server, and says so in the log.
+func (s *Service) localImage(ctx context.Context, image string, pullErr error, logw *logWriter) bool {
+	c, ok := s.opts.Executor.(imageChecker)
+	if !s.opts.LocalImages || !ok || ctx.Err() != nil {
+		return false
+	}
+	if has, err := c.HasImage(ctx, image); err != nil || !has {
+		return false
+	}
+	logw.printf("The pull failed (%v); deploying the copy of %s already on the server", pullErr, image)
+	return true
 }
 
 // build fetches a Git app at its branch tip and builds it into a local image, which it
@@ -1783,4 +1810,13 @@ func (s *Service) addPHPExtensions(ctx context.Context, app *store.App, dir stri
 	}
 	vars.Args = args
 	return vars
+}
+
+// publishedPorts are the app's ports as the executor publishes them.
+func publishedPorts(ports []store.AppPort) []executor.PortBinding {
+	out := make([]executor.PortBinding, 0, len(ports))
+	for _, p := range ports {
+		out = append(out, executor.PortBinding{HostIP: p.HostIP, HostPort: p.HostPort, ContainerPort: p.ContainerPort, Protocol: p.Protocol})
+	}
+	return out
 }

@@ -129,6 +129,9 @@ func (s *Server) bearerPrincipal(r *http.Request, raw string) (*principal, error
 	ctx := r.Context()
 	t, u, err := s.store.APITokenUser(ctx, hash)
 	if err == nil {
+		if u, _, err = s.actAs(ctx, u, t.OrgID); err != nil {
+			return nil, err
+		}
 		if err := s.store.TouchAPIToken(ctx, t.ID); err != nil {
 			s.log.Error("api token touch", "error", err)
 		}
@@ -146,10 +149,13 @@ func (s *Server) bearerPrincipal(r *http.Request, raw string) (*principal, error
 	if issuer, ok := s.oauthIssuer(r); !ok || g.Resource != issuer+mcpPath {
 		return nil, store.ErrNotFound
 	}
+	if u, _, err = s.actAs(ctx, u, g.OrgID); err != nil {
+		return nil, err
+	}
 	if err := s.store.TouchOAuthGrant(ctx, g.ID); err != nil {
 		s.log.Error("oauth grant touch", "error", err)
 	}
-	stand := &store.APIToken{ID: g.ID, UserID: u.ID, Name: g.ClientName + " via MCP", CreatedAt: g.CreatedAt}
+	stand := &store.APIToken{ID: g.ID, OrgID: g.OrgID, UserID: u.ID, Name: g.ClientName + " via MCP", CreatedAt: g.CreatedAt}
 	return &principal{user: u, token: stand, readOnly: g.Scope != store.OAuthScopeWrite}, nil
 }
 

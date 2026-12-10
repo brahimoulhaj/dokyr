@@ -19,7 +19,7 @@ CREATE TABLE api_tokens (
     last_used_at TEXT,
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE app_health_checks (
     app_id          TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
@@ -45,7 +45,7 @@ CREATE TABLE apps (
     desired_state         TEXT NOT NULL DEFAULT 'stopped',  -- running | stopped
     current_deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
     created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]',
+    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]',
     UNIQUE (project_id, name)
 );
 
@@ -199,7 +199,7 @@ CREATE TABLE events (
     detail      TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE git_sources (
     id         TEXT PRIMARY KEY,
@@ -209,7 +209,7 @@ CREATE TABLE git_sources (
     secret     TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE login_identities (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -219,6 +219,51 @@ CREATE TABLE login_identities (
     created_at TEXT NOT NULL,
     PRIMARY KEY(user_id, provider),
     UNIQUE(provider, subject)
+);
+
+CREATE TABLE mail_accounts (
+    id           TEXT PRIMARY KEY,
+    org_id       TEXT NOT NULL DEFAULT '',
+    domain_id    TEXT NOT NULL REFERENCES mail_domains(id) ON DELETE RESTRICT,
+    local_part   TEXT NOT NULL,                -- anna, of anna@shop.ma
+    display_name TEXT NOT NULL DEFAULT '',
+    kind         TEXT NOT NULL DEFAULT 'person', -- person, or app: an app's sending account
+    quota_mb     INTEGER NOT NULL DEFAULT 0,   -- 0 = no limit
+    aliases      TEXT NOT NULL DEFAULT '[]',   -- JSON list of other local parts on the domain
+    stalwart_id  TEXT NOT NULL DEFAULT '',
+    app_id       TEXT NOT NULL DEFAULT '',     -- kind app: the app it sends for
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    UNIQUE (domain_id, local_part)
+);
+
+CREATE TABLE mail_app_links (
+    app_id          TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+    account_id      TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+    app_password_id TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE mail_domains (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL DEFAULT '',
+    name        TEXT NOT NULL UNIQUE,          -- shop.ma, lowercase
+    stalwart_id TEXT NOT NULL DEFAULT '',
+    verified_at TEXT NOT NULL DEFAULT '',      -- ownership proven (multi-tenant panels)
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+, forward_only INTEGER NOT NULL DEFAULT 0 CHECK (forward_only IN (0, 1)), catch_all TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE mail_forwards (
+    id          TEXT PRIMARY KEY,
+    org_id      TEXT NOT NULL DEFAULT '',
+    domain_id   TEXT NOT NULL REFERENCES mail_domains(id) ON DELETE RESTRICT,
+    local_part  TEXT NOT NULL,                -- hello, of hello@shop.ma
+    recipients  TEXT NOT NULL DEFAULT '[]',   -- JSON list of full addresses
+    stalwart_id TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    UNIQUE (domain_id, local_part)
 );
 
 CREATE TABLE "metrics_samples" (
@@ -247,7 +292,7 @@ CREATE TABLE notification_channels (
  last_error TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE oauth_clients (
     id            TEXT PRIMARY KEY,
@@ -272,6 +317,24 @@ CREATE TABLE oauth_grants (
     last_used_at        TEXT,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
+, org_id TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE org_members (
+    org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'maintainer')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (org_id, user_id)
+);
+
+CREATE TABLE organizations (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    slug       TEXT NOT NULL UNIQUE,
+    status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE passkeys (
@@ -292,7 +355,7 @@ CREATE TABLE projects (
     description TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
-, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]');
+, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]', org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE redirects (
     id         TEXT PRIMARY KEY,
@@ -301,7 +364,7 @@ CREATE TABLE redirects (
     tls_mode   TEXT NOT NULL DEFAULT 'auto',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE registries (
     id         TEXT PRIMARY KEY,
@@ -311,7 +374,7 @@ CREATE TABLE registries (
     secret     TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE registry_tokens (
     id           TEXT PRIMARY KEY,
@@ -358,7 +421,7 @@ CREATE TABLE s3_connections (
     path_style INTEGER NOT NULL DEFAULT 0 CHECK (path_style IN (0, 1)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE sessions (
     id         TEXT PRIMARY KEY,
@@ -377,15 +440,17 @@ CREATE TABLE settings (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE user_invites (
+CREATE TABLE "user_invites" (
     id         TEXT PRIMARY KEY,
-    email      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    email      TEXT NOT NULL COLLATE NOCASE,
     role       TEXT NOT NULL,
     token_hash TEXT NOT NULL UNIQUE,
     invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    UNIQUE (org_id, email)
 );
 
 CREATE TABLE users (
@@ -395,7 +460,7 @@ CREATE TABLE users (
     role          TEXT NOT NULL DEFAULT 'owner',
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
-);
+, platform_admin INTEGER NOT NULL DEFAULT 0 CHECK (platform_admin IN (0, 1)));
 
 CREATE TABLE volume_backups (
     id               TEXT PRIMARY KEY,
@@ -409,9 +474,11 @@ CREATE TABLE volume_backups (
     error            TEXT NOT NULL DEFAULT '',
     created_at       TEXT NOT NULL,
     finished_at      TEXT
-);
+, org_id TEXT NOT NULL DEFAULT '');
 
 CREATE INDEX alert_rules_event ON alert_rules(event);
+
+CREATE INDEX api_tokens_org ON api_tokens(org_id);
 
 CREATE INDEX api_tokens_user_id ON api_tokens(user_id);
 
@@ -438,27 +505,55 @@ CREATE INDEX db_operations_status ON db_operations(status, id);
 
 CREATE INDEX deployments_app_id ON deployments(app_id, id);
 
+CREATE INDEX events_org ON events(org_id, id);
+
 CREATE INDEX events_target ON events(target_type, target_id);
+
+CREATE INDEX git_sources_org ON git_sources(org_id);
+
+CREATE INDEX mail_accounts_org ON mail_accounts(org_id);
+
+CREATE INDEX mail_app_links_account ON mail_app_links(account_id);
+
+CREATE INDEX mail_domains_org ON mail_domains(org_id);
+
+CREATE INDEX mail_forwards_org ON mail_forwards(org_id);
 
 CREATE INDEX metrics_samples_age ON metrics_samples(resolution,ts);
 
+CREATE INDEX notification_channels_org ON notification_channels(org_id);
+
 CREATE INDEX oauth_grants_client ON oauth_grants(client_id);
+
+CREATE INDEX oauth_grants_org ON oauth_grants(org_id);
 
 CREATE INDEX oauth_grants_prev_refresh ON oauth_grants(prev_refresh_hash);
 
 CREATE INDEX oauth_grants_user ON oauth_grants(user_id);
 
+CREATE INDEX org_members_user ON org_members(user_id);
+
 CREATE INDEX passkeys_user ON passkeys(user_id);
+
+CREATE INDEX projects_org ON projects(org_id);
+
+CREATE INDEX redirects_org ON redirects(org_id);
+
+CREATE INDEX registries_org ON registries(org_id);
 
 CREATE INDEX routes_app_id ON routes(app_id);
 
 CREATE INDEX s3_access_keys_bucket ON s3_access_keys(bucket);
+
+CREATE INDEX s3_connections_org ON s3_connections(org_id);
 
 CREATE INDEX sessions_expires_at ON sessions(expires_at);
 
 CREATE INDEX sessions_user_id ON sessions(user_id);
 
 CREATE INDEX volume_backups_app ON volume_backups(app_id, id);
+
+CREATE INDEX volume_backups_org ON volume_backups(org_id);
 
 CREATE TRIGGER alert_rules_app_deleted AFTER DELETE ON apps
 BEGIN DELETE FROM alert_rules WHERE target_id = OLD.id; END;

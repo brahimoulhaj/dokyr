@@ -11,6 +11,9 @@
 #   @@PREFIX@@IMAGE       image to run (default @@IMAGE@@:@@VERSION@@)
 #   @@PREFIX@@PUBLIC_URL  base URL for printed links (default http://<detected address>)
 #   @@PREFIX@@PULL        "never" to use an image already loaded on this host
+#   @@PREFIX@@PROXY_HTTP_PORT, @@PREFIX@@PROXY_HTTPS_PORT
+#                         host ports of the proxy (default 80 and 443), e.g. 8880 and 8443
+#                         next to another platform that holds 80 and 443; kept in panel.env
 set -eu
 
 NAME="@@NAME@@"
@@ -26,6 +29,13 @@ if [ -z "$IMAGE" ] && [ -f "$COMPOSE_FILE" ]; then
   IMAGE=$(sed -n 's/^[[:space:]]*image:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$COMPOSE_FILE" | head -n1)
 fi
 IMAGE="${IMAGE:-@@IMAGE@@:@@VERSION@@}"
+
+# The proxy's host ports: from the environment, else as panel.env keeps them, else 80/443.
+env_value() { if [ -f "$ENV_FILE" ]; then sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1; fi; }
+HTTP_PORT="${@@PREFIX@@PROXY_HTTP_PORT:-$(env_value @@PREFIX@@PROXY_HTTP_PORT)}"
+HTTPS_PORT="${@@PREFIX@@PROXY_HTTPS_PORT:-$(env_value @@PREFIX@@PROXY_HTTPS_PORT)}"
+HTTP_PORT="${HTTP_PORT:-80}"
+HTTPS_PORT="${HTTPS_PORT:-443}"
 
 say() { printf '  %s\n' "$*"; }
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -48,23 +58,26 @@ if [ -r /etc/os-release ]; then
 fi
 say "$OS, $ARCH"
 
-# A re-run finds its own proxy on 80/443; only a fresh install needs them free.
+# A re-run finds its own proxy on its ports; only a fresh install needs them free.
 installed=false
 if command -v docker >/dev/null 2>&1 && docker container inspect "$SLUG" >/dev/null 2>&1; then
   installed=true
   say "existing installation found; it is updated in place"
 fi
 if [ "$installed" = false ]; then
-  for port in 80 443; do
+  for port in "$HTTP_PORT" "$HTTPS_PORT"; do
+    case "$port" in
+      '' | *[!0-9]*) die "proxy port '$port' is not a number" ;;
+    esac
     if command -v ss >/dev/null 2>&1; then
       if ss -Hltn "sport = :$port" 2>/dev/null | grep -q .; then
-        die "port $port is in use; $NAME's proxy needs ports 80 and 443 (stop the web server using it)"
+        die "port $port is in use; $NAME's proxy needs ports $HTTP_PORT and $HTTPS_PORT (stop what uses it, or pick others with @@PREFIX@@PROXY_HTTP_PORT and @@PREFIX@@PROXY_HTTPS_PORT)"
       fi
     else
       say "cannot check port $port (no ss); continuing"
     fi
   done
-  say "ports 80 and 443 are free"
+  say "ports $HTTP_PORT and $HTTPS_PORT are free"
 fi
 
 step "Docker"
@@ -97,6 +110,7 @@ if [ -z "${@@PREFIX@@PUBLIC_URL:-}" ]; then
   fi
   [ -n "$addr" ] || addr=$(hostname -I 2>/dev/null | awk '{print $1}')
   PUBLIC_URL="http://${addr:-<server-ip>}"
+  [ "$HTTP_PORT" = 80 ] || PUBLIC_URL="$PUBLIC_URL:$HTTP_PORT"
 else
   PUBLIC_URL="${@@PREFIX@@PUBLIC_URL%/}"
 fi
@@ -107,6 +121,17 @@ if [ ! -f "$ENV_FILE" ] || [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
   printf '@@PREFIX@@PUBLIC_URL=%s\n' "$PUBLIC_URL" >"$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi
+# The proxy's ports go in panel.env when they are not the default, or were set before.
+set_env() {
+  if grep -q "^$1=" "$ENV_FILE"; then
+    sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"
+  elif [ "$2" != "$3" ]; then
+    printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
+  fi
+}
+set_env @@PREFIX@@PROXY_HTTP_PORT "$HTTP_PORT" 80
+set_env @@PREFIX@@PROXY_HTTPS_PORT "$HTTPS_PORT" 443
+[ "$HTTP_PORT" = 80 ] && [ "$HTTPS_PORT" = 443 ] || say "proxy on ports $HTTP_PORT (HTTP) and $HTTPS_PORT (HTTPS)"
 
 cat >"$COMPOSE_FILE" <<EOF
 # Written by the $NAME installer. Re-running the installer rewrites this file.

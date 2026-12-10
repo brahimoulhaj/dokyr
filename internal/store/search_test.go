@@ -23,8 +23,8 @@ func TestSearchResources(t *testing.T) {
 	}
 	// Seed intentionally unreadable secrets: search must never attempt decryption.
 	for _, query := range []string{
-		`INSERT INTO registries VALUES ('registry', 'Images', 'ghcr.io', 'private-user', 'hidden-registry', 'now', 'now')`,
-		`INSERT INTO git_sources VALUES ('git', 'gitlab', 'Source', 'https://gitlab.com', 'hidden-git', 'now', 'now')`,
+		`INSERT INTO registries VALUES ('registry', 'Images', 'ghcr.io', 'private-user', 'hidden-registry', 'now', 'now', '')`,
+		`INSERT INTO git_sources VALUES ('git', 'gitlab', 'Source', 'https://gitlab.com', 'hidden-git', 'now', 'now', '')`,
 		`INSERT INTO s3_connections (id,name,endpoint,bucket,access_key,secret_key,created_at,updated_at) VALUES ('storage','Backups','s3.example.com','archive','hidden-access','hidden-storage','now','now')`,
 	} {
 		if _, err := s.db.ExecContext(ctx, query); err != nil {
