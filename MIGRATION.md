@@ -86,8 +86,8 @@ screen by screen, while:
 
 - [x] Log in / log out with panel accounts, shared DB, `web_sessions`, rate limit (`7515926`)
 - [x] App shell: navbar, sidebar, account menu, team switch, acting role, blanket rules (`c7c37a1`)
-- [x] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup`
-- [ ] Invites (`/invite`): `account.InviteByToken`, `AcceptInvite`
+- [x] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup` (`cf22f33`)
+- [x] Invites (`/invite`): `account.InviteByToken`, `AcceptInvite`
 - [ ] Passkey login and passkey unlock (`web/src/lib/passkeys.ts`, `internal/api` passkey handlers)
 - [ ] GitHub login (`/api/auth/github/*`, login methods)
 - [ ] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash)

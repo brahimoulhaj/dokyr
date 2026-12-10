@@ -119,9 +119,9 @@ func allowed(r *web.Request, team *Team) *web.Response {
 	return nil
 }
 
-// exempt routes stay open to anyone signed in: leaving, and moving to another team.
+// exempt routes stay open to anyone signed in: leaving, moving to another team, or accepting an invite.
 func exempt(r *web.Request) bool {
-	return r.URL.Path == "/logout" || r.URL.Path == "/org"
+	return r.URL.Path == "/logout" || r.URL.Path == "/org" || r.URL.Path == "/invite"
 }
 
 func panelUser(u *models.User) store.User {

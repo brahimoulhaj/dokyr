@@ -10,11 +10,15 @@ import (
 
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
+	"app/handlers/invites"
 	"app/handlers/sessions"
 	"app/handlers/setup"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
+	route.Get("/invite", invites.Show).Name("invite")
+	route.Post("/invite", invites.Store)
+
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/setup", setup.Create).Name("setup")
 		route.Post("/setup", setup.Store)
