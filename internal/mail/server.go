@@ -68,6 +68,7 @@ type Server struct {
 	forwardSieve *string
 	// sendLimit is the sending limit set on the server last, by this process.
 	sendLimit *int
+	ops       operations
 }
 
 func New(opts Options) (*Server, error) {
@@ -205,6 +206,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		}
 		if found {
 			s.opts.Log.Info("mail server turned off; removing its container (the mail stays in its volumes)")
+			s.step("Removing the container %s", s.opts.Name)
 			return ex.RemoveContainer(ctx, c.ID, true)
 		}
 		return nil
@@ -219,6 +221,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		if err := s.bootstrap(ctx, cfg); err != nil {
 			return err
 		}
+		s.step("Restarting the mail server out of setup mode")
 		// Recreated without the recovery admin: it leaves bootstrap mode.
 		c, err := ex.InspectContainer(ctx, s.opts.Name)
 		if err != nil {
@@ -229,10 +232,12 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		}
 	}
 	cl := s.clientLocked(cfg.AdminUser, cfg.AdminSecret)
+	s.step("Waiting for the mail server to answer")
 	if err := waitReady(ctx, cl); err != nil {
 		return err
 	}
 	if !cfg.Submission {
+		s.step("Opening port 587 for apps that send mail")
 		if err := s.addSubmission(ctx, cl); err != nil {
 			return err
 		}
@@ -241,6 +246,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 			return err
 		}
 		// A new listener starts with the server.
+		s.step("Restarting the mail server")
 		if err := s.restart(ctx); err != nil {
 			return err
 		}
@@ -248,6 +254,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 			return err
 		}
 	}
+	s.step("Applying the certificate, relay, forwards and sending limit")
 	if err := s.syncCertificate(ctx, cl, cfg); err != nil {
 		return err
 	}
@@ -282,11 +289,14 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if found {
 		if c.Labels[specLabel] == spec.Labels[specLabel] {
 			if c.Running {
+				s.step("The container %s is running", spec.Name)
 				return nil
 			}
+			s.step("Starting the container %s", spec.Name)
 			return ex.StartContainer(ctx, c.ID)
 		}
 		s.opts.Log.Info("mail server configuration changed; recreating its container")
+		s.step("The configuration of %s changed; recreating its container", spec.Name)
 		if err := ex.RemoveContainer(ctx, c.ID, true); err != nil {
 			return err
 		}
@@ -294,10 +304,11 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if err := ex.EnsureNetwork(ctx); err != nil {
 		return err
 	}
+	s.step("Creating the container %s", spec.Name)
 	id, err := ex.CreateContainer(ctx, spec)
 	if errors.Is(err, executor.ErrNotFound) {
 		s.opts.Log.Info("pulling mail server image", "image", spec.Image)
-		if err := ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
+		if err := s.pull(ctx, spec.Image); err != nil {
 			return err
 		}
 		id, err = ex.CreateContainer(ctx, spec)
@@ -305,9 +316,31 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if err != nil {
 		return err
 	}
+	s.step("Starting the container %s", spec.Name)
 	if err := ex.StartContainer(ctx, id); err != nil {
 		_ = ex.RemoveContainer(context.WithoutCancel(ctx), id, true)
 		return err
+	}
+	return nil
+}
+
+// pull pulls an image, logging one line per layer per status change.
+func (s *Server) pull(ctx context.Context, image string) error {
+	s.step("Pulling the image %s", image)
+	last := map[string]string{}
+	err := s.opts.Executor.PullImage(ctx, image, nil, func(p executor.PullProgress) {
+		if p.Status == "" || last[p.Layer] == p.Status {
+			return
+		}
+		last[p.Layer] = p.Status
+		if p.Layer == "" {
+			s.step("  %s", p.Status)
+		} else {
+			s.step("  %s: %s", p.Layer, p.Status)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("pulling %s: %w", image, err)
 	}
 	return nil
 }
@@ -382,9 +415,11 @@ func waitReady(ctx context.Context, cl *Client) error {
 
 func (s *Server) bootstrap(ctx context.Context, cfg *store.MailServerSettings) error {
 	cl := &Client{BaseURL: s.adminURL(), User: "admin", Password: cfg.RecoverySecret, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	s.step("Waiting for the mail server to answer")
 	if err := waitReady(ctx, cl); err != nil {
 		return err
 	}
+	s.step("Running the first setup")
 	// The server's own domain is its hostname: the admin is admin@<hostname>, and no
 	// organisation's domain is taken by the setup.
 	user, secret, err := cl.Bootstrap(ctx, cfg.Hostname, cfg.Hostname)
@@ -490,9 +525,15 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var lastErr string
-	for {
+	for first := true; ; first = false {
 		applyCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err := s.Apply(applyCtx)
+		var err error
+		if first && s.installing(applyCtx) {
+			// The panel restarted during an install: it goes on, in view.
+			err = s.Run(applyCtx, ActionInstall)
+		} else {
+			err = s.Apply(applyCtx)
+		}
 		cancel()
 		switch {
 		case ctx.Err() != nil:
@@ -509,6 +550,11 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+func (s *Server) installing(ctx context.Context) bool {
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	return err == nil && cfg.Enabled && cfg.Status == store.MailInstalling
 }
 
 // SetRelay saves the relay outgoing mail goes through (an empty Host: none); Apply sets

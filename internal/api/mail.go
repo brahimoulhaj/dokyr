@@ -28,6 +28,10 @@ type MailServer interface {
 	SetWebmail(ctx context.Context, on bool) error
 	SetRelay(ctx context.Context, r store.MailRelay) error
 	SetSendLimit(ctx context.Context, perHour int) error
+	// Run applies the settings as an operation shown with its log.
+	Run(ctx context.Context, action string) error
+	Operation() (mail.Operation, bool)
+	OperationLog() []mail.LogLine
 }
 
 func (s *Server) SetMail(m MailServer) { s.mail = m }
@@ -164,7 +168,7 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.audit(r, "mail.server.disable", "mail_server", "", cfg.Hostname, "")
-		s.applyMail()
+		s.runMail(mail.ActionDisable)
 		s.applyProxy(ctx)
 		s.handleGetMailServer(w, r)
 		return
@@ -197,7 +201,12 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	action := ""
 	if !cfg.Enabled {
+		action = mail.ActionEnable
+		if cfg.AdminUser == "" {
+			action = mail.ActionInstall
+		}
 		if _, err := s.mail.Install(ctx, in.Hostname); err != nil {
 			s.internal(w, "mail server settings", err)
 			return
@@ -223,7 +232,11 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		s.audit(r, map[bool]string{true: "mail.webmail.enable", false: "mail.webmail.disable"}[*in.Webmail], "mail_server", "", in.Hostname, "")
 	}
 	s.applyProxy(ctx) // the mail host gets its certificate from the proxy
-	s.applyMail()
+	if action != "" {
+		s.runMail(action)
+	} else {
+		s.applyMail()
+	}
 	s.handleGetMailServer(w, r)
 }
 
@@ -309,6 +322,43 @@ func (s *Server) applyMail() {
 			s.log.Warn("mail server", "error", err)
 		}
 	}()
+}
+
+// runMail is applyMail as an operation: the panel shows it in a toast, with its log, until
+// it ends, also on a page opened while it runs.
+func (s *Server) runMail(action string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := s.mail.Run(ctx, action); err != nil {
+			s.log.Warn("mail server", "action", action, "error", err)
+		}
+	}()
+}
+
+// handleGetMailOperation answers the last install or turn-off of the mail server, or null.
+func (s *Server) handleGetMailOperation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	op, ok := s.mail.Operation()
+	if !ok {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, op)
+}
+
+// handleGetMailOperationLog answers the last operation's log.
+func (s *Server) handleGetMailOperationLog(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	lines := s.mail.OperationLog()
+	if lines == nil {
+		lines = []mail.LogLine{}
+	}
+	writeJSON(w, http.StatusOK, lines)
 }
 
 // ---- domains
