@@ -262,7 +262,9 @@ func init() {
 		"security must be starttls, tls or none":                                          "يجب أن يكون security أحد القيم starttls أو tls أو none",
 		"select a completed backup":                                                       "اختر نسخة احتياطية مكتملة",
 		"select a completed whole-instance backup":                                        "اختر نسخة احتياطية مكتملة للمثيل كاملًا",
+
 		"select a project": "اختر مشروعًا",
+
 		"server must be a registry host like ghcr.io or registry.example.com:5000 (docker.io for Docker Hub)": "يجب أن يكون server مضيف سجل مثل ghcr.io أو registry.example.com:5000 (و docker.io لـ Docker Hub)",
 		"service %s: %s":    "الخدمة %s: %s",
 		"session not found": "الجلسة غير موجودة",

@@ -262,7 +262,9 @@ func init() {
 		"security must be starttls, tls or none":                                          "security doit être starttls, tls ou none",
 		"select a completed backup":                                                       "sélectionnez une sauvegarde terminée",
 		"select a completed whole-instance backup":                                        "sélectionnez une sauvegarde terminée de l’instance entière",
+
 		"select a project": "sélectionnez un projet",
+
 		"server must be a registry host like ghcr.io or registry.example.com:5000 (docker.io for Docker Hub)": "server doit être un hôte de registre comme ghcr.io ou registry.example.com:5000 (docker.io pour Docker Hub)",
 		"service %s: %s":    "service %s : %s",
 		"session not found": "session introuvable",
