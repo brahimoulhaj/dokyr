@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,5 +275,50 @@ func TestRealMailServer(t *testing.T) {
 	}
 	if err := c.Auth(smtp.PlainAuth("", "anna@shop-test.example", "Anna-pass-12345", "127.0.0.1")); err != nil {
 		t.Fatalf("login: %v", err)
+	}
+}
+
+func TestRunKeepsOperationAndLog(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Name: "p-mail", ConfigVolume: "e", DataVolume: "d"})
+	ctx := context.Background()
+	if _, ok := s.Operation(); ok {
+		t.Fatal("an operation before any ran")
+	}
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindService, ResourceID: resourceID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(ctx, ActionDisable); err != nil {
+		t.Fatal(err)
+	}
+	op, ok := s.Operation()
+	if !ok || op.Action != ActionDisable || op.Running || op.Error != "" || op.FinishedAt == nil {
+		t.Fatalf("operation = %+v", op)
+	}
+	log := fmt.Sprint(s.OperationLog())
+	if !strings.Contains(log, "Removing the container p-mail") || !strings.Contains(log, "The mail server is off") {
+		t.Fatalf("log = %s", log)
+	}
+
+	// A plain Apply, as the supervisor runs, leaves the finished operation's log alone.
+	if err := s.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(s.OperationLog()); got != 3 {
+		t.Fatalf("log has %d lines after a plain Apply", got)
+	}
+
+	// A failed operation keeps its error.
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, "mail.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(ctx, ActionInstall); err == nil {
+		t.Fatal("took over a container it does not manage")
+	}
+	if op, _ := s.Operation(); op.Action != ActionInstall || op.Running || !strings.Contains(op.Error, "not managed by this panel") {
+		t.Fatalf("operation = %+v", op)
 	}
 }

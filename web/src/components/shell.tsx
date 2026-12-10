@@ -17,6 +17,8 @@ import { UpdateCheck } from './update-check'
 import { WhatsNew } from './whats-new'
 import { Badge, cx } from './ui'
 import { useDatabaseOperations } from '../lib/database-operations'
+import { useMailOperation } from './mail-operation'
+import { useCan } from '../lib/roles'
 import { CommandPalette } from './command-palette'
 import { useLiveChanges } from '../lib/live'
 import { Sidebar } from './sidebar'
@@ -38,6 +40,7 @@ export function Shell() {
   const t = useT()
   const qc = useQueryClient()
   const mayOpen = !!me && me.role !== 'maintainer'
+  const mailOperation = useMailOperation(useCan().admin)
   const hostTerminal = useQuery({ ...hostTerminalQuery, enabled: mayOpen })
   const canTerminal = mayOpen && hostTerminal.data?.enabled !== false
   // What waits for the password: the host terminal asks for it again before a shell opens.
@@ -129,7 +132,8 @@ export function Shell() {
           )}
         </div>
       </div>
-      <DeployToasts databaseOperations={databaseOperations.operations} onDismissDatabase={databaseOperations.dismiss} />
+      <DeployToasts databaseOperations={databaseOperations.operations} onDismissDatabase={databaseOperations.dismiss}
+        mailOperation={mailOperation.operation} onDismissMail={mailOperation.dismiss} />
       {unlock && (
         <PasswordConfirmDialog
           action={{

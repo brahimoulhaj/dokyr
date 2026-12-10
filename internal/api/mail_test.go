@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"panel/internal/mail"
 	"panel/internal/secret"
@@ -210,6 +211,8 @@ type fakeMail struct {
 	ready   bool
 	store   *store.Store
 	webmail []bool
+	mu      sync.Mutex
+	op      *mail.Operation
 }
 
 func (m *fakeMail) SetWebmail(ctx context.Context, on bool) error {
@@ -248,6 +251,23 @@ func (m *fakeMail) SetSendLimit(ctx context.Context, perHour int) error {
 
 func (m *fakeMail) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
 	return store.MailServerSettings{}, nil
+}
+func (m *fakeMail) Run(_ context.Context, action string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.op = &mail.Operation{ID: action, Action: action}
+	return nil
+}
+func (m *fakeMail) Operation() (mail.Operation, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.op == nil {
+		return mail.Operation{}, false
+	}
+	return *m.op, true
+}
+func (m *fakeMail) OperationLog() []mail.LogLine {
+	return []mail.LogLine{{Text: "Turning the mail server off"}}
 }
 func (m *fakeMail) Disable(context.Context) error { return nil }
 func (m *fakeMail) Apply(context.Context) error   { return nil }
@@ -769,4 +789,42 @@ func TestMailQueue(t *testing.T) {
 		t.Fatal("q1 still queued")
 	}
 	b.must(404, "DELETE", "/api/mail/queue/q1", nil)
+}
+
+func TestMailServerOperation(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	fm.store = e.srv.store
+	e.srv.SetMail(fm)
+	if code, body := e.raw("GET", "/api/mail/server/operation", nil); code != 200 || strings.TrimSpace(string(body)) != "null" {
+		t.Fatalf("no operation yet = %d %s", code, body)
+	}
+	if err := e.srv.store.SetMailServer(context.Background(), store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test", AdminUser: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turning off answers at once; the work goes on in the background as an operation.
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if op, ok := fm.Operation(); ok {
+			if op.Action != mail.ActionDisable {
+				t.Fatalf("operation = %+v", op)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("turning off ran no operation")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if op := e.must(200, "GET", "/api/mail/server/operation", nil); op["action"] != "disable" {
+		t.Fatalf("operation = %v", op)
+	}
+	if lines := e.list("/api/mail/server/operation/log"); len(lines) != 1 || lines[0]["text"] != "Turning the mail server off" {
+		t.Fatalf("log = %v", lines)
+	}
+	// Maintainers do not see it.
+	e.join("max@a.co", "maintainer").must(403, "GET", "/api/mail/server/operation", nil)
 }

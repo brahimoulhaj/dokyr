@@ -105,6 +105,7 @@ func (s *Server) removeWebmail(ctx context.Context) error {
 		return nil
 	}
 	s.opts.Log.Info("webmail turned off; removing its container")
+	s.step("Removing the webmail container %s", s.webmailName())
 	return s.opts.Executor.RemoveContainer(ctx, c.ID, true)
 }
 
