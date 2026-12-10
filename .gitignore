@@ -9,3 +9,20 @@ internal/webui/dist/*
 .DS_Store
 /tmp/
 .claude/settings.local.json
+
+# Laravel Go
+.env
+.env.backup
+.env.production
+/.vite
+/app
+/bootstrap/ssr
+/node_modules
+/public/build
+/public/hot
+/storage/framework/air
+/storage/framework/air-queue
+/storage/*.sqlite
+/storage/*.sqlite-shm
+/storage/*.sqlite-wal
+*.log

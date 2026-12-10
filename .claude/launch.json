@@ -11,6 +11,16 @@
         "--strictPort"
       ],
       "port": 5180
+    },
+    {
+      "name": "laravel",
+      "runtimeExecutable": "go",
+      "runtimeArgs": [
+        "run",
+        ".",
+        "serve"
+      ],
+      "port": 8000
     }
   ]
 }

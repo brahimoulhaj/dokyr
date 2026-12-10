@@ -83,7 +83,7 @@ dev-import-data:
 dev-api:
 	$(PREFIX)ADDR=:10000 $(PREFIX)DATA_DIR=./.data $(PREFIX)PUBLIC_URL=http://localhost:5173 \
 	$(PREFIX)PROXY_HTTP_PORT=8880 $(PREFIX)PROXY_HTTPS_PORT=8443 \
-	$(if $(shell command -v air),air,go run ./cmd/panel serve)
+	$(if $(shell command -v air),air -c .air.panel.toml,go run ./cmd/panel serve)
 
 dev-web:
 	cd web && pnpm run dev
