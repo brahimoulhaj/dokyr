@@ -86,7 +86,7 @@ screen by screen, while:
 
 - [x] Log in / log out with panel accounts, shared DB, `web_sessions`, rate limit (`7515926`)
 - [x] App shell: navbar, sidebar, account menu, team switch, acting role, blanket rules (`c7c37a1`)
-- [ ] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup`
+- [x] First-time setup (`/setup`: setup token, create owner): `account.CompleteSetup`
 - [ ] Invites (`/invite`): `account.InviteByToken`, `AcceptInvite`
 - [ ] Passkey login and passkey unlock (`web/src/lib/passkeys.ts`, `internal/api` passkey handlers)
 - [ ] GitHub login (`/api/auth/github/*`, login methods)

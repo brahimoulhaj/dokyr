@@ -11,10 +11,13 @@ import (
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
 	"app/handlers/sessions"
+	"app/handlers/setup"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+		route.Get("/setup", setup.Create).Name("setup")
+		route.Post("/setup", setup.Store)
 		route.Get("/login", sessions.Create).Name("login")
 		route.Post("/login", sessions.Store)
 	})

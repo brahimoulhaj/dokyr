@@ -13,6 +13,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/handlers/setup"
 	"app/internal/brand"
 	"app/jobs"
 	"app/listeners"
@@ -32,7 +33,13 @@ func Options() laravel.Options {
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// Trust loopback reverse proxies (Herd/Valet/Caddy on the same host) so
+			// X-Forwarded-Proto keeps redirects on https:// without trusting Docker
+			// bridge networks that app containers share.
+			m.Proxies = []string{"127.0.0.1", "::1"}
+
 			m.Web.Append(auth.Session[models.User]{})
+			m.Web.Append(setup.RequireOwner{})
 			m.Web.Append(teams.Resolve{})
 
 			m.Web.Append(inertia.Middleware{
