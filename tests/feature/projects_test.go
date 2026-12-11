@@ -58,3 +58,40 @@ func TestProjectsListAndCreation(t *testing.T) {
 	}
 	client.Post("/projects", url.Values{"name": {"blocked"}}).AssertForbidden()
 }
+
+func TestProjectShowUpdateAndRoleCheckedDelete(t *testing.T) {
+	client := tests.New(t)
+	owner := client.Create(factories.User)
+	maintainer := client.Create(factories.User.State(factories.Maintainer))
+	st := services.Store(client.Context())
+
+	proj, err := st.CreateProject(client.Context(), "core", "Core apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logIn(client, owner.Email)
+
+	client.Get("/projects/"+proj.ID).
+		AssertOK().
+		AssertInertia("projects/Show").
+		AssertProp("project.name", "core").
+		AssertProp("tab", "apps")
+
+	client.Patch("/projects/"+proj.ID, url.Values{
+		"name":        {"core-v2"},
+		"description": {"Updated"},
+	}).AssertRedirect("/projects/" + proj.ID + "?tab=settings")
+
+	client.Get("/projects/"+proj.ID+"?tab=settings").
+		AssertOK().
+		AssertProp("project.name", "core-v2").
+		AssertProp("tab", "settings")
+
+	// Maintainers cannot DELETE (blanket rule in teams.allowed).
+	client.ActingAs(&maintainer).Delete("/projects/" + proj.ID).AssertForbidden()
+
+	// Owners can DELETE an empty project.
+	client.Delete("/projects/" + proj.ID).AssertRedirect("/projects")
+	client.Get("/projects/" + proj.ID).AssertNotFound()
+}
