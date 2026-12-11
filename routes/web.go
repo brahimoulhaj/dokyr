@@ -18,6 +18,7 @@ import (
 	"app/handlers/githubauth"
 	"app/handlers/hostterminal"
 	"app/handlers/invites"
+	"app/handlers/mailview"
 	"app/handlers/oauthauth"
 	"app/handlers/onboarding"
 	"app/handlers/passkeys"
@@ -71,6 +72,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/routing", routesview.Store).Name("routing.store")
 		route.Delete("/routing/{id}", routesview.Destroy).Name("routing.destroy")
 		route.Redirect("/domains", "/routing")
+		route.Get("/mail", mailview.Index).Name("mail.index")
+		route.Get("/mail/server/operation", mailview.Operation).Name("mail.operation")
+		route.Get("/mail/server/operation/log", mailview.OperationLog).Name("mail.operation.log")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")

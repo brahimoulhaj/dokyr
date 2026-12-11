@@ -116,8 +116,8 @@ screen by screen, while:
 - [x] New app (`/projects/{id}/new`), templates, sources (`b5f771c`)
 - [x] App (`/projects/{id}/apps/{app}`): deployments, logs, environment, mounts, processes, health checks, routing, metrics, terminal (`3e6c9ae`)
 - [x] Databases (`/databases`) and database (`/databases/{id}`): backups, policies, users, public port, Adminer (`d09ad37`)
-- [x] Routing (`/routing`) and domains (`/domains`)
-- [ ] Mail (`/mail`): the mail work has landed (Stalwart, plus install/turn-off operations with a log, `c51c9cf` on main). Port its operation toast and setup log too (`web/src/components/mail-operation.tsx`, `GET /api/mail/server/operation[/log]`, admins only).
+- [x] Routing (`/routing`) and domains (`/domains`) (`e335ccd`)
+- [x] Mail (`/mail`): the mail work has landed (Stalwart, plus install/turn-off operations with a log, `c51c9cf` on main). Port its operation toast and setup log too (`web/src/components/mail-operation.tsx`, `GET /api/mail/server/operation[/log]`, admins only).
 - [ ] Storage (`/storage`)
 - [ ] Registry (`/registry`, `/registry/builtin`)
 - [ ] Git connections (`/git`)
