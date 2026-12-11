@@ -6,6 +6,7 @@ import { ThemePicker } from '@legacy/components/themepicker';
 import { WhatsNew } from '@legacy/components/whats-new';
 import { useT } from '@legacy/lib/i18n';
 
+import { CommandPalette } from '@/components/CommandPalette';
 import { Sidebar } from '@/components/Sidebar';
 import { UserMenu } from '@/components/UserMenu';
 import type { SharedProps } from '@/types';
@@ -33,7 +34,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     </Link>
                     <span className="text-[10px] text-muted">{version}</span>
                 </div>
-                <div className="flex min-w-0 flex-1 items-center justify-end gap-2 px-2 sm:px-4">
+                <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 sm:px-4">
+                    <CommandPalette />
                     <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                         <button
                             type="button"
