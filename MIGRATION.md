@@ -123,8 +123,8 @@ screen by screen, while:
 - [x] Git connections (`/git`) (`9039f29`)
 - [x] Backups (`/backups`, admins) (`8a44aa2`)
 - [x] Cron jobs (`/cron`, admins) (`56e1043`)
-- [x] API tokens (`/tokens`, browser session only, never via a token)
-- [ ] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup
+- [x] API tokens (`/tokens`, browser session only, never via a token) (`24417ba`)
+- [x] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup
 
 ### Phase 4 · Non-UI surfaces
 

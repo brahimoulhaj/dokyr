@@ -32,6 +32,7 @@ import (
 	"app/handlers/routesview"
 	"app/handlers/search"
 	"app/handlers/sessions"
+	"app/handlers/settings"
 	"app/handlers/setup"
 	"app/handlers/storageview"
 	"app/handlers/tokens"
@@ -98,6 +99,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/tokens", tokens.Store).Name("tokens.store")
 		route.Delete("/tokens/{id}", tokens.Destroy).Name("tokens.destroy")
 		route.Delete("/tokens/grants/{id}", tokens.DestroyGrant).Name("tokens.grants.destroy")
+		route.Get("/settings", settings.Show).Name("settings.show")
+		route.Patch("/settings/general", settings.UpdateGeneral).Name("settings.general.update")
+		route.Patch("/settings/builds", settings.UpdateBuilds).Name("settings.builds.update")
+		route.Post("/settings/users/invite", settings.InviteUser).Name("settings.users.invite")
+		route.Delete("/settings/users/invites/{id}", settings.DestroyInvite).Name("settings.invites.destroy")
+		route.Post("/settings/orgs", settings.CreateOrg).Name("settings.orgs.store")
+		route.Delete("/settings/passkeys/{id}", settings.DestroyPasskey).Name("settings.passkeys.destroy")
+		route.Post("/settings/notifications/channels", settings.StoreNotificationChannel).Name("settings.notifications.store")
+		route.Delete("/settings/notifications/channels/{id}", settings.DestroyNotificationChannel).Name("settings.notifications.destroy")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
