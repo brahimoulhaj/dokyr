@@ -24,6 +24,7 @@ import (
 	"app/handlers/passwords"
 	"app/handlers/projects"
 	"app/handlers/queue"
+	"app/handlers/routesview"
 	"app/handlers/search"
 	"app/handlers/sessions"
 	"app/handlers/setup"
@@ -66,6 +67,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/databases", databases.Store).Name("databases.store")
 		route.Get("/databases/{id}", databases.Show).Name("databases.show")
 		route.Delete("/databases/{id}", databases.Destroy).Name("databases.destroy")
+		route.Get("/routing", routesview.Index).Name("routing.index")
+		route.Post("/routing", routesview.Store).Name("routing.store")
+		route.Delete("/routing/{id}", routesview.Destroy).Name("routing.destroy")
+		route.Redirect("/domains", "/routing")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
