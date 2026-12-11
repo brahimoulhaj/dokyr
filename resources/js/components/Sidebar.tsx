@@ -20,6 +20,7 @@ import { cx } from '@legacy/components/ui';
 import { useT } from '@legacy/lib/i18n';
 
 import { useCan } from '@/lib/can';
+import { type SettingsTab, useSettingsTabLabels, useSettingsTabs } from '@/lib/settings-tabs';
 import type { SharedProps, SidebarProject } from '@/types';
 
 const PROJECTS_SHOWN = 5;
@@ -27,11 +28,19 @@ const PROJECTS_SHOWN = 5;
 /** The sidebar of web/src/components/sidebar.tsx: top-level pages, then Workloads,
  * Infrastructure and System groups. On a phone it is one row of the top-level items. */
 export function Sidebar() {
-    const { sidebar } = usePage<SharedProps>().props;
+    const page = usePage<SharedProps>();
+    const { sidebar } = page.props;
     const t = useT();
     const ts = t.shell;
     const can = useCan();
+    const settingsTabs = useSettingsTabs();
+    const settingsLabels = useSettingsTabLabels();
     const recent = sidebar?.recent_projects ?? [];
+
+    const [path, query = ''] = page.url.split('?');
+    const onSettings = path.startsWith('/settings');
+    const rawTab = new URLSearchParams(query).get('tab');
+    const settingsTab: SettingsTab = settingsTabs.includes(rawTab as SettingsTab) ? (rawTab as SettingsTab) : 'general';
 
     return (
         <nav
@@ -119,6 +128,24 @@ export function Sidebar() {
                 {can.admin && <NavItem href="/cron" icon={Timer} label={t.cronJobs.title} />}
                 <NavItem href="/tokens" icon={Key} label={t.settingsTokens.title} />
                 <NavItem href="/settings" icon={GearSix} label={t.common.settings} />
+                {onSettings && (
+                    <ul className="ms-5 hidden border-s border-line ps-1.5 md:block">
+                        {settingsTabs.map((tab) => (
+                            <li key={tab}>
+                                <Link
+                                    href={`/settings?tab=${tab}`}
+                                    aria-current={tab === settingsTab ? 'page' : undefined}
+                                    className={cx(
+                                        'block truncate px-2 py-1 text-xs',
+                                        tab === settingsTab ? 'text-accent' : 'text-muted hover:text-fg',
+                                    )}
+                                >
+                                    {settingsLabels[tab]}
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </Group>
         </nav>
     );

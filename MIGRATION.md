@@ -98,8 +98,8 @@ screen by screen, while:
 
 ### Phase 2 · Shell, rest
 
-- [x] Sidebar counts and the recent-projects list (projects, databases, routes, registries, git sources, storage state)
-- [ ] Settings sub-tabs under Settings in the sidebar
+- [x] Sidebar counts and the recent-projects list (projects, databases, routes, registries, git sources, storage state) (`d8f3955`)
+- [x] Settings sub-tabs under Settings in the sidebar
 - [ ] Command palette (`web/src/components/command-palette.tsx`)
 - [ ] Update check and "update available" badge (`update-check.tsx`, `internal/update`)
 - [ ] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`)
