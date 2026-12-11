@@ -104,12 +104,12 @@ screen by screen, while:
 - [x] Update check and "update available" badge (`update-check.tsx`, `internal/update`) (`b7047d7`)
 - [x] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`) (`df674e2`)
 - [x] Live updates: using Laravel broadcasting / Reverb (`events.ResourceChanged` on `private-teams.{org}`, `routes/channels.go`, `resources/js/lib/reverb.ts`) (`af2997e`)
-- [x] Host terminal dock (password/passkey unlock, admins only)
+- [x] Host terminal dock (password/passkey unlock, admins only) (`f45156b`)
 - [ ] Pages for not-yet-ported links: today they 404. Decide whether to proxy or link to the old panel in the meantime.
 
 ### Phase 3 · Screens (one commit each, with role tests)
 
-- [ ] Overview (`/`, now a placeholder in `resources/js/pages/Dashboard.tsx`)
+- [x] Overview (`/`, `handlers/dashboard`, `resources/js/pages/Dashboard.tsx`)
 - [ ] Activity (`/activity`)
 - [ ] Projects list (`/projects`) and new project
 - [ ] Project (`/projects/{id}`)
