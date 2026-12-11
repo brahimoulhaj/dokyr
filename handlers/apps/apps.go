@@ -278,9 +278,31 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	envKeys := make([]string, 0, len(app.Environment))
-	for k := range app.Environment {
-		envKeys = append(envKeys, k)
+	envEntries := make([]inertia.Props, 0, len(app.Environment))
+	seenEnv := map[string]bool{}
+	for _, k := range app.EnvOrder {
+		if v, ok := app.Environment[k]; ok {
+			envEntries = append(envEntries, inertia.Props{"key": k, "value": v})
+			seenEnv[k] = true
+		}
+	}
+	for k, v := range app.Environment {
+		if !seenEnv[k] {
+			envEntries = append(envEntries, inertia.Props{"key": k, "value": v})
+		}
+	}
+
+	hookToken, _ := st.AppDeployHook(r, app.ID)
+
+	runtimeState := ""
+	needsRedeploy := false
+	rollbackTargets := map[string]bool{}
+	if svc := services.From(r); svc != nil && svc.Deployer != nil {
+		runtimeState = svc.Deployer.RuntimeState(r, app.ID)
+		needsRedeploy = svc.Deployer.NeedsRedeploy(r, app)
+		if targets, terr := svc.Deployer.RollbackTargets(r, app, rawDeploys); terr == nil {
+			rollbackTargets = targets
+		}
 	}
 
 	return inertia.Render("apps/Show", inertia.Props{
@@ -291,20 +313,26 @@ func Show(r *web.Request) *web.Response {
 			"name":                  app.Name,
 			"source_type":           app.SourceType,
 			"image":                 app.Image,
+			"git_repository":        app.Git.Repository,
+			"git_branch":            app.Git.Branch,
 			"port":                  app.Port,
 			"start_command":         app.StartCommand,
 			"cpu_limit":             app.CPULimit,
 			"memory_mb":             app.MemoryMB,
 			"desired_state":         app.DesiredState,
+			"runtime_state":         runtimeState,
+			"needs_redeploy":        needsRedeploy,
 			"current_deployment_id": app.CurrentDeploymentID,
+			"deploy_hook_token":     hookToken,
 			"mounts":                app.Mounts,
 			"processes":             app.Processes,
-			"env_keys":              envKeys,
+			"environment":           envEntries,
 			"updated_at":            app.UpdatedAt,
 		},
-		"deployments":  deploys,
-		"routes":       routes,
-		"health_check": hc,
+		"deployments":      deploys,
+		"rollback_targets": rollbackTargets,
+		"routes":           routes,
+		"health_check":     hc,
 	})
 }
 
@@ -391,6 +419,12 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	if svc := services.From(r); svc != nil && svc.Deployer != nil {
+		if err := svc.Deployer.Remove(r, app.ID); err != nil {
+			slog.WarnContext(r, "remove app containers", "app_id", app.ID, "error", err)
+		}
 	}
 
 	if err := st.DeleteApp(r, app.ID); err != nil {

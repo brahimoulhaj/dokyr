@@ -125,7 +125,9 @@ func allowed(r *web.Request, team *Team) *web.Response {
 // selfOwned routes operate on the signed-in user's own credentials (tokens, grants, passkeys),
 // which maintainers may always revoke for themselves.
 func selfOwned(r *web.Request) bool {
-	return strings.HasPrefix(r.URL.Path, "/tokens/") || strings.HasPrefix(r.URL.Path, "/settings/passkeys/")
+	return strings.HasPrefix(r.URL.Path, "/tokens/") ||
+		strings.HasPrefix(r.URL.Path, "/settings/passkeys/") ||
+		strings.HasSuffix(r.URL.Path, "/deploy-hook")
 }
 
 // exempt routes stay open to anyone signed in: leaving, moving to another team, or accepting an invite.

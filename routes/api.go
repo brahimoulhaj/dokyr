@@ -32,6 +32,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/projects/{id}/apps", cliapi.CreateApp)
 
 		route.Get("/apps/{id}", cliapi.ShowApp)
+		route.Post("/apps/{id}/deploy", cliapi.DeployApp)
 		route.Delete("/apps/{id}", cliapi.DeleteApp)
 		route.Get("/apps/{id}/routes", cliapi.ListAppRoutes)
 		route.Get("/apps/{id}/deployments", cliapi.ListAppDeployments)

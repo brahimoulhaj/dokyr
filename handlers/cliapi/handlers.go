@@ -196,12 +196,40 @@ func CreateApp(r *web.Request) *web.Response {
 }
 
 func DeleteApp(r *web.Request) *web.Response {
+	if svc := services.From(r); svc != nil && svc.Deployer != nil {
+		_ = svc.Deployer.Remove(r, r.PathValue("id"))
+	}
 	if err := services.Store(r).DeleteApp(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	} else if err != nil {
 		return web.Fail(err)
 	}
 	return web.NoContent()
+}
+
+func DeployApp(r *web.Request) *web.Response {
+	appID := r.PathValue("id")
+	app, err := services.Store(r).GetApp(r, appID)
+	if errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if svc := services.From(r); svc != nil && svc.Deployer != nil {
+		dep, _, err := svc.Deployer.DeployOrQueue(r, app.ID, "cli")
+		if err != nil {
+			return web.Fail(err)
+		}
+		return web.JSON(dep).WithStatus(http.StatusAccepted)
+	}
+	dep, err := services.Store(r).CreateDeployment(r, app.ID, "cli", app.Image, app.Port, func(id string) string {
+		return "/tmp/dokyr-deploy-" + id + ".log"
+	})
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(dep).WithStatus(http.StatusAccepted)
 }
 
 func ListAppRoutes(r *web.Request) *web.Response {
