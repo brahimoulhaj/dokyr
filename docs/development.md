@@ -8,44 +8,17 @@ nothing else hard-codes it.
 
 ## Requirements
 
-Go 1.26+, Node 22+, pnpm 10+, and a running Docker daemon (the panel starts without one, but
+Go 1.26+, Node 22+, npm, and a running Docker daemon (the panel starts without one, but
 cannot deploy; the executor tests skip themselves).
 
 ## First run (native)
 
 ```sh
-make deps      # go mod tidy (creates go.sum) + pnpm install
-make dev-api   # Go server on :10000, data in ./.data — prints a one-time setup link;
-               # also starts Caddy in Docker on :8880 (HTTP) and :8443 (HTTPS).
-               # Rebuilds and restarts on Go changes when `air` is installed (.air.toml)
-make dev-web   # in a second terminal: Vite on :5173, proxies /api to :10000
+make deps      # go mod tidy + npm install
+make dev       # starts Laravel Go server, queue worker, and Vite dev server
 ```
 
-Open the setup link from the `dev-api` output, create the owner, and you are in.
-
-## Development with Docker (live reload)
-
-```sh
-make dev        # builds two dev images, starts them with `docker compose watch`
-```
-
-Open http://localhost:5173. Edits show up on their own:
-
-- `web/**` is synced into the Vite container and hot-swapped in the browser (about 1 s).
-- `cmd/` and `internal/` are synced into the API container, which restarts and recompiles
-  (about 2 s). The browser keeps working after the restart.
-- `go.mod`, `go.sum`, `web/package.json` and the lockfile rebuild the images.
-
-Stop it with Ctrl-C, or `make dev-down` from another terminal. Caddy (`dokyr-proxy`) and
-deployed apps keep running, as they would during a panel update; the next start adopts them.
-
-Panel data (database, key, certificates, deployment logs) lives in the Docker volume
-`dokyr-data`, not in `./.data`. The panel is told so (`DOKYR_DATA_VOLUME`) and mounts Caddy's
-folders from that volume. It survives `make dev-down`; `docker compose down -v` deletes it.
-`make dev-import-data` replaces its content with a copy of `./.data` (from `make dev-api`).
-
-Don't run `make dev` and `make dev-api` at the same time: two panels on one Docker host
-fight over the proxy container.
+Open the app URL, complete `/setup` to create the owner, and you are in.
 
 ## CLI in development
 
@@ -54,9 +27,9 @@ See [CLI → In development](cli.md#in-development).
 ## Build
 
 ```sh
-make build              # bin/dokyr, web app embedded
-make test               # go vet, go test, web typecheck
-make lint               # golangci-lint (.golangci.yml) and eslint (web/eslint.config.js), as CI runs them
+make build              # builds public/build + bin/dokyr binary
+make test               # go vet, go test, frontend typecheck
+make lint               # golangci-lint (.golangci.yml) and Vite Plus check, as CI runs them
 make sqlc               # regenerate internal/store/sqlcgen from internal/store/queries
 make image VERSION=0.1.0
 ```

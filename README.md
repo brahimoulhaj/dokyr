@@ -60,28 +60,18 @@ Later versions install from the panel (Settings → Updates) or over SSH with `d
 
 ## Develop Dokyr
 
-Requirements: Go 1.26+, Node 22+, pnpm 10+, and a running Docker daemon.
+Requirements: Go 1.26+, Node 22+, npm, and a running Docker daemon.
 
 ```sh
-make deps      # go mod tidy + pnpm install
-make dev       # everything in Docker with live reload; open http://localhost:5173
+make deps      # go mod tidy + npm install
+make dev       # Laravel Go server, queue worker, and Vite dev server
 ```
-
-Or run natively in two terminals:
-
-```sh
-make dev-api   # Go server on :10000, data in ./.data, prints a setup link; Caddy on :8880/:8443
-make dev-web   # Vite on :5173, proxies /api to :10000
-```
-
-Don't run `make dev` and `make dev-api` at the same time: two panels on one Docker host
-fight over the proxy container.
 
 Build and test:
 
 ```sh
-make build              # bin/dokyr, web app embedded
-make test               # go vet, go test, web typecheck
+make build              # builds frontend assets + bin/dokyr binary
+make test               # go vet, go test, frontend typecheck
 make image VERSION=0.1.0
 ```
 
