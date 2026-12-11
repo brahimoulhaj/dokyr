@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/activity"
 	"app/handlers/apps"
+	"app/handlers/backups"
 	"app/handlers/cliauth"
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
@@ -86,6 +87,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/git", gitsources.Index).Name("git.index")
 		route.Post("/git", gitsources.Store).Name("git.store")
 		route.Delete("/git/{id}", gitsources.Destroy).Name("git.destroy")
+		route.Get("/backups", backups.Index).Name("backups.index")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
