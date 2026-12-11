@@ -10,12 +10,14 @@ import (
 
 	"app/handlers/cliapi"
 	"app/handlers/mcpendpoint"
+	"app/handlers/webhooks"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/version", version)
 	route.Get("/meta", cliapi.Meta)
 	route.Get("/health", cliapi.Health)
+	route.Post("/hooks/deploy/{token}", webhooks.TriggerDeployHook).Middleware(middleware.ThrottlePerMinute(30))
 	route.Post("/cli/token", cliapi.CLIToken).Middleware(middleware.ThrottlePerMinute(15))
 
 	route.Middleware(auth.Via(cliapi.TokenUser), cliapi.Scope{}).Group(func(route *routing.Router) {
@@ -32,6 +34,8 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Delete("/apps/{id}", cliapi.DeleteApp)
 		route.Get("/apps/{id}/routes", cliapi.ListAppRoutes)
 		route.Get("/apps/{id}/deployments", cliapi.ListAppDeployments)
+		route.Post("/apps/{id}/deploy-hook", webhooks.EnableDeployHook)
+		route.Delete("/apps/{id}/deploy-hook", webhooks.DisableDeployHook)
 
 		route.Get("/deployments/active", cliapi.ListActiveDeployments)
 		route.Get("/deployments/{id}", cliapi.ShowDeployment)

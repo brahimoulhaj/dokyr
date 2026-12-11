@@ -24,6 +24,7 @@ import (
 	"app/handlers/mailview"
 	"app/handlers/mcpendpoint"
 	"app/handlers/oauthauth"
+	"app/handlers/oauthserver"
 	"app/handlers/onboarding"
 	"app/handlers/passkeys"
 	"app/handlers/passwords"
@@ -44,6 +45,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/invite", invites.Show).Name("invite")
 	route.Post("/invite", invites.Store)
 	route.Handle("/mcp", mcpendpoint.Handler()).Without(middleware.ValidateCSRFToken{})
+	route.Get("/.well-known/oauth-protected-resource", oauthserver.ProtectedResourceMetadata)
+	route.Get("/.well-known/oauth-protected-resource/mcp", oauthserver.ProtectedResourceMetadata)
+	route.Get("/.well-known/oauth-authorization-server", oauthserver.AuthorizationServerMetadata)
+	route.Post("/oauth/register", oauthserver.Register).Without(middleware.ValidateCSRFToken{}).Middleware(middleware.ThrottlePerMinute(15))
+	route.Post("/oauth/token", oauthserver.Token).Without(middleware.ValidateCSRFToken{}).Middleware(middleware.ThrottlePerMinute(30))
+	route.Post("/oauth/revoke", oauthserver.Revoke).Without(middleware.ValidateCSRFToken{}).Middleware(middleware.ThrottlePerMinute(30))
 	route.Get("/api/auth/methods", githubauth.Methods)
 	route.Post("/api/auth/github/start", githubauth.Start).Middleware(middleware.ThrottlePerMinute(15))
 	route.Get(githubauth.CallbackPath, githubauth.Callback)
