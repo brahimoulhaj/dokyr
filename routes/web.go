@@ -25,6 +25,7 @@ import (
 	"app/handlers/passwords"
 	"app/handlers/projects"
 	"app/handlers/queue"
+	"app/handlers/registries"
 	"app/handlers/routesview"
 	"app/handlers/search"
 	"app/handlers/sessions"
@@ -77,6 +78,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/mail/server/operation", mailview.Operation).Name("mail.operation")
 		route.Get("/mail/server/operation/log", mailview.OperationLog).Name("mail.operation.log")
 		route.Get("/storage", storageview.Index).Name("storage.index")
+		route.Get("/registry", registries.Index).Name("registry.index")
+		route.Post("/registry", registries.Store).Name("registry.store")
+		route.Delete("/registry/{id}", registries.Destroy).Name("registry.destroy")
+		route.Get("/registry/builtin", registries.Builtin).Name("registry.builtin")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
