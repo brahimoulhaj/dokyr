@@ -1,0 +1,336 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+
+	"app/internal/auth"
+	"app/internal/brand"
+	"app/internal/builder"
+	panelconfig "app/internal/config"
+	"app/internal/database"
+	"app/internal/deploy"
+	"app/internal/executor"
+	"app/internal/gitsource"
+	"app/internal/mail"
+	"app/internal/objectstore"
+	"app/internal/proxy"
+	"app/internal/registry"
+	"app/internal/secret"
+	"app/internal/store"
+)
+
+func bootRuntime(env *config.Env, app *laravel.App) Services {
+	log := slog.Default()
+	cfg := panelconfig.Load()
+
+	// In local dev (outside Docker), keep panel state under storage/panel and proxy off 80/443
+	// unless explicitly overridden, so it doesn't collide with local Herd/Valet servers.
+	if os.Getenv(brand.EnvPrefix()+"DATA_DIR") == "" && env.String("APP_ENV", "local") != "production" {
+		if wd, err := os.Getwd(); err == nil {
+			cfg.DataDir = filepath.Join(wd, "storage", "panel")
+		}
+	}
+	if !inContainer() {
+		if os.Getenv(brand.EnvPrefix()+"PROXY_HTTP_PORT") == "" {
+			cfg.Proxy.HTTPPort = 8880
+		}
+		if os.Getenv(brand.EnvPrefix()+"PROXY_HTTPS_PORT") == "" {
+			cfg.Proxy.HTTPSPort = 8443
+		}
+	}
+
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		log.Warn("panel data dir unavailable; runtime engines disabled", "dir", cfg.DataDir, "error", err)
+		return Services{}
+	}
+
+	baseCtx, cancel := context.WithCancel(app.Context(context.Background()))
+	st := Store(baseCtx)
+
+	ex, err := executor.NewDocker(executor.Options{})
+	if err != nil {
+		log.Warn("docker executor unavailable; deploys and databases disabled", "error", err)
+		cancel()
+		return Services{}
+	}
+
+	go prepareDocker(baseCtx, ex, st, log)
+
+	box, err := secret.LoadOrCreate(cfg.KeyPath())
+	if err != nil {
+		log.Warn("secret key unavailable", "path", cfg.KeyPath(), "error", err)
+	}
+	var git *gitsource.Service
+	if box != nil {
+		git = gitsource.New(st, box)
+	}
+
+	proxyToken := auth.NewToken()
+	px, err := proxy.New(proxy.Options{
+		Executor:      ex,
+		Log:           log,
+		Name:          brand.Slug + "-proxy",
+		Image:         cfg.Proxy.Image,
+		Dir:           cfg.ProxyDir(),
+		Volume:        cfg.DataVolume,
+		VolumePath:    "proxy",
+		HTTPPort:      cfg.Proxy.HTTPPort,
+		HTTPSPort:     cfg.Proxy.HTTPSPort,
+		Admin:         cfg.Proxy.Admin,
+		AdminPort:     cfg.Proxy.AdminPort,
+		PanelUpstream: panelUpstream(cfg),
+		PanelToken:    proxyToken,
+		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port)),
+	})
+	if err != nil {
+		log.Warn("proxy initialization failed", "error", err)
+	}
+
+	proxyReady := make(chan struct{})
+	if px != nil {
+		go func() {
+			startCtx, stop := context.WithTimeout(baseCtx, 5*time.Minute)
+			err := px.Start(startCtx)
+			stop()
+			close(proxyReady)
+			if err != nil {
+				log.Warn("proxy not started; retrying in background", "error", err)
+			}
+			px.Supervise(baseCtx, 30*time.Second)
+		}()
+	} else {
+		close(proxyReady)
+	}
+
+	buildDefaults := store.BuildLimits{CPUs: cfg.BuildCPUs, MemoryMB: cfg.BuildMemoryMB, Concurrent: max(cfg.MaxBuilds, 1)}
+	builds := &builder.Local{
+		LimitsFunc: func(ctx context.Context) (builder.Limits, error) {
+			l, err := st.GetBuildLimits(ctx, buildDefaults)
+			return builder.Limits{CPUs: l.CPUs, MemoryMB: l.MemoryMB}, err
+		},
+		KnownHosts: filepath.Join(cfg.DataDir, "ssh", "known_hosts"),
+	}
+
+	reg, err := registry.New(registry.Options{
+		Executor: ex, Store: st, Log: log,
+		Name:   brand.Slug + "-registry",
+		Image:  cfg.RegistryImage,
+		Dir:    filepath.Join(cfg.DataDir, "registry"),
+		Volume: cfg.DataVolume, VolumePath: "registry",
+		DataVolume:    brand.Slug + "-registry-data",
+		PanelUpstream: panelUpstream(cfg),
+		Issuer:        brand.Slug,
+		PublishPort:   registryPort(cfg),
+		HTTPPort:      cfg.Proxy.HTTPPort,
+		HTTPSPort:     cfg.Proxy.HTTPSPort,
+	})
+	if err != nil {
+		log.Warn("registry initialization failed", "error", err)
+	}
+
+	objects, err := objectstore.New(objectstore.Options{
+		Executor: ex, Store: st, Log: log,
+		Name:        brand.Slug + "-s3",
+		Image:       cfg.S3Image,
+		DataVolume:  brand.Slug + "-s3-data",
+		PublishPort: s3Port(cfg),
+	})
+	if err != nil {
+		log.Warn("object store initialization failed", "error", err)
+	}
+
+	mailServer, err := mail.New(mail.Options{
+		Executor: ex, Store: st, Log: log,
+		Name:         brand.Slug + "-mail",
+		Image:        os.Getenv(brand.EnvPrefix() + "MAIL_IMAGE"),
+		ConfigVolume: brand.Slug + "-mail-etc",
+		DataVolume:   brand.Slug + "-mail-data",
+		ProxyDir:     cfg.ProxyDir(),
+	})
+	if err != nil {
+		log.Warn("mail server initialization failed", "error", err)
+	}
+
+	deployer := deploy.New(baseCtx, deploy.Options{
+		DataVolume:     cfg.DataVolume,
+		MaxBuilds:      buildDefaults.Concurrent,
+		Store:          st,
+		Executor:       ex,
+		Router:         px,
+		Builder:        builds,
+		GitAuth:        git,
+		DataDir:        cfg.DataDir,
+		Log:            log,
+		Ready:          proxyReady,
+		OutsideNetwork: !inContainer(),
+		Registry:       reg,
+		LocalImages:    os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") != "1",
+	})
+	go func() {
+		if _, err := deployer.Recover(baseCtx); err != nil {
+			log.Warn("recover deployments", "error", err)
+		}
+		deployer.Monitor(baseCtx, deploy.MonitorInterval)
+	}()
+
+	databases := database.New(baseCtx, st, ex)
+	if !inContainer() {
+		databases.AdminerPort = 18081
+	}
+	go func() {
+		if err := databases.Recover(baseCtx); err != nil {
+			log.Warn("recover databases", "error", err)
+		}
+		databases.StartBackupScheduler(baseCtx)
+	}()
+
+	return Services{
+		Executor:    ex,
+		Proxy:       px,
+		Deployer:    deployer,
+		Databases:   databases,
+		GitSources:  git,
+		Registry:    reg,
+		ObjectStore: objects,
+		Mail:        mailServer,
+		cancel:      cancel,
+	}
+}
+
+func prepareDocker(ctx context.Context, ex *executor.Docker, st *store.Store, log *slog.Logger) {
+	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := ex.Ping(pctx); err != nil {
+		log.Warn("docker unavailable; deploys will fail until Docker is reachable", "error", err)
+		return
+	}
+	if err := ex.EnsureNetwork(pctx); err != nil {
+		log.Error("docker network", "network", ex.Network(), "error", err)
+		return
+	}
+	known := func(kind executor.Kind, id string) bool {
+		switch kind {
+		case executor.KindApp:
+			ok, err := st.AppExists(pctx, id)
+			return ok || err != nil
+		case executor.KindDatabase:
+			_, err := st.GetDBInstance(pctx, id)
+			return err == nil || !errors.Is(err, store.ErrNotFound)
+		}
+		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id)
+	}
+	if _, err := executor.Reconcile(pctx, ex, known); err != nil {
+		log.Error("docker reconcile", "error", err)
+	}
+}
+
+func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(context.Context) (proxy.Config, error) {
+	return func(ctx context.Context) (proxy.Config, error) {
+		domain, _, err := st.GetSetting(ctx, store.SettingPanelDomain)
+		if err != nil {
+			return proxy.Config{}, err
+		}
+		email, _, err := st.GetSetting(ctx, store.SettingACMEEmail)
+		if err != nil {
+			return proxy.Config{}, err
+		}
+		sites, err := st.ProxySites(ctx)
+		if err != nil {
+			return proxy.Config{}, err
+		}
+		panelTLS, _, err := st.GetSetting(ctx, store.SettingPanelTLS)
+		if err != nil {
+			return proxy.Config{}, err
+		}
+		ipOff, _, err := st.GetSetting(ctx, store.SettingPanelIPOff)
+		if err != nil {
+			return proxy.Config{}, err
+		}
+		cfg := proxy.Config{
+			PanelDomain:     domain,
+			PanelHTTPOnly:   panelTLS == store.TLSHTTPOnly,
+			PanelDomainOnly: ipOff == "true",
+			ACMEEmail:       email,
+		}
+		for _, site := range sites {
+			ps := proxy.Site{Host: site.Host, HTTPOnly: site.HTTPOnly, RedirectTo: site.RedirectTo}
+			for _, p := range site.Paths {
+				path := proxy.Path{ID: p.RouteID, AppID: p.AppID, Prefix: p.Path, Strip: p.Strip}
+				if p.Upstream != "" {
+					path.Upstreams = []string{p.Upstream}
+				}
+				ps.Paths = append(ps.Paths, path)
+			}
+			cfg.Sites = append(cfg.Sites, ps)
+		}
+		if rs, err := st.GetRegistrySettings(ctx); err == nil && rs.Enabled && rs.Domain != "" {
+			route := proxy.Route{
+				ID:         "registry",
+				Hosts:      []string{rs.Domain},
+				Upstreams:  []string{registryUpstream},
+				PanelPaths: []string{registry.TokenPath},
+			}
+			if rs.TLSMode == store.TLSHTTPOnly {
+				route.HTTPOnly = []string{rs.Domain}
+			}
+			cfg.Routes = append(cfg.Routes, route)
+		}
+		if obs, err := st.GetObjectStoreSettings(ctx); err == nil && obs.Enabled && obs.Domain != "" {
+			route := proxy.Route{ID: "object-store", Hosts: []string{obs.Domain}, Upstreams: []string{s3Upstream}}
+			if obs.TLSMode == store.TLSHTTPOnly {
+				route.HTTPOnly = []string{obs.Domain}
+			}
+			cfg.Routes = append(cfg.Routes, route)
+		}
+		return cfg, nil
+	}
+}
+
+func inContainer() bool {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
+}
+
+func panelUpstream(cfg panelconfig.Config) string {
+	if cfg.Proxy.PanelUpstream != "" {
+		return cfg.Proxy.PanelUpstream
+	}
+	_, port, err := net.SplitHostPort(cfg.Addr)
+	if err != nil || port == "" {
+		port = "8080"
+	}
+	if inContainer() {
+		return brand.Slug + ":" + port
+	}
+	return "host.docker.internal:" + port
+}
+
+func registryPort(cfg panelconfig.Config) int {
+	if cfg.RegistryPort > 0 {
+		return cfg.RegistryPort
+	}
+	if !inContainer() {
+		return 5005
+	}
+	return 0
+}
+
+func s3Port(cfg panelconfig.Config) int {
+	if cfg.S3Port > 0 {
+		return cfg.S3Port
+	}
+	if !inContainer() {
+		return 9006
+	}
+	return 0
+}

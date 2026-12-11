@@ -9,6 +9,14 @@ import (
 	"go.laravel.com/db"
 
 	"app/internal/account"
+	"app/internal/database"
+	"app/internal/deploy"
+	"app/internal/executor"
+	"app/internal/gitsource"
+	"app/internal/mail"
+	"app/internal/objectstore"
+	"app/internal/proxy"
+	"app/internal/registry"
 	"app/internal/store"
 	"app/internal/update"
 )
@@ -21,11 +29,40 @@ type Updater interface {
 }
 
 type Services struct {
-	Updater Updater
+	Executor    *executor.Docker
+	Proxy       *proxy.Manager
+	Deployer    *deploy.Service
+	Databases   *database.Service
+	GitSources  *gitsource.Service
+	Registry    *registry.Service
+	ObjectStore *objectstore.Service
+	Mail        *mail.Server
+	Updater     Updater
+
+	cancel context.CancelFunc
 }
 
 func New(env *config.Env, app *laravel.App) Services {
-	return Services{}
+	if env.String("APP_ENV", "") == "testing" {
+		return Services{}
+	}
+	return bootRuntime(env, app)
+}
+
+func (s *Services) Close() error {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.Deployer != nil {
+		s.Deployer.Wait()
+	}
+	if s.Databases != nil {
+		s.Databases.Wait()
+	}
+	if s.Executor != nil {
+		return s.Executor.Close()
+	}
+	return nil
 }
 
 func From(ctx context.Context) *Services {
@@ -69,8 +106,7 @@ func (t laravelTx) QueryRowContext(ctx context.Context, query string, args ...an
 	return t.tx.QueryRowContext(ctx, query, args...)
 }
 
-func (t laravelTx) Commit() error { return t.tx.Commit(t.ctx) }
-
+func (t laravelTx) Commit() error   { return t.tx.Commit(t.ctx) }
 func (t laravelTx) Rollback() error { return t.tx.Rollback(t.ctx) }
 
 func Accounts(ctx context.Context) *account.Service {
