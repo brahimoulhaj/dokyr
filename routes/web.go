@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/activity"
+	"app/handlers/apps"
 	"app/handlers/cliauth"
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
@@ -55,6 +56,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/projects/{id}", projects.Show).Name("projects.show")
 		route.Patch("/projects/{id}", projects.Update).Name("projects.update")
 		route.Delete("/projects/{id}", projects.Destroy).Name("projects.destroy")
+		route.Get("/projects/{id}/new", apps.Create).Name("apps.create")
+		route.Post("/projects/{id}/apps", apps.Store).Name("apps.store")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
