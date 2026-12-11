@@ -29,6 +29,7 @@ import (
 	"app/handlers/search"
 	"app/handlers/sessions"
 	"app/handlers/setup"
+	"app/handlers/storageview"
 	"app/handlers/updates"
 )
 
@@ -75,6 +76,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/mail", mailview.Index).Name("mail.index")
 		route.Get("/mail/server/operation", mailview.Operation).Name("mail.operation")
 		route.Get("/mail/server/operation/log", mailview.OperationLog).Name("mail.operation.log")
+		route.Get("/storage", storageview.Index).Name("storage.index")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
