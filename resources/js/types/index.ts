@@ -26,6 +26,18 @@ export type SidebarData = {
     storage: { enabled: boolean; state: string };
 };
 
+export type UpdatesInfo = {
+    version: string;
+    supported: boolean;
+    reason?: string;
+    available: boolean;
+    latest?: string;
+    latest_image?: string;
+    status: string;
+    error?: string;
+    auto: boolean;
+};
+
 export type SharedProps = {
     name: string;
     version: string;
@@ -35,4 +47,5 @@ export type SharedProps = {
         orgs: Org[];
     };
     sidebar?: SidebarData | null;
+    updates?: UpdatesInfo | null;
 };

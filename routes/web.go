@@ -21,6 +21,7 @@ import (
 	"app/handlers/search"
 	"app/handlers/sessions"
 	"app/handlers/setup"
+	"app/handlers/updates"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -45,6 +46,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", dashboard.Show).Name("dashboard")
 		route.Get("/search", search.Index).Name("search")
+		route.Get("/updates", updates.Show).Name("updates.show")
+		route.Post("/updates/check", updates.Check).Name("updates.check")
+		route.Post("/updates/apply", updates.Apply).Name("updates.apply")
 		route.Get("/onboarding", onboarding.Show).Name("onboarding")
 		route.Post("/onboarding/complete", onboarding.Store).Name("onboarding.complete")
 		route.Post("/logout", sessions.Destroy).Name("logout")

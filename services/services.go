@@ -10,9 +10,19 @@ import (
 
 	"app/internal/account"
 	"app/internal/store"
+	"app/internal/update"
 )
 
-type Services struct{}
+// Updater keeps the panel itself up to date (internal/update).
+type Updater interface {
+	Info() update.Info
+	Check(ctx context.Context) update.Info
+	Apply(ctx context.Context) error
+}
+
+type Services struct {
+	Updater Updater
+}
 
 func New(env *config.Env, app *laravel.App) Services {
 	return Services{}

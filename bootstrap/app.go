@@ -16,6 +16,7 @@ import (
 	"app/database/schema"
 	"app/database/seeders"
 	"app/handlers/setup"
+	"app/handlers/updates"
 	"app/internal/brand"
 	"app/internal/store"
 	"app/jobs"
@@ -73,12 +74,22 @@ func share(r *web.Request) (inertia.Props, error) {
 		return nil, err
 	}
 
+	var updateState any
+	if models.CurrentUser(r) != nil && teams.FromContext(r) != nil {
+		state, err := updates.Current(r)
+		if err != nil {
+			return nil, err
+		}
+		updateState = state
+	}
+
 	return inertia.Props{
 		"name":    config.From(r).App.Name,
 		"version": brand.Version,
 		"status":  r.Session().Get("status"),
 		"auth":    authProps(r),
 		"sidebar": sidebar,
+		"updates": updateState,
 	}, nil
 }
 

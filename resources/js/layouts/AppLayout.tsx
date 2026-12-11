@@ -8,6 +8,7 @@ import { useT } from '@legacy/lib/i18n';
 
 import { CommandPalette } from '@/components/CommandPalette';
 import { Sidebar } from '@/components/Sidebar';
+import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
 import type { SharedProps } from '@/types';
 
@@ -15,7 +16,10 @@ import type { SharedProps } from '@/types';
 // the sidebar stay put and only <main> scrolls. Still to port: the command palette, the
 // update check, the host terminal, the queue menu and the deploy toasts.
 export default function AppLayout({ children }: { children: ReactNode }) {
-    const { name, version, auth, url } = { ...usePage<SharedProps>().props, url: usePage().url };
+    const { name, version, auth, updates, url } = {
+        ...usePage<SharedProps>().props,
+        url: usePage().url,
+    };
     const [picking, setPicking] = useState(false);
     const main = useRef<HTMLElement>(null);
     const t = useT();
@@ -32,7 +36,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     <Link href="/" className="font-pixel text-lg text-accent">
                         {name}
                     </Link>
-                    <span className="text-[10px] text-muted">{version}</span>
+                    <UpdateCheck version={version} updates={updates} />
                 </div>
                 <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 sm:px-4">
                     <CommandPalette />
