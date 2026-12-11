@@ -121,8 +121,8 @@ screen by screen, while:
 - [x] Storage (`/storage`) (`c67f9df`)
 - [x] Registry (`/registry`, `/registry/builtin`) (`2ab3dd4`)
 - [x] Git connections (`/git`) (`9039f29`)
-- [x] Backups (`/backups`, admins)
-- [ ] Cron jobs (`/cron`, admins)
+- [x] Backups (`/backups`, admins) (`8a44aa2`)
+- [x] Cron jobs (`/cron`, admins)
 - [ ] API tokens (`/tokens`, browser session only, never via a token)
 - [ ] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup
 

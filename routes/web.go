@@ -13,6 +13,7 @@ import (
 	"app/handlers/apps"
 	"app/handlers/backups"
 	"app/handlers/cliauth"
+	"app/handlers/cronjobs"
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
 	"app/handlers/databases"
@@ -88,6 +89,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/git", gitsources.Store).Name("git.store")
 		route.Delete("/git/{id}", gitsources.Destroy).Name("git.destroy")
 		route.Get("/backups", backups.Index).Name("backups.index")
+		route.Get("/cron", cronjobs.Index).Name("cron.index")
+		route.Post("/cron", cronjobs.Store).Name("cron.store")
+		route.Patch("/cron/{id}", cronjobs.Update).Name("cron.update")
+		route.Delete("/cron/{id}", cronjobs.Destroy).Name("cron.destroy")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
