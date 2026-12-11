@@ -122,8 +122,7 @@ if [ ! -f "$ENV_FILE" ] || [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
 APP_ENV=production
 APP_URL=$PUBLIC_URL
 SESSION_TABLE=web_sessions
-DB_CONNECTION=sqlite
-DB_DATABASE=$DATA_DIR/panel.db
+DATABASE_URL=sqlite://$DATA_DIR/panel.db
 @@PREFIX@@PUBLIC_URL=$PUBLIC_URL
 EOF
   chmod 600 "$ENV_FILE"

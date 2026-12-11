@@ -73,8 +73,7 @@ WORKDIR /app
 COPY --from=build /out/panel /usr/local/bin/panel
 COPY --from=web /src/public/build /app/public/build
 ENV APP_ENV=production \
-    SESSION_TABLE=web_sessions \
-    DB_CONNECTION=sqlite
+    SESSION_TABLE=web_sessions
 # The data dir defaults to /var/lib/<slug> (internal/brand); the installer mounts it.
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/panel"]
