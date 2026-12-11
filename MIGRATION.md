@@ -102,8 +102,8 @@ screen by screen, while:
 - [x] Settings sub-tabs under Settings in the sidebar (`9be0394`)
 - [x] Command palette (`web/src/components/command-palette.tsx`) (`a9d0639`)
 - [x] Update check and "update available" badge (`update-check.tsx`, `internal/update`) (`b7047d7`)
-- [x] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`)
-- [ ] Live updates: the panel's change hub (`store.Changes`) does not see writes made through Laravel's connection (`FromConn` announces nothing). Pick an approach (Laravel broadcasting/Reverb, or polling) before porting screens that refresh live.
+- [x] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`) (`df674e2`)
+- [x] Live updates: using Laravel broadcasting / Reverb (`events.ResourceChanged` on `private-teams.{org}`, `routes/channels.go`, `resources/js/lib/reverb.ts`)
 - [ ] Host terminal dock (password/passkey unlock, admins only)
 - [ ] Pages for not-yet-ported links: today they 404. Decide whether to proxy or link to the old panel in the meantime.
 

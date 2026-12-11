@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { LanguagePicker } from '@legacy/components/langpicker';
 import { ThemePicker } from '@legacy/components/themepicker';
@@ -12,6 +12,7 @@ import { QueueMenu, type QueueDeployment } from '@/components/QueueMenu';
 import { Sidebar } from '@/components/Sidebar';
 import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
+import { useTeamLiveUpdates } from '@/lib/reverb';
 import type { SharedProps } from '@/types';
 
 // The shell of web/src/components/shell.tsx. The page itself never scrolls: the navbar and
@@ -27,30 +28,30 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     const main = useRef<HTMLElement>(null);
     const t = useT();
 
+    const loadQueue = useCallback(() => {
+        if (!auth.user) return;
+        fetch('/queue', {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' },
+        })
+            .then(async (res) => {
+                if (!res.ok) return null;
+                return (await res.json()) as { deployments?: QueueDeployment[] };
+            })
+            .then((data) => {
+                if (data?.deployments) setDeployments(data.deployments);
+            })
+            .catch(() => undefined);
+    }, [auth.user]);
+
     useEffect(() => {
         if (!auth.user) return;
-        let cancelled = false;
-        const load = () => {
-            fetch('/queue', {
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
-            })
-                .then(async (res) => {
-                    if (!res.ok) return null;
-                    return (await res.json()) as { deployments?: QueueDeployment[] };
-                })
-                .then((data) => {
-                    if (!cancelled && data?.deployments) setDeployments(data.deployments);
-                })
-                .catch(() => undefined);
-        };
-        load();
-        const id = window.setInterval(load, 5000);
-        return () => {
-            cancelled = true;
-            window.clearInterval(id);
-        };
-    }, [auth.user?.id, auth.team?.id]);
+        loadQueue();
+        const id = window.setInterval(loadQueue, 5000);
+        return () => window.clearInterval(id);
+    }, [auth.user?.id, auth.team?.id, loadQueue]);
+
+    useTeamLiveUpdates(auth.team?.id, loadQueue);
 
     // A new page starts at the top of <main>, which is what scrolls.
     useEffect(() => {
