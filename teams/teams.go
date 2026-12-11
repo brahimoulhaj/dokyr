@@ -62,7 +62,9 @@ func (Resolve) Handle(r *web.Request, next web.Next) *web.Response {
 		return res
 	}
 
-	return next(r.WithContext(context.WithValue(r.Context(), contextKey{}, team)))
+	ctx := store.WithOrg(context.WithValue(r.Context(), contextKey{}, team), team.ID)
+
+	return next(r.WithContext(ctx))
 }
 
 // Switch makes orgID the organisation the user acts in. It fails with

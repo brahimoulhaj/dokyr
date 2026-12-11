@@ -94,11 +94,11 @@ screen by screen, while:
 - [x] GitHub login (`/api/auth/github/*`, login methods) (`815eede`)
 - [x] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash) (`7fc80df`)
 - [x] Onboarding (`/onboarding`) (`135a994`)
-- [x] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`) *(OAuth will migrate to Laravel Passport once released)*
+- [x] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`) *(OAuth will migrate to Laravel Passport once released)* (`560f6de`)
 
 ### Phase 2 · Shell, rest
 
-- [ ] Sidebar counts and the recent-projects list (projects, databases, routes, registries, git sources, storage state)
+- [x] Sidebar counts and the recent-projects list (projects, databases, routes, registries, git sources, storage state)
 - [ ] Settings sub-tabs under Settings in the sidebar
 - [ ] Command palette (`web/src/components/command-palette.tsx`)
 - [ ] Update check and "update available" badge (`update-check.tsx`, `internal/update`)

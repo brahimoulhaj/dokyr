@@ -9,6 +9,23 @@ export type User = {
 
 export type Org = { id: string; name: string; status: 'active' | 'suspended' };
 
+export type SidebarProject = {
+    id: string;
+    name: string;
+    app_count: number;
+};
+
+export type SidebarData = {
+    projects_count: number;
+    recent_projects: SidebarProject[];
+    databases_count: number;
+    databases_failing: number;
+    routes_count: number;
+    registries_count: number;
+    git_sources_count: number;
+    storage: { enabled: boolean; state: string };
+};
+
 export type SharedProps = {
     name: string;
     version: string;
@@ -17,4 +34,5 @@ export type SharedProps = {
         team: { id: string; name: string; suspended: boolean } | null;
         orgs: Org[];
     };
+    sidebar?: SidebarData | null;
 };

@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"slices"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -15,6 +17,7 @@ import (
 	"app/database/seeders"
 	"app/handlers/setup"
 	"app/internal/brand"
+	"app/internal/store"
 	"app/jobs"
 	"app/listeners"
 	"app/models"
@@ -65,11 +68,103 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
+	sidebar, err := sidebarProps(r)
+	if err != nil {
+		return nil, err
+	}
+
 	return inertia.Props{
 		"name":    config.From(r).App.Name,
 		"version": brand.Version,
 		"status":  r.Session().Get("status"),
 		"auth":    authProps(r),
+		"sidebar": sidebar,
+	}, nil
+}
+
+func sidebarProps(r *web.Request) (any, error) {
+	if models.CurrentUser(r) == nil || teams.FromContext(r) == nil {
+		return nil, nil
+	}
+
+	st := services.Store(r)
+	projects, err := st.ListProjects(r)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(projects, func(a, b store.Project) int {
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
+	limit := min(len(projects), 5)
+	recent := make([]inertia.Props, limit)
+	for i := range limit {
+		p := projects[i]
+		recent[i] = inertia.Props{
+			"id":        p.ID,
+			"name":      p.Name,
+			"app_count": p.AppCount,
+		}
+	}
+
+	dbs, err := st.ListDBInstances(r)
+	if err != nil {
+		return nil, err
+	}
+	failingDBs := 0
+	for _, d := range dbs {
+		if d.Error != "" {
+			failingDBs++
+		}
+	}
+
+	routes, err := st.AllRoutes(r)
+	if err != nil {
+		return nil, err
+	}
+	hosts := map[string]struct{}{}
+	for _, rt := range routes {
+		hosts[rt.Hostname] = struct{}{}
+	}
+
+	registries, err := st.ListRegistries(r)
+	if err != nil {
+		return nil, err
+	}
+	regSettings, err := st.GetRegistrySettings(r)
+	if err != nil {
+		return nil, err
+	}
+	registryCount := len(registries)
+	if regSettings.Enabled {
+		registryCount++
+	}
+
+	gitSources, err := st.ListGitConnections(r)
+	if err != nil {
+		return nil, err
+	}
+
+	objStore, err := st.GetObjectStoreSettings(r)
+	if err != nil {
+		return nil, err
+	}
+	storageState := "off"
+	if objStore.Enabled {
+		storageState = "running"
+	}
+
+	return inertia.Props{
+		"projects_count":    len(projects),
+		"recent_projects":   recent,
+		"databases_count":   len(dbs),
+		"databases_failing": failingDBs,
+		"routes_count":      len(hosts),
+		"registries_count":  registryCount,
+		"git_sources_count": len(gitSources),
+		"storage": inertia.Props{
+			"enabled": objStore.Enabled,
+			"state":   storageState,
+		},
 	}, nil
 }
 

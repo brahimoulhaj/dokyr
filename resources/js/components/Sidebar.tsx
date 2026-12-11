@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import type { Icon } from '@phosphor-icons/react';
 import { ClockCounterClockwise } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
 import { Database } from '@phosphor-icons/react/dist/csr/Database';
@@ -10,6 +10,7 @@ import { Globe } from '@phosphor-icons/react/dist/csr/Globe';
 import { HardDrives } from '@phosphor-icons/react/dist/csr/HardDrives';
 import { Key } from '@phosphor-icons/react/dist/csr/Key';
 import { Package } from '@phosphor-icons/react/dist/csr/Package';
+import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour';
 import { Timer } from '@phosphor-icons/react/dist/csr/Timer';
 import { Vault } from '@phosphor-icons/react/dist/csr/Vault';
@@ -19,13 +20,18 @@ import { cx } from '@legacy/components/ui';
 import { useT } from '@legacy/lib/i18n';
 
 import { useCan } from '@/lib/can';
+import type { SharedProps, SidebarProject } from '@/types';
+
+const PROJECTS_SHOWN = 5;
 
 /** The sidebar of web/src/components/sidebar.tsx: top-level pages, then Workloads,
  * Infrastructure and System groups. On a phone it is one row of the top-level items. */
 export function Sidebar() {
+    const { sidebar } = usePage<SharedProps>().props;
     const t = useT();
     const ts = t.shell;
     const can = useCan();
+    const recent = sidebar?.recent_projects ?? [];
 
     return (
         <nav
@@ -36,16 +42,76 @@ export function Sidebar() {
             <NavItem href="/activity" icon={ClockCounterClockwise} label={ts.activity} />
 
             <Group label={ts.groupWorkloads}>
-                <NavItem href="/projects" icon={FolderSimple} label={ts.projects} />
-                <NavItem href="/databases" icon={Database} label={ts.databases} />
+                <NavItem
+                    href="/projects"
+                    exact
+                    icon={FolderSimple}
+                    label={ts.projects}
+                    trailing={<Count n={sidebar?.projects_count} />}
+                />
+                {recent.length > 0 && (
+                    <ul className="ms-5 hidden border-s border-line ps-1.5 md:block">
+                        {recent.map((p) => (
+                            <ProjectItem
+                                key={p.id}
+                                project={p}
+                                onNewApp={() => router.visit(`/projects/${p.id}/new`)}
+                            />
+                        ))}
+                        {(sidebar?.projects_count ?? 0) > PROJECTS_SHOWN && (
+                            <li>
+                                <Link href="/projects" className="block px-2 py-1 text-xs text-muted hover:text-fg">
+                                    {ts.allProjects(sidebar!.projects_count)}
+                                </Link>
+                            </li>
+                        )}
+                    </ul>
+                )}
+                <NavItem
+                    href="/databases"
+                    icon={Database}
+                    label={ts.databases}
+                    trailing={
+                        <span className="flex items-center gap-1.5">
+                            {(sidebar?.databases_failing ?? 0) > 0 && (
+                                <Dot tone="danger" title={ts.databasesFailing(sidebar!.databases_failing)} />
+                            )}
+                            <Count n={sidebar?.databases_count} />
+                        </span>
+                    }
+                />
             </Group>
 
             <Group label={ts.groupInfrastructure}>
-                <NavItem href="/routing" icon={Globe} label={t.routing.title} />
+                <NavItem
+                    href="/routing"
+                    icon={Globe}
+                    label={t.routing.title}
+                    trailing={<Count n={sidebar?.routes_count} />}
+                />
                 <NavItem href="/mail" icon={EnvelopeSimple} label={t.mail.title} />
-                <NavItem href="/storage" icon={HardDrives} label={ts.storage} />
-                <NavItem href="/registry" icon={Package} label={ts.registry} />
-                <NavItem href="/git" icon={GitBranch} label={t.settingsGit.title} />
+                <NavItem
+                    href="/storage"
+                    icon={HardDrives}
+                    label={ts.storage}
+                    trailing={
+                        sidebar?.storage && (
+                            <StorageState enabled={sidebar.storage.enabled} state={sidebar.storage.state} />
+                        )
+                    }
+                />
+                <NavItem
+                    href="/registry"
+                    icon={Package}
+                    label={ts.registry}
+                    trailing={<Count n={sidebar?.registries_count} />}
+                />
+                <NavItem
+                    href="/git"
+                    icon={GitBranch}
+                    label={t.settingsGit.title}
+                    trailing={<Count n={sidebar?.git_sources_count} />}
+                />
             </Group>
 
             <Group label={ts.groupSystem}>
@@ -74,7 +140,19 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Each item's icon is drawn outlined, and solid (fill weight) while its page is open.
-function NavItem({ href, icon: ItemIcon, label, exact }: { href: string; icon: Icon; label: string; exact?: boolean }) {
+function NavItem({
+    href,
+    icon: ItemIcon,
+    label,
+    exact,
+    trailing,
+}: {
+    href: string;
+    icon: Icon;
+    label: string;
+    exact?: boolean;
+    trailing?: ReactNode;
+}) {
     const path = usePage().url.split('?')[0];
     const active = exact ? path === href : path === href || path.startsWith(href + '/');
 
@@ -94,6 +172,89 @@ function NavItem({ href, icon: ItemIcon, label, exact }: { href: string; icon: I
                 className={cx('shrink-0', active && 'text-accent')}
             />
             <span className="min-w-0 flex-1 truncate">{label}</span>
+            {trailing && <span className="hidden shrink-0 md:inline-flex">{trailing}</span>}
         </Link>
+    );
+}
+
+function ProjectItem({ project: p, onNewApp }: { project: SidebarProject; onNewApp: () => void }) {
+    const path = usePage().url.split('?')[0];
+    const href = `/projects/${p.id}`;
+    const active = path === href || path.startsWith(href + '/');
+    const ts = useT().shell;
+
+    return (
+        <li className="group relative">
+            <Link
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                className={cx(
+                    'flex items-center gap-2 px-2 py-1 text-xs hover:text-fg',
+                    active ? 'text-fg' : 'text-muted',
+                )}
+            >
+                <Dot tone={p.app_count > 0 ? 'ok' : 'idle'} />
+                <span className={cx('min-w-0 flex-1 truncate', active && 'text-accent')}>{p.name}</span>
+                <span className="shrink-0 tabular-nums text-muted/70 group-focus-within:opacity-0 group-hover:opacity-0">
+                    {p.app_count}
+                </span>
+            </Link>
+            <AddButton label={ts.newAppIn(p.name)} onClick={onNewApp} />
+        </li>
+    );
+}
+
+function Count({ n }: { n: number | undefined }) {
+    if (n === undefined) return null;
+    return (
+        <span className="min-w-5 border border-line px-1 text-center text-[10px] leading-4 tabular-nums text-muted">
+            {n}
+        </span>
+    );
+}
+
+function Dot({ tone, title }: { tone: 'ok' | 'warn' | 'danger' | 'idle'; title?: string }) {
+    const color = {
+        ok: 'bg-accent',
+        warn: 'bg-warn',
+        danger: 'bg-danger',
+        idle: 'bg-line-strong',
+    }[tone];
+    return (
+        <span
+            role={title ? 'img' : undefined}
+            aria-label={title}
+            title={title}
+            aria-hidden={!title}
+            className={cx('size-1.5 shrink-0 rounded-full', color)}
+        />
+    );
+}
+
+function StorageState({ enabled, state }: { enabled: boolean; state: string }) {
+    const ts = useT().shell;
+    const running = enabled && state === 'running';
+    return (
+        <span className="flex items-center gap-1.5 text-[10px] text-muted">
+            <Dot tone={running ? 'ok' : enabled ? 'warn' : 'idle'} />
+            {running ? ts.on : enabled ? state || ts.starting : ts.off}
+        </span>
+    );
+}
+
+function AddButton({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            aria-label={label}
+            title={label}
+            className={cx(
+                'absolute inset-y-0 end-0 hidden items-center px-2 text-muted opacity-0 group-hover:opacity-100 hover:text-accent focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-accent md:flex',
+                className,
+            )}
+        >
+            <Plus aria-hidden size={12} weight="bold" />
+        </button>
     );
 }
