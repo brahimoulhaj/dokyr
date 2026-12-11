@@ -109,8 +109,8 @@ screen by screen, while:
 
 ### Phase 3 · Screens (one commit each, with role tests)
 
-- [x] Overview (`/`, `handlers/dashboard`, `resources/js/pages/Dashboard.tsx`)
-- [ ] Activity (`/activity`)
+- [x] Overview (`/`, `handlers/dashboard`, `resources/js/pages/Dashboard.tsx`) (`1b35a89`)
+- [x] Activity (`/activity`)
 - [ ] Projects list (`/projects`) and new project
 - [ ] Project (`/projects/{id}`)
 - [ ] New app (`/projects/{id}/new`), templates, sources
