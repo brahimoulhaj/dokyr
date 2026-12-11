@@ -1,14 +1,15 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { Sheet, SheetActions } from '@/components/sheet';
 import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
 import AppLayout from '@/layouts/AppLayout';
 import { useCan } from '@/lib/can';
-import { appStatus, timeAgo } from '@/lib/format';
+import { appSource, appStatus, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { SharedProps } from '@/types';
 
-const appTabs = ['deployments', 'logs', 'environment', 'mounts', 'processes', 'health', 'routing', 'settings'] as const;
+const appTabs = ['overview', 'deployments', 'routing', 'logs', 'metrics', 'terminal', 'settings'] as const;
 type AppTab = (typeof appTabs)[number];
 
 type MountItem = {
@@ -96,6 +97,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
 
     const [busy, setBusy] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [addingRoute, setAddingRoute] = useState(false);
     const [activeLogDep, setActiveLogDep] = useState<string | null>(null);
     const [depLogLines, setDepLogLines] = useState<string[]>([]);
     const [containerLogLines, setContainerLogLines] = useState<string[]>([]);
@@ -103,6 +105,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     const logEndRef = useRef<HTMLDivElement>(null);
 
     const isDeploying = deployments.some((d) => d.status === 'queued' || d.status === 'running');
+    const deployed = !!app.current_deployment_id;
     const state = appStatus(
         {
             source_type: app.source_type,
@@ -115,8 +118,11 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
         },
         isDeploying,
     );
+    const mainRoute = routes.find((r) => !r.hostname.startsWith('*.'));
+    const mainUrl = mainRoute
+        ? `https://${mainRoute.hostname}${mainRoute.path && mainRoute.path !== '/' ? mainRoute.path : ''}`
+        : null;
 
-    // Stream selected deployment log via SSE.
     useEffect(() => {
         if (!activeLogDep) {
             setDepLogLines([]);
@@ -135,7 +141,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
         return () => es.close();
     }, [activeLogDep]);
 
-    // Stream live container logs when Logs tab is active.
     useEffect(() => {
         if (tab !== 'logs') return;
         setContainerLogLines([]);
@@ -173,7 +178,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
         cpu_limit: app.cpu_limit,
         memory_mb: app.memory_mb,
     });
-
     function saveSettings(e: FormEvent) {
         e.preventDefault();
         settingsForm.patch(base);
@@ -185,7 +189,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     function saveEnvironment(e: FormEvent) {
         e.preventDefault();
         setBusy('env');
-        router.put(`${base}/environment`, { raw: envRaw }, { onFinish: () => setBusy(null) });
+        router.put(`${base}/environment`, { raw: envRaw }, { preserveScroll: true, onFinish: () => setBusy(null) });
     }
 
     // Mounts form
@@ -204,6 +208,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
             `${base}/mounts`,
             { mounts: next },
             {
+                preserveScroll: true,
                 onSuccess: () => {
                     setMountSource('');
                     setMountTarget('');
@@ -215,7 +220,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     function removeMount(idx: number) {
         const next = (app.mounts ?? []).filter((_, i) => i !== idx);
         setBusy('mounts');
-        router.put(`${base}/mounts`, { mounts: next }, { onFinish: () => setBusy(null) });
+        router.put(`${base}/mounts`, { mounts: next }, { preserveScroll: true, onFinish: () => setBusy(null) });
     }
 
     // Processes form
@@ -230,6 +235,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
             `${base}/processes`,
             { processes: next },
             {
+                preserveScroll: true,
                 onSuccess: () => {
                     setProcName('');
                     setProcCmd('');
@@ -241,7 +247,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     function removeProcess(name: string) {
         const next = (app.processes ?? []).filter((p) => p.name !== name);
         setBusy('processes');
-        router.put(`${base}/processes`, { processes: next }, { onFinish: () => setBusy(null) });
+        router.put(`${base}/processes`, { processes: next }, { preserveScroll: true, onFinish: () => setBusy(null) });
     }
 
     // Health check form
@@ -257,7 +263,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     });
     function saveHealth(e: FormEvent) {
         e.preventDefault();
-        hcForm.put(`${base}/health`);
+        hcForm.put(`${base}/health`, { preserveScroll: true });
     }
 
     // Routing form
@@ -265,11 +271,14 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     function addRoute(e: FormEvent) {
         e.preventDefault();
         routeForm.post(`${base}/routes`, {
-            onSuccess: () => routeForm.reset(),
+            onSuccess: () => {
+                setAddingRoute(false);
+                routeForm.reset();
+            },
         });
     }
     function removeRoute(id: string) {
-        router.delete(`${base}/routes/${id}`);
+        router.delete(`${base}/routes/${id}`, { preserveScroll: true });
     }
 
     function removeApp() {
@@ -280,17 +289,17 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
     }
 
     const tabLabels: Record<AppTab, string> = {
-        deployments: 'Deployments',
-        logs: 'Logs',
-        environment: 'Environment',
-        mounts: 'Mounts',
-        processes: 'Processes',
-        health: 'Health check',
-        routing: t.routing.title,
-        settings: t.common.settings,
+        overview: t.app.tabs.overview,
+        deployments: t.app.tabs.deployments,
+        routing: t.app.tabs.routing,
+        logs: t.app.tabs.logs,
+        metrics: t.app.tabs.metrics,
+        terminal: t.terminal.title,
+        settings: t.app.tabs.settings,
     };
 
     const settingsError = settingsForm.errors.name ?? settingsForm.errors.image ?? settingsForm.errors.port;
+    const latest = deployments[0];
 
     return (
         <div className="space-y-6">
@@ -309,51 +318,78 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                         <span className="text-fg">{app.name}</span>
                     </nav>
                 }
-                title={app.name}
+                title={
+                    <>
+                        {app.name} <Badge tone={state.tone}>{state.label}</Badge>
+                    </>
+                }
                 subtitle={
-                    <span className="flex flex-wrap items-center gap-2">
-                        <Badge tone={state.tone}>{state.label}</Badge>
-                        {app.needs_redeploy && <Badge tone="warn">Changes pending redeploy</Badge>}
-                        <span dir="ltr" className="font-mono text-xs">
-                            {app.source_type === 'git'
-                                ? `${app.git_repository} (${app.git_branch})`
-                                : app.image || app.source_type}
-                        </span>
-                    </span>
+                    <>
+                        <span className="block">{appSource(app)}</span>
+                        {mainUrl && (
+                            <a
+                                href={mainUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={t.app.primaryDomain}
+                                className="mt-1 inline-flex max-w-full items-center gap-1.5 text-accent hover:underline"
+                                dir="ltr"
+                            >
+                                <span className="[overflow-wrap:anywhere]">{mainUrl.replace(/^https?:\/\//, '')}</span>
+                                <span aria-hidden="true">↗</span>
+                            </a>
+                        )}
+                    </>
                 }
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button disabled={busy !== null} onClick={() => runAction('deploy', `${base}/deploy`)}>
-                            {busy === 'deploy' ? 'Deploying…' : app.current_deployment_id ? 'Redeploy' : 'Deploy'}
-                        </Button>
-                        {app.current_deployment_id &&
-                            (app.desired_state === 'stopped' ? (
+                    <>
+                        {app.needs_redeploy && !isDeploying && (
+                            <span
+                                title={t.app.pendingChangesHint}
+                                className="inline-flex items-center gap-1.5 text-xs text-warn"
+                            >
+                                <span aria-hidden className="size-1.5 rounded-full bg-warn" />
+                                {t.app.pendingChanges}
+                            </span>
+                        )}
+                        {deployed && app.desired_state === 'running' && (
+                            <>
                                 <Button
                                     variant="ghost"
-                                    disabled={busy !== null}
-                                    onClick={() => runAction('start', `${base}/start`)}
+                                    disabled={busy !== null || isDeploying}
+                                    onClick={() => runAction('restart', `${base}/restart`)}
                                 >
-                                    Start
+                                    {t.app.restart}
                                 </Button>
-                            ) : (
-                                <>
-                                    <Button
-                                        variant="ghost"
-                                        disabled={busy !== null}
-                                        onClick={() => runAction('restart', `${base}/restart`)}
-                                    >
-                                        Restart
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        disabled={busy !== null}
-                                        onClick={() => runAction('stop', `${base}/stop`)}
-                                    >
-                                        Stop
-                                    </Button>
-                                </>
-                            ))}
-                    </div>
+                                <Button
+                                    variant="ghost"
+                                    disabled={busy !== null || isDeploying}
+                                    onClick={() => runAction('stop', `${base}/stop`)}
+                                >
+                                    {t.app.stop}
+                                </Button>
+                            </>
+                        )}
+                        {deployed && app.desired_state === 'stopped' && (
+                            <Button
+                                variant="ghost"
+                                disabled={busy !== null || isDeploying}
+                                onClick={() => runAction('start', `${base}/start`)}
+                            >
+                                {t.app.start}
+                            </Button>
+                        )}
+                        <Button
+                            disabled={busy !== null || isDeploying}
+                            onClick={() => runAction('deploy', `${base}/deploy`)}
+                        >
+                            {busy === 'deploy' || isDeploying
+                                ? t.app.deploying
+                                : deployed
+                                  ? t.app.redeploy
+                                  : t.app.deploy}
+                        </Button>
+                    </>
                 }
             />
 
@@ -361,27 +397,128 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                 <ErrorNote>{status.replace('deploy-error: ', '')}</ErrorNote>
             )}
 
-            <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={app.name}>
+            <nav className="flex gap-4 overflow-x-auto border-b border-line" aria-label={app.name}>
                 {appTabs.map((name) => (
                     <Link
                         key={name}
                         href={`${base}?tab=${name}`}
-                        className={cx(
-                            'border-b-2 px-3 py-1.5 text-sm whitespace-nowrap',
-                            name === tab ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
-                        )}
                         aria-current={name === tab ? 'page' : undefined}
+                        className={cx(
+                            'border-b-2 px-1 py-2 text-sm whitespace-nowrap',
+                            name === tab ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-fg',
+                        )}
                     >
                         {tabLabels[name]}
                     </Link>
                 ))}
             </nav>
 
+            {tab === 'overview' && (
+                <div className="grid gap-6 lg:grid-cols-2">
+                    <Panel title={t.app.tabs.overview}>
+                        <dl className="grid gap-4 p-4 text-sm sm:grid-cols-2">
+                            <div>
+                                <dt className="text-xs text-muted">Source</dt>
+                                <dd dir="ltr" className="mt-1 truncate font-mono text-xs">
+                                    {appSource(app)}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted">Port</dt>
+                                <dd dir="ltr" className="mt-1 font-mono text-xs">
+                                    {app.port}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted">Environment</dt>
+                                <dd className="mt-1 text-xs text-muted">
+                                    {app.environment.length} variables ·{' '}
+                                    <Link href={`${base}?tab=settings`} className="text-accent hover:underline">
+                                        Edit
+                                    </Link>
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted">Mounts / Processes</dt>
+                                <dd className="mt-1 text-xs text-muted">
+                                    {app.mounts.length} mounts · {app.processes.length} processes
+                                </dd>
+                            </div>
+                        </dl>
+                    </Panel>
+
+                    <Panel
+                        title={t.app.tabs.deployments}
+                        actions={
+                            <Link href={`${base}?tab=deployments`} className="text-xs text-accent hover:underline">
+                                View all
+                            </Link>
+                        }
+                    >
+                        {latest ? (
+                            <div className="flex items-center justify-between gap-3 p-4 text-sm">
+                                <div>
+                                    <span className="font-mono text-xs">
+                                        {latest.commit_sha
+                                            ? latest.commit_sha.slice(0, 7)
+                                            : latest.image || latest.id.slice(0, 8)}
+                                    </span>
+                                    <span className="ms-2 text-xs text-muted">{timeAgo(latest.created_at)}</span>
+                                    {latest.error && <p className="mt-1 text-xs text-danger">{latest.error}</p>}
+                                </div>
+                                <Badge
+                                    tone={
+                                        latest.status === 'succeeded'
+                                            ? 'accent'
+                                            : latest.status === 'failed'
+                                              ? 'danger'
+                                              : 'warn'
+                                    }
+                                >
+                                    {latest.status}
+                                </Badge>
+                            </div>
+                        ) : (
+                            <Empty title={t.lists.neverDeployed} />
+                        )}
+                    </Panel>
+
+                    <Panel
+                        title={t.routing.title}
+                        actions={
+                            <Link href={`${base}?tab=routing`} className="text-xs text-accent hover:underline">
+                                Manage
+                            </Link>
+                        }
+                    >
+                        {routes.length === 0 ? (
+                            <Empty title={t.routing.appNone}>{t.routing.appNoneHint}</Empty>
+                        ) : (
+                            <ul className="divide-y divide-line text-sm">
+                                {routes.map((rt) => (
+                                    <li key={rt.id} className="px-4 py-3 text-accent" dir="ltr">
+                                        <a
+                                            href={`https://${rt.hostname}${rt.path && rt.path !== '/' ? rt.path : ''}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="hover:underline"
+                                        >
+                                            {rt.hostname}
+                                            {rt.path && rt.path !== '/' ? rt.path : ''} ↗
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </Panel>
+                </div>
+            )}
+
             {tab === 'deployments' && (
                 <div className="space-y-4">
-                    <Panel title="Deployments">
+                    <Panel title={t.app.tabs.deployments}>
                         {deployments.length === 0 ? (
-                            <Empty title={t.lists.neverDeployed}>Click Deploy above to build and start this app.</Empty>
+                            <Empty title={t.lists.neverDeployed} />
                         ) : (
                             <ul className="divide-y divide-line">
                                 {deployments.map((d) => {
@@ -421,7 +558,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                                     variant="ghost"
                                                     onClick={() => setActiveLogDep(activeLogDep === d.id ? null : d.id)}
                                                 >
-                                                    {activeLogDep === d.id ? 'Hide log' : 'Log'}
+                                                    {activeLogDep === d.id ? t.common.close : 'Log'}
                                                 </Button>
                                                 {active && (
                                                     <Button
@@ -430,7 +567,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                                             runAction('cancel', `${base}/deployments/${d.id}/cancel`)
                                                         }
                                                     >
-                                                        Cancel
+                                                        {t.common.cancel}
                                                     </Button>
                                                 )}
                                                 {rollback_targets?.[d.id] && (
@@ -459,7 +596,7 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                             title={`Deployment log (${activeLogDep.slice(0, 10)})`}
                             actions={
                                 <Button variant="ghost" onClick={() => setActiveLogDep(null)}>
-                                    Close
+                                    {t.common.close}
                                 </Button>
                             }
                         >
@@ -475,9 +612,76 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                 </div>
             )}
 
+            {tab === 'routing' && (
+                <>
+                    <Panel
+                        title={t.routing.title}
+                        actions={<Button onClick={() => setAddingRoute(true)}>Add route</Button>}
+                    >
+                        {routes.length === 0 ? (
+                            <Empty title={t.routing.appNone}>{t.routing.appNoneHint}</Empty>
+                        ) : (
+                            <ul className="divide-y divide-line text-sm">
+                                {routes.map((rt) => (
+                                    <li key={rt.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                                        <a
+                                            href={`https://${rt.hostname}${rt.path && rt.path !== '/' ? rt.path : ''}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-accent hover:underline"
+                                            dir="ltr"
+                                        >
+                                            {rt.hostname}
+                                            {rt.path && rt.path !== '/' ? rt.path : ''} ↗
+                                        </a>
+                                        {can.remove && (
+                                            <ConfirmButton
+                                                label={t.common.remove}
+                                                confirm={t.common.yesRemove}
+                                                onConfirm={() => removeRoute(rt.id)}
+                                            />
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </Panel>
+                    <Sheet open={addingRoute} onOpenChange={setAddingRoute} title="Add route">
+                        <form onSubmit={addRoute} className="space-y-5 p-5">
+                            <Field
+                                label="Hostname"
+                                name="hostname"
+                                dir="ltr"
+                                required
+                                autoFocus
+                                placeholder="app.example.com"
+                                value={routeForm.data.hostname}
+                                onChange={(e) => routeForm.setData('hostname', e.target.value)}
+                            />
+                            <Field
+                                label="Path"
+                                name="path"
+                                dir="ltr"
+                                value={routeForm.data.path}
+                                onChange={(e) => routeForm.setData('path', e.target.value)}
+                            />
+                            {routeForm.errors.hostname && <ErrorNote>{routeForm.errors.hostname}</ErrorNote>}
+                            <SheetActions>
+                                <Button type="submit" disabled={routeForm.processing}>
+                                    {routeForm.processing ? t.common.saving : t.common.save}
+                                </Button>
+                                <Button type="button" variant="ghost" onClick={() => setAddingRoute(false)}>
+                                    {t.common.cancel}
+                                </Button>
+                            </SheetActions>
+                        </form>
+                    </Sheet>
+                </>
+            )}
+
             {tab === 'logs' && (
                 <Panel
-                    title="Live container logs"
+                    title={t.app.tabs.logs}
                     actions={
                         app.processes.length > 0 ? (
                             <select
@@ -505,52 +709,122 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                 </Panel>
             )}
 
-            {tab === 'environment' && (
-                <Panel
-                    title="Environment variables"
-                    actions={
-                        <Button variant="ghost" onClick={() => setShowEnvValues((v) => !v)}>
-                            {showEnvValues ? 'Mask values' : 'Edit / reveal'}
-                        </Button>
-                    }
-                >
-                    {!showEnvValues ? (
-                        app.environment.length === 0 ? (
-                            <Empty title="No environment variables">
-                                Click “Edit / reveal” to add KEY=VALUE pairs.
-                            </Empty>
-                        ) : (
-                            <ul className="divide-y divide-line font-mono text-xs">
-                                {app.environment.map((item) => (
-                                    <li key={item.key} className="px-4 py-2.5 text-fg">
-                                        {item.key}=••••••••
-                                    </li>
-                                ))}
-                            </ul>
-                        )
-                    ) : (
-                        <form onSubmit={saveEnvironment} className="space-y-4 p-5">
-                            <textarea
-                                dir="ltr"
-                                rows={10}
-                                value={envRaw}
-                                onChange={(e) => setEnvRaw(e.target.value)}
-                                placeholder="KEY=value"
-                                className="w-full border border-line bg-bg p-3 font-mono text-xs text-fg"
-                            />
-                            {status === 'env-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
-                            <Button type="submit" disabled={busy === 'env'}>
-                                {busy === 'env' ? t.common.saving : t.common.save}
-                            </Button>
-                        </form>
-                    )}
+            {(tab === 'metrics' || tab === 'terminal') && (
+                <Panel title={tabLabels[tab]}>
+                    <p className="p-5 text-xs text-muted">
+                        {tab === 'metrics'
+                            ? 'Live container CPU, memory, and network charts appear here once the container is running.'
+                            : 'Interactive container shell connects once the app container is running.'}
+                    </p>
                 </Panel>
             )}
 
-            {tab === 'mounts' && (
-                <div className="space-y-4">
-                    <Panel title="Add mount">
-                        <form onSubmit={addMount} className="flex max-w-2xl flex-wrap items-end gap-3 p-4">
+            {tab === 'settings' && (
+                <div className="space-y-6">
+                    <Panel title={t.common.settings}>
+                        <form onSubmit={saveSettings} className="max-w-lg space-y-4 p-5">
+                            <Field
+                                label={t.common.name}
+                                name="name"
+                                required
+                                maxLength={64}
+                                value={settingsForm.data.name}
+                                onChange={(e) => settingsForm.setData('name', e.target.value)}
+                            />
+                            <Field
+                                label="Image"
+                                name="image"
+                                dir="ltr"
+                                value={settingsForm.data.image}
+                                onChange={(e) => settingsForm.setData('image', e.target.value)}
+                            />
+                            <Field
+                                label="Port"
+                                name="port"
+                                dir="ltr"
+                                type="number"
+                                min={0}
+                                max={65535}
+                                value={String(settingsForm.data.port)}
+                                onChange={(e) => settingsForm.setData('port', Number(e.target.value) || 0)}
+                            />
+                            <Field
+                                label="Start command"
+                                name="start_command"
+                                dir="ltr"
+                                value={settingsForm.data.start_command}
+                                onChange={(e) => settingsForm.setData('start_command', e.target.value)}
+                            />
+                            <div className="grid grid-cols-2 gap-3">
+                                <Field
+                                    label="CPU limit (0 = unlimited)"
+                                    name="cpu_limit"
+                                    type="number"
+                                    step="0.5"
+                                    min={0}
+                                    value={String(settingsForm.data.cpu_limit)}
+                                    onChange={(e) => settingsForm.setData('cpu_limit', Number(e.target.value) || 0)}
+                                />
+                                <Field
+                                    label="Memory limit MB (0 = unlimited)"
+                                    name="memory_mb"
+                                    type="number"
+                                    min={0}
+                                    value={String(settingsForm.data.memory_mb)}
+                                    onChange={(e) => settingsForm.setData('memory_mb', Number(e.target.value) || 0)}
+                                />
+                            </div>
+                            {settingsError && <ErrorNote>{settingsError}</ErrorNote>}
+                            {status === 'app-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
+                            <Button type="submit" disabled={settingsForm.processing}>
+                                {settingsForm.processing ? t.common.saving : t.common.save}
+                            </Button>
+                        </form>
+                    </Panel>
+
+                    <Panel
+                        title="Environment"
+                        actions={
+                            <Button variant="ghost" onClick={() => setShowEnvValues((v) => !v)}>
+                                {showEnvValues ? 'Mask values' : 'Edit / reveal'}
+                            </Button>
+                        }
+                    >
+                        {!showEnvValues ? (
+                            app.environment.length === 0 ? (
+                                <Empty title="No environment variables" />
+                            ) : (
+                                <ul className="divide-y divide-line font-mono text-xs">
+                                    {app.environment.map((item) => (
+                                        <li key={item.key} className="px-4 py-2.5 text-fg">
+                                            {item.key}=••••••••
+                                        </li>
+                                    ))}
+                                </ul>
+                            )
+                        ) : (
+                            <form onSubmit={saveEnvironment} className="space-y-4 p-5">
+                                <textarea
+                                    dir="ltr"
+                                    rows={8}
+                                    value={envRaw}
+                                    onChange={(e) => setEnvRaw(e.target.value)}
+                                    placeholder="KEY=value"
+                                    className="w-full border border-line bg-bg p-3 font-mono text-xs text-fg"
+                                />
+                                {status === 'env-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
+                                <Button type="submit" disabled={busy === 'env'}>
+                                    {busy === 'env' ? t.common.saving : t.common.save}
+                                </Button>
+                            </form>
+                        )}
+                    </Panel>
+
+                    <Panel title="Mounts">
+                        <form
+                            onSubmit={addMount}
+                            className="flex max-w-2xl flex-wrap items-end gap-3 border-b border-line p-4"
+                        >
                             <label className="block space-y-1 text-xs text-muted">
                                 <span>Type</span>
                                 <select
@@ -567,7 +841,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                     label={mountType === 'bind' ? 'Host path' : 'Volume name'}
                                     name="source"
                                     dir="ltr"
-                                    placeholder={mountType === 'bind' ? '/srv/data' : 'wp-content'}
                                     value={mountSource}
                                     onChange={(e) => setMountSource(e.target.value)}
                                 />
@@ -577,7 +850,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                     label="Container path"
                                     name="target"
                                     dir="ltr"
-                                    placeholder="/var/www/html/wp-content"
                                     value={mountTarget}
                                     onChange={(e) => setMountTarget(e.target.value)}
                                 />
@@ -586,8 +858,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                 Add
                             </Button>
                         </form>
-                    </Panel>
-                    <Panel title="Configured mounts">
                         {app.mounts.length === 0 ? (
                             <Empty title="No mounts configured" />
                         ) : (
@@ -605,13 +875,12 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                             </ul>
                         )}
                     </Panel>
-                </div>
-            )}
 
-            {tab === 'processes' && (
-                <div className="space-y-4">
-                    <Panel title="Add extra process">
-                        <form onSubmit={addProcess} className="flex max-w-2xl flex-wrap items-end gap-3 p-4">
+                    <Panel title="Processes">
+                        <form
+                            onSubmit={addProcess}
+                            className="flex max-w-2xl flex-wrap items-end gap-3 border-b border-line p-4"
+                        >
                             <div className="min-w-[8rem] flex-1">
                                 <Field
                                     label="Process name"
@@ -636,8 +905,6 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                                 Add
                             </Button>
                         </form>
-                    </Panel>
-                    <Panel title="Configured processes">
                         {app.processes.length === 0 ? (
                             <Empty title="No extra processes configured" />
                         ) : (
@@ -655,231 +922,89 @@ export default function AppShow({ tab, project, app, deployments, rollback_targe
                             </ul>
                         )}
                     </Panel>
-                </div>
-            )}
 
-            {tab === 'health' && (
-                <Panel title="Health check">
-                    <form onSubmit={saveHealth} className="max-w-lg space-y-4 p-5">
-                        <label className="block space-y-1 text-xs text-muted">
-                            <span>Type</span>
-                            <select
-                                value={hcForm.data.type}
-                                onChange={(e) => hcForm.setData('type', e.target.value)}
-                                className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg"
-                            >
-                                <option value="tcp">TCP (port accepts connections)</option>
-                                <option value="http">HTTP (GET path returns 2xx/3xx)</option>
-                                <option value="running">Running (container stays up)</option>
-                            </select>
-                        </label>
-                        {hcForm.data.type === 'http' && (
-                            <Field
-                                label="HTTP Path"
-                                name="path"
-                                dir="ltr"
-                                value={hcForm.data.path}
-                                onChange={(e) => hcForm.setData('path', e.target.value)}
-                            />
-                        )}
-                        <div className="grid grid-cols-2 gap-3">
-                            <Field
-                                label="Interval (s)"
-                                name="interval"
-                                type="number"
-                                min={1}
-                                value={String(hcForm.data.interval)}
-                                onChange={(e) => hcForm.setData('interval', Number(e.target.value) || 2)}
-                            />
-                            <Field
-                                label="Timeout (s)"
-                                name="timeout"
-                                type="number"
-                                min={1}
-                                value={String(hcForm.data.timeout)}
-                                onChange={(e) => hcForm.setData('timeout', Number(e.target.value) || 5)}
-                            />
-                            <Field
-                                label="Retries"
-                                name="retries"
-                                type="number"
-                                min={1}
-                                value={String(hcForm.data.retries)}
-                                onChange={(e) => hcForm.setData('retries', Number(e.target.value) || 3)}
-                            />
-                            <Field
-                                label="Start period (s)"
-                                name="start_period"
-                                type="number"
-                                min={0}
-                                value={String(hcForm.data.start_period)}
-                                onChange={(e) => hcForm.setData('start_period', Number(e.target.value) || 0)}
-                            />
-                        </div>
-                        {status === 'health-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
-                        <Button type="submit" disabled={hcForm.processing}>
-                            {hcForm.processing ? t.common.saving : t.common.save}
-                        </Button>
-                    </form>
-                </Panel>
-            )}
-
-            {tab === 'routing' && (
-                <div className="space-y-4">
-                    <Panel title="Add domain / route">
-                        <form onSubmit={addRoute} className="flex max-w-2xl flex-wrap items-end gap-3 p-4">
-                            <div className="min-w-[14rem] flex-1">
+                    <Panel title="Health check">
+                        <form onSubmit={saveHealth} className="max-w-lg space-y-4 p-5">
+                            <label className="block space-y-1 text-xs text-muted">
+                                <span>Type</span>
+                                <select
+                                    value={hcForm.data.type}
+                                    onChange={(e) => hcForm.setData('type', e.target.value)}
+                                    className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg"
+                                >
+                                    <option value="tcp">TCP (port accepts connections)</option>
+                                    <option value="http">HTTP (GET path returns 2xx/3xx)</option>
+                                    <option value="running">Running (container stays up)</option>
+                                </select>
+                            </label>
+                            {hcForm.data.type === 'http' && (
                                 <Field
-                                    label="Hostname"
-                                    name="hostname"
-                                    dir="ltr"
-                                    required
-                                    placeholder="app.example.com"
-                                    value={routeForm.data.hostname}
-                                    onChange={(e) => routeForm.setData('hostname', e.target.value)}
-                                />
-                            </div>
-                            <div className="w-36">
-                                <Field
-                                    label="Path"
+                                    label="HTTP Path"
                                     name="path"
                                     dir="ltr"
-                                    value={routeForm.data.path}
-                                    onChange={(e) => routeForm.setData('path', e.target.value)}
+                                    value={hcForm.data.path}
+                                    onChange={(e) => hcForm.setData('path', e.target.value)}
+                                />
+                            )}
+                            <div className="grid grid-cols-2 gap-3">
+                                <Field
+                                    label="Interval (s)"
+                                    name="interval"
+                                    type="number"
+                                    min={1}
+                                    value={String(hcForm.data.interval)}
+                                    onChange={(e) => hcForm.setData('interval', Number(e.target.value) || 2)}
+                                />
+                                <Field
+                                    label="Timeout (s)"
+                                    name="timeout"
+                                    type="number"
+                                    min={1}
+                                    value={String(hcForm.data.timeout)}
+                                    onChange={(e) => hcForm.setData('timeout', Number(e.target.value) || 5)}
                                 />
                             </div>
-                            <Button type="submit" disabled={routeForm.processing}>
-                                Add route
+                            {status === 'health-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
+                            <Button type="submit" disabled={hcForm.processing}>
+                                {hcForm.processing ? t.common.saving : t.common.save}
                             </Button>
-                            {routeForm.errors.hostname && (
-                                <div className="w-full">
-                                    <ErrorNote>{routeForm.errors.hostname}</ErrorNote>
-                                </div>
-                            )}
                         </form>
                     </Panel>
-                    <Panel title={t.routing.title}>
-                        {routes.length === 0 ? (
-                            <Empty title={t.routing.appNone}>{t.routing.appNoneHint}</Empty>
-                        ) : (
-                            <ul className="divide-y divide-line text-sm">
-                                {routes.map((rt) => (
-                                    <li key={rt.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                                        <span className="text-accent" dir="ltr">
-                                            {rt.hostname}
-                                            {rt.path && rt.path !== '/' ? rt.path : ''}
-                                        </span>
-                                        {can.remove && (
-                                            <ConfirmButton
-                                                label={t.common.remove}
-                                                confirm={t.common.yesRemove}
-                                                onConfirm={() => removeRoute(rt.id)}
-                                            />
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </Panel>
-                </div>
-            )}
 
-            {tab === 'settings' && (
-                <div className="space-y-6">
-                    <Panel title={t.common.settings}>
-                        <div className="divide-y divide-line">
-                            <form onSubmit={saveSettings} className="max-w-lg space-y-4 p-5">
-                                <Field
-                                    label={t.common.name}
-                                    name="name"
-                                    required
-                                    maxLength={64}
-                                    value={settingsForm.data.name}
-                                    onChange={(e) => settingsForm.setData('name', e.target.value)}
-                                />
-                                <Field
-                                    label="Image"
-                                    name="image"
-                                    dir="ltr"
-                                    value={settingsForm.data.image}
-                                    onChange={(e) => settingsForm.setData('image', e.target.value)}
-                                />
-                                <Field
-                                    label="Port"
-                                    name="port"
-                                    dir="ltr"
-                                    type="number"
-                                    min={0}
-                                    max={65535}
-                                    value={String(settingsForm.data.port)}
-                                    onChange={(e) => settingsForm.setData('port', Number(e.target.value) || 0)}
-                                />
-                                <Field
-                                    label="Start command"
-                                    name="start_command"
-                                    dir="ltr"
-                                    value={settingsForm.data.start_command}
-                                    onChange={(e) => settingsForm.setData('start_command', e.target.value)}
-                                />
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Field
-                                        label="CPU limit (0 = unlimited)"
-                                        name="cpu_limit"
-                                        type="number"
-                                        step="0.5"
-                                        min={0}
-                                        value={String(settingsForm.data.cpu_limit)}
-                                        onChange={(e) => settingsForm.setData('cpu_limit', Number(e.target.value) || 0)}
-                                    />
-                                    <Field
-                                        label="Memory limit MB (0 = unlimited)"
-                                        name="memory_mb"
-                                        type="number"
-                                        min={0}
-                                        value={String(settingsForm.data.memory_mb)}
-                                        onChange={(e) => settingsForm.setData('memory_mb', Number(e.target.value) || 0)}
-                                    />
-                                </div>
-                                {settingsError && <ErrorNote>{settingsError}</ErrorNote>}
-                                {status === 'app-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
-                                <Button type="submit" disabled={settingsForm.processing}>
-                                    {settingsForm.processing ? t.common.saving : t.common.save}
-                                </Button>
-                            </form>
-
-                            <div className="space-y-3 p-5">
-                                <h3 className="text-sm font-medium">Deploy webhook</h3>
-                                {app.deploy_hook_token ? (
-                                    <div className="space-y-2">
-                                        <code
-                                            dir="ltr"
-                                            className="block break-all border border-line bg-bg p-2.5 font-mono text-xs"
-                                        >
-                                            POST /api/hooks/deploy/{app.deploy_hook_token}
-                                        </code>
-                                        <Button variant="ghost" onClick={() => router.delete(`${base}/deploy-hook`)}>
-                                            Disable webhook
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <Button variant="ghost" onClick={() => runAction('hook', `${base}/deploy-hook`)}>
-                                        Enable deploy webhook
+                    <Panel title="Deploy webhook">
+                        <div className="space-y-3 p-5">
+                            {app.deploy_hook_token ? (
+                                <>
+                                    <code
+                                        dir="ltr"
+                                        className="block break-all border border-line bg-bg p-2.5 font-mono text-xs"
+                                    >
+                                        POST /api/hooks/deploy/{app.deploy_hook_token}
+                                    </code>
+                                    <Button variant="ghost" onClick={() => router.delete(`${base}/deploy-hook`)}>
+                                        Disable webhook
                                     </Button>
-                                )}
-                            </div>
-
-                            {can.remove && (
-                                <div className="p-5">
-                                    <ConfirmButton
-                                        label={t.common.delete}
-                                        confirm={t.common.yesDelete}
-                                        pending={deleting}
-                                        onConfirm={removeApp}
-                                    />
-                                </div>
+                                </>
+                            ) : (
+                                <Button variant="ghost" onClick={() => runAction('hook', `${base}/deploy-hook`)}>
+                                    Enable deploy webhook
+                                </Button>
                             )}
                         </div>
                     </Panel>
+
+                    {can.remove && (
+                        <Panel title="Danger zone">
+                            <div className="p-5">
+                                <ConfirmButton
+                                    label={t.common.delete}
+                                    confirm={t.common.yesDelete}
+                                    pending={deleting}
+                                    onConfirm={removeApp}
+                                />
+                            </div>
+                        </Panel>
+                    )}
                 </div>
             )}
         </div>

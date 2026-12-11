@@ -47,7 +47,7 @@ func TestAppDetailDeployLifecycleEnvMountsHealthAndRoutes(t *testing.T) {
 	// Environment variables update.
 	client.ActingAs(&maintainer).PutJSON(base+"/environment", map[string]any{
 		"raw": "WORDPRESS_DB_HOST=db\nWORDPRESS_DB_NAME=wp\n",
-	}).AssertRedirect(base + "?tab=environment")
+	}).AssertRedirect(base + "?tab=settings")
 	updated, _ := st.GetApp(client.Context(), app.ID)
 	if updated.Environment["WORDPRESS_DB_HOST"] != "db" || updated.Environment["WORDPRESS_DB_NAME"] != "wp" {
 		t.Fatalf("unexpected env: %+v", updated.Environment)
@@ -64,7 +64,7 @@ func TestAppDetailDeployLifecycleEnvMountsHealthAndRoutes(t *testing.T) {
 		"mounts": []map[string]any{
 			{"type": "volume", "source": "wp-data", "target": "/var/www/html"},
 		},
-	}).AssertRedirect(base + "?tab=mounts")
+	}).AssertRedirect(base + "?tab=settings")
 
 	// Health check update.
 	client.ActingAs(&maintainer).PutJSON(base+"/health", map[string]any{
@@ -75,7 +75,7 @@ func TestAppDetailDeployLifecycleEnvMountsHealthAndRoutes(t *testing.T) {
 		"retries":      3,
 		"start_period": 15,
 		"drain":        10,
-	}).AssertRedirect(base + "?tab=health")
+	}).AssertRedirect(base + "?tab=settings")
 	hc, _, err := st.AppHealthCheck(client.Context(), app.ID)
 	if err != nil || hc.Type != store.HealthHTTP || hc.Path != "/wp-login.php" {
 		t.Fatalf("unexpected health check: %+v (%v)", hc, err)

@@ -90,7 +90,7 @@ func TestAppShowUpdateAndRoleCheckedDelete(t *testing.T) {
 		AssertOK().
 		AssertInertia("apps/Show").
 		AssertProp("app.name", "web").
-		AssertProp("tab", "deployments")
+		AssertProp("tab", "overview")
 
 	client.Patch("/projects/"+proj.ID+"/apps/"+app.ID, url.Values{
 		"name":  {"web-v2"},

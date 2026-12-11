@@ -143,10 +143,15 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	tab := "access"
+	tab := "overview"
 	switch q.Tab {
-	case "access", "backups", "logs", "settings":
+	case "overview", "access", "connection", "backups", "logs", "metrics", "settings":
 		tab = q.Tab
+	}
+
+	projectName := db.ProjectID
+	if proj, perr := st.GetProject(r, db.ProjectID); perr == nil {
+		projectName = proj.Name
 	}
 
 	names, err := st.DBInstanceDatabaseNames(r, db.ID)
@@ -196,6 +201,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("databases/Show", inertia.Props{
 		"tab":            tab,
 		"database":       db,
+		"project_name":   projectName,
 		"runtime_state":  runtimeState,
 		"database_names": names,
 		"connection": inertia.Props{

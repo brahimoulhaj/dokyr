@@ -252,7 +252,7 @@ func UpdateEnvironment(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	notifyApp(r, "app.env.update", app, "")
-	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=environment").With("status", "env-updated")
+	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=settings").With("status", "env-updated")
 }
 
 type mountsInput struct {
@@ -284,7 +284,7 @@ func UpdateMounts(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	notifyApp(r, "app.mounts.update", app, "")
-	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=mounts").With("status", "mounts-updated")
+	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=settings").With("status", "mounts-updated")
 }
 
 type processesInput struct {
@@ -317,7 +317,7 @@ func UpdateProcesses(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	notifyApp(r, "app.processes.update", app, "")
-	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=processes").With("status", "processes-updated")
+	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=settings").With("status", "processes-updated")
 }
 
 func UpdateHealthCheck(r *web.Request) *web.Response {
@@ -357,7 +357,7 @@ func UpdateHealthCheck(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	notifyApp(r, "app.health.update", app, hc.Type)
-	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=health").With("status", "health-updated")
+	return web.Redirect("/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=settings").With("status", "health-updated")
 }
 
 type routeInput struct {

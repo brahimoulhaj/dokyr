@@ -231,9 +231,9 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	tab := "deployments"
+	tab := "overview"
 	switch q.Tab {
-	case "deployments", "logs", "environment", "mounts", "processes", "health", "routing", "metrics", "terminal", "settings":
+	case "overview", "deployments", "routing", "logs", "metrics", "terminal", "settings":
 		tab = q.Tab
 	}
 
