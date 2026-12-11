@@ -61,9 +61,19 @@ func Builtin(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	state := "off"
+	if svc := services.From(r); svc != nil && svc.Registry != nil {
+		state = svc.Registry.State(r)
+	} else if settings.Enabled {
+		state = "running"
+	}
+	createdToken, _ := r.Session().Pull[string](createdRegistryTokenKey)
+
 	return inertia.Render("registry/Builtin", inertia.Props{
-		"settings": settings,
-		"tokens":   tokens,
+		"settings":      settings,
+		"state":         state,
+		"tokens":        tokens,
+		"created_token": createdToken,
 	})
 }
 
