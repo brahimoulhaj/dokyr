@@ -1,0 +1,273 @@
+package cliapi
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+
+	"go.laravel.com/date"
+	"go.laravel.com/web"
+
+	"app/handlers/cliauth"
+	"app/handlers/queue"
+	panelapi "app/internal/api"
+	panelauth "app/internal/auth"
+	"app/internal/brand"
+	"app/internal/store"
+	"app/models"
+	"app/services"
+)
+
+func Meta(*web.Request) *web.Response {
+	return web.JSON(map[string]any{
+		"version":     brand.Version,
+		"api_version": panelapi.APIVersion,
+		"brand":       brand.Name,
+	})
+}
+
+func Health(*web.Request) *web.Response {
+	return web.JSON(map[string]bool{"ok": true})
+}
+
+type cliTokenInput struct {
+	Code     string `json:"code"`
+	Verifier string `json:"verifier"`
+}
+
+func CLIToken(r *web.Request) *web.Response {
+	in, err := r.Bind[cliTokenInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	grant, ok := cliauth.TakeGrant(date.Now(r), strings.TrimSpace(in.Code))
+	if !ok {
+		return web.JSON(map[string]string{
+			"error":   "invalid_grant",
+			"message": "this sign-in code is invalid or has expired",
+		}).WithStatus(http.StatusUnauthorized)
+	}
+
+	sum := sha256.Sum256([]byte(in.Verifier))
+	derived := base64.RawURLEncoding.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(derived), []byte(grant.Challenge)) != 1 {
+		return web.JSON(map[string]string{
+			"error":   "invalid_grant",
+			"message": "invalid code verifier",
+		}).WithStatus(http.StatusUnauthorized)
+	}
+
+	st := services.Store(r)
+	scoped := store.WithOrg(r.Context(), grant.OrgID)
+	u, err := st.GetUserByID(scoped, grant.UserID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	secret := brand.Slug + "_" + panelauth.NewToken()
+	tok, err := st.CreateAPIToken(scoped, grant.UserID, "CLI: "+grant.Device, panelauth.HashToken(secret))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(map[string]any{
+		"id":     tok.ID,
+		"token":  secret,
+		"email":  u.Email,
+		"org_id": grant.OrgID,
+	})
+}
+
+func Me(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	orgID := store.OrgFrom(r.Context())
+	orgName := ""
+	if org, err := services.Store(r).GetOrganization(r, orgID); err == nil {
+		orgName = org.Name
+	}
+
+	return web.JSON(map[string]any{
+		"id":       user.ID,
+		"email":    user.Email,
+		"role":     user.Role,
+		"org_id":   orgID,
+		"org_name": orgName,
+	})
+}
+
+func CLILogout(r *web.Request) *web.Response {
+	tok := TokenFromContext(r.Context())
+	if tok == nil {
+		return web.NoContent()
+	}
+	user := models.CurrentUser(r)
+	if _, err := services.Store(r).DeleteAPIToken(r, user.ID, tok.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return web.Fail(err)
+	}
+	return web.NoContent()
+}
+
+func ListProjects(r *web.Request) *web.Response {
+	list, err := services.Store(r).ListProjects(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(list)
+}
+
+type createProjectInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func CreateProject(r *web.Request) *web.Response {
+	in, err := r.Bind[createProjectInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return web.JSON(map[string]string{"error": "invalid", "message": "name is required"}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	proj, err := services.Store(r).CreateProject(r, name, strings.TrimSpace(in.Description))
+	if errors.Is(err, store.ErrConflict) {
+		return web.JSON(map[string]string{"error": "conflict", "message": "project already exists"}).WithStatus(http.StatusConflict)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(proj).WithStatus(http.StatusCreated)
+}
+
+func ListProjectApps(r *web.Request) *web.Response {
+	apps, err := services.Store(r).ListApps(r, r.PathValue("id"))
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(apps)
+}
+
+func ShowApp(r *web.Request) *web.Response {
+	a, err := services.Store(r).GetApp(r, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(a)
+}
+
+type createAppInput struct {
+	Name  string `json:"name"`
+	Image string `json:"image"`
+	Port  int    `json:"port"`
+}
+
+func CreateApp(r *web.Request) *web.Response {
+	in, err := r.Bind[createAppInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	port := in.Port
+	if port <= 0 {
+		port = 80
+	}
+	a, err := services.Store(r).CreateApp(r, r.PathValue("id"), store.AppInput{
+		Name:  strings.TrimSpace(in.Name),
+		Image: strings.TrimSpace(in.Image),
+		Port:  port,
+	})
+	if errors.Is(err, store.ErrConflict) {
+		return web.JSON(map[string]string{"error": "conflict", "message": "app already exists"}).WithStatus(http.StatusConflict)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(a).WithStatus(http.StatusCreated)
+}
+
+func DeleteApp(r *web.Request) *web.Response {
+	if err := services.Store(r).DeleteApp(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	return web.NoContent()
+}
+
+func ListAppRoutes(r *web.Request) *web.Response {
+	routes, err := services.Store(r).AppRoutes(r, r.PathValue("id"))
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(routes)
+}
+
+func ListAppDeployments(r *web.Request) *web.Response {
+	deps, err := services.Store(r).ListDeployments(r, r.PathValue("id"), 20)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(deps)
+}
+
+func ListActiveDeployments(r *web.Request) *web.Response {
+	snap, err := queue.Snapshot(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(snap.Deployments)
+}
+
+func ShowDeployment(r *web.Request) *web.Response {
+	return queue.ShowDeployment(r)
+}
+
+func ListDatabases(r *web.Request) *web.Response {
+	dbs, err := services.Store(r).ListDBInstances(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(dbs)
+}
+
+func ShowDatabase(r *web.Request) *web.Response {
+	db, err := services.Store(r).GetDBInstance(r, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(db)
+}
+
+func DeleteDatabase(r *web.Request) *web.Response {
+	if err := services.Store(r).DeleteDBInstance(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	return web.NoContent()
+}
+
+func ListGitSources(r *web.Request) *web.Response {
+	list, err := services.Store(r).ListGitConnections(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(list)
+}
+
+func RegistrySettings(r *web.Request) *web.Response {
+	s, err := services.Store(r).GetRegistrySettings(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(s)
+}

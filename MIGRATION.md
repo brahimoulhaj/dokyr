@@ -124,11 +124,11 @@ screen by screen, while:
 - [x] Backups (`/backups`, admins) (`8a44aa2`)
 - [x] Cron jobs (`/cron`, admins) (`56e1043`)
 - [x] API tokens (`/tokens`, browser session only, never via a token) (`24417ba`)
-- [x] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup
+- [x] Settings (`/settings`): general, users, orgs, security, sessions, notifications, builds, updates, storage, backup (`c900449`)
 
 ### Phase 4 · Non-UI surfaces
 
-- [ ] JSON API for `cmd/dokyr` (the remote CLI): keep `/api/...` paths and `api_version` stable. Bearer tokens via an `auth.Via` request guard (SHA-256 token lookup, as `tokenAuth` does).
+- [x] JSON API for `cmd/dokyr` (the remote CLI): keep `/api/...` paths and `api_version` stable. Bearer tokens via an `auth.Via` request guard (SHA-256 token lookup, as `tokenAuth` does).
 - [ ] MCP server (`internal/mcpserver`): mount on a Laravel route unchanged; move to the framework's AI SDK once 1.0 ships
 - [ ] Webhooks / deploy hooks, OAuth grants
 - [ ] Server-sent events and WebSockets (logs, terminals): check what Laravel Go offers, or mount the existing handlers
