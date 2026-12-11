@@ -16,6 +16,7 @@ import (
 	"app/handlers/dashboard"
 	"app/handlers/databases"
 	"app/handlers/githubauth"
+	"app/handlers/gitsources"
 	"app/handlers/hostterminal"
 	"app/handlers/invites"
 	"app/handlers/mailview"
@@ -82,6 +83,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/registry", registries.Store).Name("registry.store")
 		route.Delete("/registry/{id}", registries.Destroy).Name("registry.destroy")
 		route.Get("/registry/builtin", registries.Builtin).Name("registry.builtin")
+		route.Get("/git", gitsources.Index).Name("git.index")
+		route.Post("/git", gitsources.Store).Name("git.store")
+		route.Delete("/git/{id}", gitsources.Destroy).Name("git.destroy")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
