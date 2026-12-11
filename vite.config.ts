@@ -36,7 +36,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: false,
-            detectTls: false,
+            detectTls: 'dokyrgo.test',
         }),
         inertia(),
         react(),
@@ -45,15 +45,12 @@ export default defineConfig(({ isSsrBuild }) => ({
     resolve: {
         alias: {
             '@': fileURLToPath(new URL('./resources/js', import.meta.url)),
-            // The old panel's UI kit, shared until each screen moves over.
-            '@legacy': fileURLToPath(new URL('./web/src', import.meta.url)),
         },
-        // web/src resolves packages from web/node_modules; one React for both.
         dedupe: ['react', 'react-dom'],
     },
     ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
-        host: 'localhost',
+        host: 'dokyrgo.test',
         watch: { ignored: ['**/storage/**'] },
     },
 }));

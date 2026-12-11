@@ -25,4 +25,5 @@ internal/webui/dist/*
 /storage/*.sqlite
 /storage/*.sqlite-shm
 /storage/*.sqlite-wal
+/storage/panel/
 *.log
