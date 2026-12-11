@@ -103,8 +103,8 @@ screen by screen, while:
 - [x] Command palette (`web/src/components/command-palette.tsx`) (`a9d0639`)
 - [x] Update check and "update available" badge (`update-check.tsx`, `internal/update`) (`b7047d7`)
 - [x] Queue menu and deploy toasts (active deployments, database and mail operations; see `useMailOperation` in `web/src/components/mail-operation.tsx`) (`df674e2`)
-- [x] Live updates: using Laravel broadcasting / Reverb (`events.ResourceChanged` on `private-teams.{org}`, `routes/channels.go`, `resources/js/lib/reverb.ts`)
-- [ ] Host terminal dock (password/passkey unlock, admins only)
+- [x] Live updates: using Laravel broadcasting / Reverb (`events.ResourceChanged` on `private-teams.{org}`, `routes/channels.go`, `resources/js/lib/reverb.ts`) (`af2997e`)
+- [x] Host terminal dock (password/passkey unlock, admins only)
 - [ ] Pages for not-yet-ported links: today they 404. Decide whether to proxy or link to the old panel in the meantime.
 
 ### Phase 3 · Screens (one commit each, with role tests)

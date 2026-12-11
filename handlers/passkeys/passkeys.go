@@ -56,6 +56,33 @@ func HostUnlocked(r *web.Request) bool {
 	return ok && date.Now(r).Before(until)
 }
 
+// GrantHostUnlock marks this browser session as unlocked for host access.
+func GrantHostUnlock(r *web.Request) {
+	r.Session().Put(sessionHostUnlock, date.Now(r).Add(hostUnlockTTL))
+}
+
+// HasPasskey reports whether the signed-in user has a passkey for this request's origin.
+func HasPasskey(r *web.Request) (bool, error) {
+	user := models.CurrentUser(r)
+	if user == nil {
+		return false, nil
+	}
+	origin, err := authflow.Origin(r)
+	if err != nil {
+		return false, nil
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false, nil
+	}
+	keys, err := services.Store(r).Passkeys(r, user.ID, u.Hostname())
+	if err != nil {
+		return false, err
+	}
+
+	return len(keys) > 0, nil
+}
+
 // TakeConfirmation spends a one-time passkey confirmation for a destructive action.
 func TakeConfirmation(r *web.Request) bool {
 	until, ok := r.Session().Pull[time.Time](sessionConfirm)

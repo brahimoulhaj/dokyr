@@ -13,6 +13,7 @@ import (
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
 	"app/handlers/githubauth"
+	"app/handlers/hostterminal"
 	"app/handlers/invites"
 	"app/handlers/oauthauth"
 	"app/handlers/onboarding"
@@ -52,6 +53,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/updates", updates.Show).Name("updates.show")
 		route.Post("/updates/check", updates.Check).Name("updates.check")
 		route.Post("/updates/apply", updates.Apply).Name("updates.apply")
+		route.Get("/host-terminal", hostterminal.Show).Name("host-terminal.show")
+		route.Post("/host-terminal/unlock", hostterminal.Unlock).Middleware(middleware.ThrottlePerMinute(10))
 		route.Get("/onboarding", onboarding.Show).Name("onboarding")
 		route.Post("/onboarding/complete", onboarding.Store).Name("onboarding.complete")
 		route.Post("/logout", sessions.Destroy).Name("logout")
