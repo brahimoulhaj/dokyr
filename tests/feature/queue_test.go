@@ -55,4 +55,10 @@ func TestQueueListsActiveDeploymentsAndShowsFinalStatus(t *testing.T) {
 
 	client.GetJSON("/queue/deployments/" + dep.ID).AssertOK()
 	client.GetJSON("/queue/deployments/nonexistent").AssertStatus(http.StatusNotFound)
+
+	// Queue snapshot is also shared on Inertia pages as a live prop.
+	client.Get("/").
+		AssertOK().
+		AssertProp("queue.deployments.0.id", dep.ID).
+		AssertProp("queue.deployments.0.app_name", "api")
 }

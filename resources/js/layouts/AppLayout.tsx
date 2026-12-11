@@ -10,25 +10,24 @@ import { useT } from '@legacy/lib/i18n';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DeployToasts } from '@/components/DeployToasts';
 import { HostTerminalDock, type HostTerminalInfo, HostUnlockDialog } from '@/components/HostTerminalDock';
-import { QueueMenu, type QueueDeployment } from '@/components/QueueMenu';
+import { QueueMenu } from '@/components/QueueMenu';
 import { Sidebar } from '@/components/Sidebar';
 import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
 import { useCan } from '@/lib/can';
 import { passkeysSupported } from '@/lib/passkeys';
-import { useTeamLiveUpdates } from '@/lib/reverb';
 import type { SharedProps } from '@/types';
 
 // The shell of web/src/components/shell.tsx. The page itself never scrolls: the navbar and
 // the sidebar stay put and only <main> scrolls. Still to port: the command palette, the
 // update check, the host terminal, the queue menu and the deploy toasts.
 export default function AppLayout({ children }: { children: ReactNode }) {
-    const { name, version, auth, updates, url } = {
+    const { name, version, auth, queue, updates, url } = {
         ...usePage<SharedProps>().props,
         url: usePage().url,
     };
+    const deployments = queue?.deployments ?? [];
     const [picking, setPicking] = useState(false);
-    const [deployments, setDeployments] = useState<QueueDeployment[]>([]);
     const [terminal, setTerminal] = useState<'closed' | 'open' | 'hidden'>('closed');
     const [terminalInfo, setTerminalInfo] = useState<HostTerminalInfo | null>(null);
     const [unlocking, setUnlocking] = useState<{ user: string; passkey: boolean } | null>(null);
@@ -70,31 +69,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             setUnlocking(null);
         }
     }, [can.admin]);
-
-    const loadQueue = useCallback(() => {
-        if (!auth.user) return;
-        fetch('/queue', {
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json' },
-        })
-            .then(async (res) => {
-                if (!res.ok) return null;
-                return (await res.json()) as { deployments?: QueueDeployment[] };
-            })
-            .then((data) => {
-                if (data?.deployments) setDeployments(data.deployments);
-            })
-            .catch(() => undefined);
-    }, [auth.user]);
-
-    useEffect(() => {
-        if (!auth.user) return;
-        loadQueue();
-        const id = window.setInterval(loadQueue, 5000);
-        return () => window.clearInterval(id);
-    }, [auth.user?.id, auth.team?.id, loadQueue]);
-
-    useTeamLiveUpdates(auth.team?.id, loadQueue);
 
     // A new page starts at the top of <main>, which is what scrolls.
     useEffect(() => {

@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -25,21 +26,27 @@ type DeploymentItem struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
-func Index(r *web.Request) *web.Response {
-	st := services.Store(r)
-	list, err := st.ListUnfinishedDeployments(r)
+type SnapshotData struct {
+	Deployments        []DeploymentItem `json:"deployments"`
+	DatabaseOperations []any            `json:"database_operations"`
+	MailOperation      any              `json:"mail_operation"`
+}
+
+func Snapshot(ctx context.Context) (SnapshotData, error) {
+	st := services.Store(ctx)
+	list, err := st.ListUnfinishedDeployments(ctx)
 	if err != nil {
-		return web.Fail(err)
+		return SnapshotData{}, err
 	}
 
 	deployments := make([]DeploymentItem, 0, len(list))
 	for _, d := range list {
-		a, err := st.GetApp(r, d.AppID)
+		a, err := st.GetApp(ctx, d.AppID)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return web.Fail(err)
+			return SnapshotData{}, err
 		}
 		deployments = append(deployments, DeploymentItem{
 			ID:         d.ID,
@@ -56,11 +63,20 @@ func Index(r *web.Request) *web.Response {
 		})
 	}
 
-	return web.JSON(map[string]any{
-		"deployments":         deployments,
-		"database_operations": []any{},
-		"mail_operation":      nil,
-	}).WithHeader("Cache-Control", "no-store")
+	return SnapshotData{
+		Deployments:        deployments,
+		DatabaseOperations: []any{},
+		MailOperation:      nil,
+	}, nil
+}
+
+func Index(r *web.Request) *web.Response {
+	snap, err := Snapshot(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(snap).WithHeader("Cache-Control", "no-store")
 }
 
 func ShowDeployment(r *web.Request) *web.Response {

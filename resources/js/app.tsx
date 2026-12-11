@@ -8,8 +8,11 @@ import '@legacy/lib/theme';
 import '@legacy/lib/i18n';
 import { createInertiaApp } from '@inertiajs/react';
 
+import { reverbLiveTransport } from '@/lib/reverb';
+
 void createInertiaApp({
     serverHead: true,
+    live: reverbLiveTransport(),
     progress: {
         color: '#9ece6a',
     },

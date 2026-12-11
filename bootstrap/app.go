@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"slices"
 
 	laravel "go.laravel.com"
@@ -15,6 +16,8 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/events"
+	"app/handlers/queue"
 	"app/handlers/setup"
 	"app/handlers/updates"
 	"app/internal/brand"
@@ -69,13 +72,19 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	sidebar, err := sidebarProps(r)
-	if err != nil {
-		return nil, err
-	}
-
+	var sidebar any
+	var queueProp any
 	var updateState any
-	if models.CurrentUser(r) != nil && teams.FromContext(r) != nil {
+
+	if team := teams.FromContext(r); models.CurrentUser(r) != nil && team != nil {
+		liveEvent := events.ResourceChanged{OrgID: team.ID}
+		sidebar = inertia.Lazy(func(ctx context.Context) (any, error) {
+			return sidebarProps(ctx)
+		}).Live(liveEvent)
+		queueProp = inertia.Lazy(func(ctx context.Context) (queue.SnapshotData, error) {
+			return queue.Snapshot(ctx)
+		}).Live(liveEvent)
+
 		state, err := updates.Current(r)
 		if err != nil {
 			return nil, err
@@ -89,17 +98,14 @@ func share(r *web.Request) (inertia.Props, error) {
 		"status":  r.Session().Get("status"),
 		"auth":    authProps(r),
 		"sidebar": sidebar,
+		"queue":   queueProp,
 		"updates": updateState,
 	}, nil
 }
 
-func sidebarProps(r *web.Request) (any, error) {
-	if models.CurrentUser(r) == nil || teams.FromContext(r) == nil {
-		return nil, nil
-	}
-
-	st := services.Store(r)
-	projects, err := st.ListProjects(r)
+func sidebarProps(ctx context.Context) (any, error) {
+	st := services.Store(ctx)
+	projects, err := st.ListProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +123,7 @@ func sidebarProps(r *web.Request) (any, error) {
 		}
 	}
 
-	dbs, err := st.ListDBInstances(r)
+	dbs, err := st.ListDBInstances(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +134,7 @@ func sidebarProps(r *web.Request) (any, error) {
 		}
 	}
 
-	routes, err := st.AllRoutes(r)
+	routes, err := st.AllRoutes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -137,11 +143,11 @@ func sidebarProps(r *web.Request) (any, error) {
 		hosts[rt.Hostname] = struct{}{}
 	}
 
-	registries, err := st.ListRegistries(r)
+	registries, err := st.ListRegistries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	regSettings, err := st.GetRegistrySettings(r)
+	regSettings, err := st.GetRegistrySettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -150,12 +156,12 @@ func sidebarProps(r *web.Request) (any, error) {
 		registryCount++
 	}
 
-	gitSources, err := st.ListGitConnections(r)
+	gitSources, err := st.ListGitConnections(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	objStore, err := st.GetObjectStoreSettings(r)
+	objStore, err := st.GetObjectStoreSettings(ctx)
 	if err != nil {
 		return nil, err
 	}

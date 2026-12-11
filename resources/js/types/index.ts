@@ -38,6 +38,14 @@ export type UpdatesInfo = {
     auto: boolean;
 };
 
+import type { QueueDeployment } from '@/components/QueueMenu';
+
+export type QueueData = {
+    deployments: QueueDeployment[];
+    database_operations: unknown[];
+    mail_operation: unknown;
+};
+
 export type SharedProps = {
     name: string;
     version: string;
@@ -47,5 +55,6 @@ export type SharedProps = {
         orgs: Org[];
     };
     sidebar?: SidebarData | null;
+    queue?: QueueData | null;
     updates?: UpdatesInfo | null;
 };
