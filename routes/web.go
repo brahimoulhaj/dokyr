@@ -14,6 +14,7 @@ import (
 	"app/handlers/cliauth"
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
+	"app/handlers/databases"
 	"app/handlers/githubauth"
 	"app/handlers/hostterminal"
 	"app/handlers/invites"
@@ -61,6 +62,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/projects/{id}/apps/{app}", apps.Show).Name("apps.show")
 		route.Patch("/projects/{id}/apps/{app}", apps.Update).Name("apps.update")
 		route.Delete("/projects/{id}/apps/{app}", apps.Destroy).Name("apps.destroy")
+		route.Get("/databases", databases.Index).Name("databases.index")
+		route.Post("/databases", databases.Store).Name("databases.store")
+		route.Get("/databases/{id}", databases.Show).Name("databases.show")
+		route.Delete("/databases/{id}", databases.Destroy).Name("databases.destroy")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
