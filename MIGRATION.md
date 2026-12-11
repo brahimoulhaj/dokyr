@@ -24,8 +24,10 @@ screen by screen, while:
   (`make dev-api`), the Laravel app runs beside it (`laravel dev`, port 8000);
 - **tracking the beta:** Laravel Go is pre-1.0 (`go.laravel.com v0.3.0`). Upgrade with
   each release, one commit per upgrade (skill: `.agents/skills/upgrading-laravel-go`).
-  1.0 is expected around January 2027 with an AI SDK; `internal/mcpserver` is kept
-  isolated so it can move onto that.
+  1.0 is expected around January 2027 with an AI SDK and Laravel Passport;
+  `internal/mcpserver` (and AI features) are kept isolated so they can move onto the
+  Laravel AI SDK when it is released, and OAuth (`handlers/oauthauth`, OAuth grants)
+  will migrate onto Laravel Passport once it ships.
 
 ## Decisions already made (don't relitigate)
 
@@ -91,8 +93,8 @@ screen by screen, while:
 - [x] Passkey login and passkey unlock (`web/src/lib/passkeys.ts`, `internal/api` passkey handlers) (`418e773`)
 - [x] GitHub login (`/api/auth/github/*`, login methods) (`815eede`)
 - [x] Password reset / change, using PBKDF2 (not `auth.UpdatePassword`'s bcrypt; keep Laravel's other-device logout by changing the stored hash) (`7fc80df`)
-- [x] Onboarding (`/onboarding`)
-- [ ] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`)
+- [x] Onboarding (`/onboarding`) (`135a994`)
+- [x] CLI and OAuth authorize screens (`/cli/authorize`, `/oauth/authorize`) *(OAuth will migrate to Laravel Passport once released)*
 
 ### Phase 2 · Shell, rest
 
@@ -141,7 +143,7 @@ screen by screen, while:
 - [ ] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui`
 - [ ] Remove the old air config (`.air.panel.toml`) and `make dev-api`
 - [ ] Docs (`docs/`, `README.md`, `Roadmap.md`) updated for the new layout
-- [ ] Laravel Go 1.0: upgrade, then MCP onto the AI SDK
+- [ ] Laravel Go 1.0: upgrade, then migrate MCP/AI onto the Laravel AI SDK and OAuth onto Laravel Passport (coming soon)
 
 ## Known gaps and gotchas
 

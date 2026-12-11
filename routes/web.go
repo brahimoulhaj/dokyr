@@ -9,10 +9,12 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/cliauth"
 	"app/handlers/currentorg"
 	"app/handlers/dashboard"
 	"app/handlers/githubauth"
 	"app/handlers/invites"
+	"app/handlers/oauthauth"
 	"app/handlers/onboarding"
 	"app/handlers/passkeys"
 	"app/handlers/passwords"
@@ -47,6 +49,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/org", currentorg.Update).Name("org")
 		route.Get("/password", passwords.Edit).Name("password.edit")
 		route.Put("/password", passwords.Update).Name("password.update")
+		route.Get("/cli/authorize", cliauth.Show).Name("cli.authorize")
+		route.Post("/cli/authorize", cliauth.Store).Middleware(middleware.ThrottlePerMinute(15))
+		route.Get("/oauth/authorize", oauthauth.Show).Name("oauth.authorize")
+		route.Post("/oauth/authorize", oauthauth.Store).Middleware(middleware.ThrottlePerMinute(15))
 
 		route.Middleware(middleware.ThrottlePerMinute(15)).Group(func(route *routing.Router) {
 			route.Post("/auth/passkeys/host-unlock/begin", passkeys.BeginHostUnlock)
