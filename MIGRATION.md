@@ -133,11 +133,11 @@ screen by screen, while:
 - [x] Webhooks / deploy hooks, OAuth grants (`7265960`)
 - [x] Server-sent events and WebSockets (logs, terminals): check what Laravel Go offers, or mount the existing handlers (`bc2d85b`)
 - [x] Background work: map `hostcron`, metrics collection, backup schedules and health monitoring onto Laravel jobs, schedule and workflows (or keep them as services started by the app) (`a7bd32e`)
-- [x] Security headers, same-origin (CSRF), trusted-proxy client IP: compare `internal/api/middleware.go` with Laravel's defaults
+- [x] Security headers, same-origin (CSRF), trusted-proxy client IP: compare `internal/api/middleware.go` with Laravel's defaults (`71b2a32`)
 
 ### Phase 5 · Cut-over
 
-- [ ] One binary: the Laravel app serves everything; `cmd/panel serve` retired (keep its other subcommands as Laravel commands)
+- [x] One binary: the Laravel app serves everything; `cmd/panel serve` retired (keep its other subcommands as Laravel commands)
 - [ ] Docker image and `install/` build the Laravel app; set `-X app/internal/brand.Version` at build time; `SESSION_TABLE=web_sessions` in the production env; embed or ship `public/build`
 - [ ] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in
 - [ ] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui`

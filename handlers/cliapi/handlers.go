@@ -13,7 +13,6 @@ import (
 
 	"app/handlers/cliauth"
 	"app/handlers/queue"
-	panelapi "app/internal/api"
 	panelauth "app/internal/auth"
 	"app/internal/brand"
 	"app/internal/store"
@@ -21,10 +20,13 @@ import (
 	"app/services"
 )
 
+// APIVersion is the version of the HTTP API reported by GET /api/meta.
+const APIVersion = 1
+
 func Meta(*web.Request) *web.Response {
 	return web.JSON(map[string]any{
 		"version":     brand.Version,
-		"api_version": panelapi.APIVersion,
+		"api_version": APIVersion,
 		"brand":       brand.Name,
 	})
 }
