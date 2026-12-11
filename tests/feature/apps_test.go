@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"app/database/factories"
+	"app/internal/store"
 	"app/internal/templates"
 	"app/services"
 	"app/tests"
@@ -23,7 +24,7 @@ func TestNewAppSupportsImageGitAndTemplates(t *testing.T) {
 
 	logIn(client, user.Email)
 
-	client.Get("/projects/" + proj.ID + "/new").
+	client.Get("/projects/"+proj.ID+"/new").
 		AssertOK().
 		AssertInertia("apps/Create").
 		AssertProp("project.name", "shop")
@@ -62,4 +63,50 @@ func TestNewAppSupportsImageGitAndTemplates(t *testing.T) {
 		"source_type": {"template"},
 		"template":    {firstTpl.ID},
 	}).AssertStatus(302)
+}
+
+func TestAppShowUpdateAndRoleCheckedDelete(t *testing.T) {
+	client := tests.New(t)
+	owner := client.Create(factories.User)
+	maintainer := client.Create(factories.User.State(factories.Maintainer))
+	st := services.Store(client.Context())
+
+	proj, err := st.CreateProject(client.Context(), "shop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := st.CreateApp(client.Context(), proj.ID, store.AppInput{
+		Name:  "web",
+		Image: "nginx:alpine",
+		Port:  80,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logIn(client, owner.Email)
+
+	client.Get("/projects/"+proj.ID+"/apps/"+app.ID).
+		AssertOK().
+		AssertInertia("apps/Show").
+		AssertProp("app.name", "web").
+		AssertProp("tab", "deployments")
+
+	client.Patch("/projects/"+proj.ID+"/apps/"+app.ID, url.Values{
+		"name":  {"web-v2"},
+		"image": {"nginx:1.27"},
+		"port":  {"8080"},
+	}).AssertRedirect("/projects/" + proj.ID + "/apps/" + app.ID + "?tab=settings")
+
+	client.Get("/projects/"+proj.ID+"/apps/"+app.ID+"?tab=settings").
+		AssertOK().
+		AssertProp("app.name", "web-v2").
+		AssertProp("app.port", 8080)
+
+	// Maintainers cannot delete apps.
+	client.ActingAs(&maintainer).Delete("/projects/" + proj.ID + "/apps/" + app.ID).AssertForbidden()
+
+	// Owners can delete apps.
+	client.Delete("/projects/" + proj.ID + "/apps/" + app.ID).AssertRedirect("/projects/" + proj.ID)
+	client.Get("/projects/" + proj.ID + "/apps/" + app.ID).AssertNotFound()
 }
