@@ -5,25 +5,25 @@
 # except for the tiny runtime stage.
 
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web
-WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
-COPY web/ ./
-# vite writes to ../internal/webui/dist
-RUN pnpm run build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY resources/ resources/
+COPY public/ public/
+COPY vite.config.ts tsconfig.json ./
+RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY cmd/ cmd/
-COPY internal/ internal/
-COPY --from=web /src/internal/webui/dist internal/webui/dist
+COPY . .
+COPY --from=web /src/public/build public/build
 ARG VERSION=dev
 ARG TARGETOS=linux
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/panel ./cmd/panel
+    go build -trimpath -ldflags "-s -w -X app/internal/brand.Version=${VERSION}" -o /out/panel .
 
 FROM alpine:3.22
 # git fetches Git apps (ssh for deploy keys); the docker CLI with buildx builds them on the mounted daemon.
@@ -69,8 +69,13 @@ RUN set -eu; \
     tar -xzf "/tmp/$file" -C /usr/local/bin nixpacks; \
     rm "/tmp/$file"; \
     nixpacks --version
+WORKDIR /app
 COPY --from=build /out/panel /usr/local/bin/panel
+COPY --from=web /src/public/build /app/public/build
+ENV APP_ENV=production \
+    SESSION_TABLE=web_sessions \
+    DB_CONNECTION=sqlite
 # The data dir defaults to /var/lib/<slug> (internal/brand); the installer mounts it.
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/panel"]
-CMD ["serve"]
+CMD ["serve", "--host=0.0.0.0", "--port=8080"]

@@ -23,11 +23,13 @@ import (
 // APIVersion is the version of the HTTP API reported by GET /api/meta.
 const APIVersion = 1
 
-func Meta(*web.Request) *web.Response {
+func Meta(r *web.Request) *web.Response {
+	setupRequired, _ := services.Accounts(r).SetupRequired(r)
 	return web.JSON(map[string]any{
-		"version":     brand.Version,
-		"api_version": APIVersion,
-		"brand":       brand.Name,
+		"version":        brand.Version,
+		"api_version":    APIVersion,
+		"brand":          brand.Name,
+		"setup_required": setupRequired,
 	})
 }
 

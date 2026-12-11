@@ -118,7 +118,14 @@ fi
 # panel.env is kept across runs, so a hand edit survives a re-install; only the public
 # URL is refreshed when the caller sets it.
 if [ ! -f "$ENV_FILE" ] || [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
-  printf '@@PREFIX@@PUBLIC_URL=%s\n' "$PUBLIC_URL" >"$ENV_FILE"
+  cat >"$ENV_FILE" <<EOF
+APP_ENV=production
+APP_URL=$PUBLIC_URL
+SESSION_TABLE=web_sessions
+DB_CONNECTION=sqlite
+DB_DATABASE=$DATA_DIR/panel.db
+@@PREFIX@@PUBLIC_URL=$PUBLIC_URL
+EOF
   chmod 600 "$ENV_FILE"
 fi
 # The proxy's ports go in panel.env when they are not the default, or were set before.
@@ -192,9 +199,9 @@ chmod 755 /usr/local/bin/"$SLUG"
 ELAPSED=$(($(date +%s) - START))
 step "$NAME is running (${ELAPSED}s)"
 if docker exec "$SLUG" wget -qO- http://127.0.0.1:8080/api/meta 2>/dev/null | grep -q '"setup_required":true'; then
-  docker exec "$SLUG" panel setup-token
-  say "Lost the link or let it expire? Run: $SLUG setup-token"
+  docker exec "$SLUG" panel setup:token
+  say "Lost the link or let it expire? Run: $SLUG setup:token"
 else
   say "Already set up. Open $PUBLIC_URL and sign in."
-  say "Forgot the password? Run: $SLUG owner reset-password"
+  say "Forgot the password? Run: $SLUG user:reset-password"
 fi
