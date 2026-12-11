@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/cliapi"
+	"app/handlers/mcpendpoint"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
@@ -19,6 +20,7 @@ func API(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Via(cliapi.TokenUser), cliapi.Scope{}).Group(func(route *routing.Router) {
 		route.Get("/auth/me", cliapi.Me)
+		route.Get("/mcp", mcpendpoint.Info)
 		route.Post("/cli/logout", cliapi.CLILogout)
 
 		route.Get("/projects", cliapi.ListProjects)

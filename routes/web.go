@@ -22,6 +22,7 @@ import (
 	"app/handlers/hostterminal"
 	"app/handlers/invites"
 	"app/handlers/mailview"
+	"app/handlers/mcpendpoint"
 	"app/handlers/oauthauth"
 	"app/handlers/onboarding"
 	"app/handlers/passkeys"
@@ -42,6 +43,7 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/invite", invites.Show).Name("invite")
 	route.Post("/invite", invites.Store)
+	route.Handle("/mcp", mcpendpoint.Handler()).Without(middleware.ValidateCSRFToken{})
 	route.Get("/api/auth/methods", githubauth.Methods)
 	route.Post("/api/auth/github/start", githubauth.Start).Middleware(middleware.ThrottlePerMinute(15))
 	route.Get(githubauth.CallbackPath, githubauth.Callback)
