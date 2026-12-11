@@ -130,8 +130,8 @@ screen by screen, while:
 
 - [x] JSON API for `cmd/dokyr` (the remote CLI): keep `/api/...` paths and `api_version` stable. Bearer tokens via an `auth.Via` request guard (SHA-256 token lookup, as `tokenAuth` does). (`e23d7b4`)
 - [x] MCP server (`internal/mcpserver`): mount on a Laravel route unchanged; move to the framework's AI SDK once 1.0 ships (`fb807e1`)
-- [x] Webhooks / deploy hooks, OAuth grants
-- [ ] Server-sent events and WebSockets (logs, terminals): check what Laravel Go offers, or mount the existing handlers
+- [x] Webhooks / deploy hooks, OAuth grants (`7265960`)
+- [x] Server-sent events and WebSockets (logs, terminals): check what Laravel Go offers, or mount the existing handlers
 - [ ] Background work: map `hostcron`, metrics collection, backup schedules and health monitoring onto Laravel jobs, schedule and workflows (or keep them as services started by the app)
 - [ ] Security headers, same-origin (CSRF), trusted-proxy client IP: compare `internal/api/middleware.go` with Laravel's defaults
 

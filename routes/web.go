@@ -37,6 +37,7 @@ import (
 	"app/handlers/settings"
 	"app/handlers/setup"
 	"app/handlers/storageview"
+	"app/handlers/streams"
 	"app/handlers/tokens"
 	"app/handlers/updates"
 )
@@ -120,6 +121,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
+		route.Get("/deployments/{id}/log/stream", streams.DeploymentLog).Name("deployments.log.stream")
+		route.Get("/ws/host-terminal", streams.HostTerminal).Name("ws.host-terminal")
+		route.Get("/ws/apps/{id}/terminal", streams.AppTerminal).Name("ws.apps.terminal")
 		route.Get("/updates", updates.Show).Name("updates.show")
 		route.Post("/updates/check", updates.Check).Name("updates.check")
 		route.Post("/updates/apply", updates.Apply).Name("updates.apply")

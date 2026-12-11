@@ -10,6 +10,7 @@ import (
 
 	"app/handlers/cliapi"
 	"app/handlers/mcpendpoint"
+	"app/handlers/streams"
 	"app/handlers/webhooks"
 )
 
@@ -39,6 +40,7 @@ func API(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/deployments/active", cliapi.ListActiveDeployments)
 		route.Get("/deployments/{id}", cliapi.ShowDeployment)
+		route.Get("/deployments/{id}/log/stream", streams.DeploymentLog)
 
 		route.Get("/databases", cliapi.ListDatabases)
 		route.Get("/databases/{id}", cliapi.ShowDatabase)
