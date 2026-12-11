@@ -20,6 +20,7 @@ import (
 	"app/handlers/onboarding"
 	"app/handlers/passkeys"
 	"app/handlers/passwords"
+	"app/handlers/projects"
 	"app/handlers/queue"
 	"app/handlers/search"
 	"app/handlers/sessions"
@@ -49,6 +50,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", dashboard.Show).Name("dashboard")
 		route.Get("/activity", activity.Index).Name("activity.index")
+		route.Get("/projects", projects.Index).Name("projects.index")
+		route.Post("/projects", projects.Store).Name("projects.store")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
