@@ -7,6 +7,8 @@ import { WhatsNew } from '@legacy/components/whats-new';
 import { useT } from '@legacy/lib/i18n';
 
 import { CommandPalette } from '@/components/CommandPalette';
+import { DeployToasts } from '@/components/DeployToasts';
+import { QueueMenu, type QueueDeployment } from '@/components/QueueMenu';
 import { Sidebar } from '@/components/Sidebar';
 import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
@@ -21,8 +23,34 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         url: usePage().url,
     };
     const [picking, setPicking] = useState(false);
+    const [deployments, setDeployments] = useState<QueueDeployment[]>([]);
     const main = useRef<HTMLElement>(null);
     const t = useT();
+
+    useEffect(() => {
+        if (!auth.user) return;
+        let cancelled = false;
+        const load = () => {
+            fetch('/queue', {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            })
+                .then(async (res) => {
+                    if (!res.ok) return null;
+                    return (await res.json()) as { deployments?: QueueDeployment[] };
+                })
+                .then((data) => {
+                    if (!cancelled && data?.deployments) setDeployments(data.deployments);
+                })
+                .catch(() => undefined);
+        };
+        load();
+        const id = window.setInterval(load, 5000);
+        return () => {
+            cancelled = true;
+            window.clearInterval(id);
+        };
+    }, [auth.user?.id, auth.team?.id]);
 
     // A new page starts at the top of <main>, which is what scrolls.
     useEffect(() => {
@@ -50,6 +78,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                         >
                             <PaletteIcon />
                         </button>
+                        <QueueMenu deployments={deployments} />
                         <WhatsNew version={version} />
                         <LanguagePicker />
                         {auth.user && auth.team && (
@@ -72,6 +101,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     {children}
                 </main>
             </div>
+            <DeployToasts deployments={deployments} />
             {picking && <ThemePicker brand={name} onClose={() => setPicking(false)} />}
         </div>
     );
