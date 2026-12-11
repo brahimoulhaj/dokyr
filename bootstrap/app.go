@@ -28,6 +28,7 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/support/security"
 	"app/teams"
 )
 
@@ -44,6 +45,7 @@ func Options() laravel.Options {
 			// X-Forwarded-Proto keeps redirects on https:// without trusting Docker
 			// bridge networks that app containers share.
 			m.Proxies = []string{"127.0.0.1", "::1"}
+			m.Global.Append(security.Headers{})
 
 			m.Web.Append(auth.Session[models.User]{})
 			m.Web.Append(setup.RequireOwner{})
