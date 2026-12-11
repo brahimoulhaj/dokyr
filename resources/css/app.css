@@ -1,9 +1,6 @@
-/* The panel's look lives in web/src/styles.css until the old frontend is retired. */
-@import '../../web/src/styles.css';
+@import './styles.css';
 
 @source '../js';
-@source '../../web/src';
-
 @source not '../../storage';
 
 #app {

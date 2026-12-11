@@ -1,9 +1,9 @@
 import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
-import { cx } from '@legacy/components/ui';
-import { duration, timeAgo } from '@legacy/lib/format';
-import { useT } from '@legacy/lib/i18n';
+import { cx } from '@/components/ui';
+import { duration, timeAgo } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 
 import type { QueueDeployment } from '@/components/QueueMenu';
 

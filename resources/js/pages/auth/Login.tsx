@@ -2,8 +2,8 @@ import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Fingerprint, GithubLogo } from '@phosphor-icons/react';
 import { type FormEvent, useState } from 'react';
 
-import { AuthCard, Button, ErrorNote, Field } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { AuthCard, Button, ErrorNote, Field } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { loginWithPasskey, passkeysSupported, postJSON } from '@/lib/passkeys';
 import type { SharedProps } from '@/types';

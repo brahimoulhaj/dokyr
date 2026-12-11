@@ -16,8 +16,8 @@ import { Timer } from '@phosphor-icons/react/dist/csr/Timer';
 import { Vault } from '@phosphor-icons/react/dist/csr/Vault';
 import type { ReactNode } from 'react';
 
-import { cx } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { cx } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { useCan } from '@/lib/can';
 import { type SettingsTab, useSettingsTabLabels, useSettingsTabs } from '@/lib/settings-tabs';

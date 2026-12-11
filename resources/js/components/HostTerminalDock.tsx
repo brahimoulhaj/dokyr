@@ -1,8 +1,8 @@
 import { Fingerprint } from '@phosphor-icons/react';
 import { type FormEvent, useState } from 'react';
 
-import { Button, ErrorNote, Field } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { Button, ErrorNote, Field } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { postJSON, unlockHostWithPasskey } from '@/lib/passkeys';
 

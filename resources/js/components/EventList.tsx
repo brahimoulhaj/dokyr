@@ -1,6 +1,6 @@
-import { cx, Empty } from '@legacy/components/ui';
-import { actionLabel, dateTime, timeAgo } from '@legacy/lib/format';
-import { useT } from '@legacy/lib/i18n';
+import { cx, Empty } from '@/components/ui';
+import { actionLabel, dateTime, timeAgo } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 
 export type PanelEvent = {
     id: string;

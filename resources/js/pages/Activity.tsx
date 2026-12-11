@@ -1,9 +1,9 @@
 import { Head, router } from '@inertiajs/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-import { ListToolbar, Pager, SearchBox, ToolbarSelect, useDebounced } from '@legacy/components/list-controls';
-import { Empty, PageHeader, Panel } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { ListToolbar, Pager, SearchBox, ToolbarSelect, useDebounced } from '@/components/list-controls';
+import { Empty, PageHeader, Panel } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { EventList, type PanelEvent } from '@/components/EventList';
 import AppLayout from '@/layouts/AppLayout';

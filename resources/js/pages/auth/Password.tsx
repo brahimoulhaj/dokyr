@@ -1,8 +1,8 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
 
-import { Button, ErrorNote, Field, PageHeader, Panel } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { Button, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
 import type { SharedProps } from '@/types';

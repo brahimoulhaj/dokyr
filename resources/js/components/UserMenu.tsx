@@ -1,9 +1,9 @@
 import { Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
-import { cx } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
-import { useTheme } from '@legacy/lib/theme';
+import { cx } from '@/components/ui';
+import { useT } from '@/lib/i18n';
+import { useTheme } from '@/lib/theme';
 
 import type { Org, User } from '@/types';
 

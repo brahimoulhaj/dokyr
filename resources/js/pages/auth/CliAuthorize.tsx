@@ -1,8 +1,8 @@
 import { Head, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
-import { AuthCard, Button, ErrorNote } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { AuthCard, Button, ErrorNote } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { postJSON } from '@/lib/passkeys';
 import type { SharedProps } from '@/types';

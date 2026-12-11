@@ -1,8 +1,8 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 
-import { Badge, Button, cx, ErrorNote, Field, PageHeader, Panel } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { Badge, Button, cx, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
 

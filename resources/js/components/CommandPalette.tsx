@@ -21,11 +21,11 @@ import { Timer } from '@phosphor-icons/react/dist/csr/Timer';
 import { Translate } from '@phosphor-icons/react/dist/csr/Translate';
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { fold, useDebounced } from '@legacy/components/list-controls';
-import { cx } from '@legacy/components/ui';
-import { openWhatsNew } from '@legacy/components/whats-new';
-import { languages, setLang, useLang, useT } from '@legacy/lib/i18n';
-import { setTheme, themes, useTheme } from '@legacy/lib/theme';
+import { fold, useDebounced } from '@/components/list-controls';
+import { cx } from '@/components/ui';
+import { openWhatsNew } from '@/components/whats-new';
+import { languages, setLang, useLang, useT } from '@/lib/i18n';
+import { setTheme, themes, useTheme } from '@/lib/theme';
 
 import { useCan } from '@/lib/can';
 

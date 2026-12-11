@@ -1,9 +1,9 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
-import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@legacy/components/ui';
-import { timeAgo } from '@legacy/lib/format';
-import { useT } from '@legacy/lib/i18n';
+import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { timeAgo } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
 import { useCan } from '@/lib/can';

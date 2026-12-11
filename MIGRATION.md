@@ -139,8 +139,8 @@ screen by screen, while:
 
 - [x] One binary: the Laravel app serves everything; `cmd/panel serve` retired (keep its other subcommands as Laravel commands) (`5ba7472`)
 - [x] Docker image and `install/` build the Laravel app; set `-X app/internal/brand.Version` at build time; `SESSION_TABLE=web_sessions` in the production env; embed or ship `public/build` (`d6fff06`)
-- [x] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in
-- [ ] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui`
+- [x] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in (`0a40773`)
+- [x] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui`
 - [ ] Remove the old air config (`.air.panel.toml`) and `make dev-api`
 - [ ] Docs (`docs/`, `README.md`, `Roadmap.md`) updated for the new layout
 - [ ] Laravel Go 1.0: upgrade, then migrate MCP/AI onto the Laravel AI SDK and OAuth onto Laravel Passport (coming soon)

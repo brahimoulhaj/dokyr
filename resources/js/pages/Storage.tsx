@@ -1,8 +1,8 @@
 import { Head, Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { Badge, cx, Empty, PageHeader, Panel } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { Badge, cx, Empty, PageHeader, Panel } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
 

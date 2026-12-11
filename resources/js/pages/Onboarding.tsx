@@ -1,8 +1,8 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useState } from 'react';
 
-import { Button, cx, ErrorNote } from '@legacy/components/ui';
-import { rich, useT } from '@legacy/lib/i18n';
+import { Button, cx, ErrorNote } from '@/components/ui';
+import { rich, useT } from '@/lib/i18n';
 
 import type { SharedProps } from '@/types';
 

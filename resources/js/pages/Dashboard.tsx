@@ -1,9 +1,9 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { Badge, cx, Empty, PageHeader, Panel } from '@legacy/components/ui';
-import { duration, timeAgo } from '@legacy/lib/format';
-import { useT } from '@legacy/lib/i18n';
+import { Badge, cx, Empty, PageHeader, Panel } from '@/components/ui';
+import { duration, timeAgo } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 
 import { EventList, type PanelEvent } from '@/components/EventList';
 import AppLayout from '@/layouts/AppLayout';

@@ -1,4 +1,4 @@
-import { useT } from '@legacy/lib/i18n';
+import { useT } from '@/lib/i18n';
 
 import { useCan } from '@/lib/can';
 

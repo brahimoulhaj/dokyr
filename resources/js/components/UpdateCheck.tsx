@@ -1,8 +1,8 @@
 import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
-import { Badge, cx } from '@legacy/components/ui';
-import { useT } from '@legacy/lib/i18n';
+import { Badge, cx } from '@/components/ui';
+import { useT } from '@/lib/i18n';
 
 import { postJSON } from '@/lib/passkeys';
 import type { UpdatesInfo } from '@/types';

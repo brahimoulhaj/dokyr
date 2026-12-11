@@ -2,10 +2,10 @@ import { Link, usePage } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { LanguagePicker } from '@legacy/components/langpicker';
-import { ThemePicker } from '@legacy/components/themepicker';
-import { WhatsNew } from '@legacy/components/whats-new';
-import { useT } from '@legacy/lib/i18n';
+import { LanguagePicker } from '@/components/langpicker';
+import { ThemePicker } from '@/components/themepicker';
+import { WhatsNew } from '@/components/whats-new';
+import { useT } from '@/lib/i18n';
 
 import { CommandPalette } from '@/components/CommandPalette';
 import { DeployToasts } from '@/components/DeployToasts';
