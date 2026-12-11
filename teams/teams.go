@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
@@ -114,11 +115,17 @@ func allowed(r *web.Request, team *Team) *web.Response {
 	if team.Suspended && !safe && !exempt(r) {
 		return web.Abortf(http.StatusForbidden, "This team is suspended: it can only be viewed.")
 	}
-	if r.Method == http.MethodDelete && team.Role != account.RoleOwner && team.Role != account.RoleAdmin {
+	if r.Method == http.MethodDelete && !selfOwned(r) && team.Role != account.RoleOwner && team.Role != account.RoleAdmin {
 		return web.Abortf(http.StatusForbidden, "Your role cannot delete this; ask an admin.")
 	}
 
 	return nil
+}
+
+// selfOwned routes operate on the signed-in user's own credentials (tokens, grants, passkeys),
+// which maintainers may always revoke for themselves.
+func selfOwned(r *web.Request) bool {
+	return strings.HasPrefix(r.URL.Path, "/tokens/")
 }
 
 // exempt routes stay open to anyone signed in: leaving, moving to another team, or accepting an invite.

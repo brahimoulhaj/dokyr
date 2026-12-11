@@ -34,6 +34,7 @@ import (
 	"app/handlers/sessions"
 	"app/handlers/setup"
 	"app/handlers/storageview"
+	"app/handlers/tokens"
 	"app/handlers/updates"
 )
 
@@ -93,6 +94,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/cron", cronjobs.Store).Name("cron.store")
 		route.Patch("/cron/{id}", cronjobs.Update).Name("cron.update")
 		route.Delete("/cron/{id}", cronjobs.Destroy).Name("cron.destroy")
+		route.Get("/tokens", tokens.Index).Name("tokens.index")
+		route.Post("/tokens", tokens.Store).Name("tokens.store")
+		route.Delete("/tokens/{id}", tokens.Destroy).Name("tokens.destroy")
+		route.Delete("/tokens/grants/{id}", tokens.DestroyGrant).Name("tokens.grants.destroy")
 		route.Get("/search", search.Index).Name("search")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
