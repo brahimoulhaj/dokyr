@@ -141,15 +141,24 @@ func Deploy(r *web.Request) *web.Response {
 	return actionResult(r, "/projects/"+app.ProjectID+"/apps/"+app.ID+"?tab=deployments")
 }
 
+func queueControl(r *web.Request, app store.App, kind, label string) *web.Response {
+	href := "/projects/" + app.ProjectID + "/apps/" + app.ID
+	_, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: kind, Resource: app.ID, Label: label + app.Name, Href: href})
+	if errors.Is(err, store.ErrConflict) {
+		return runtimeFailure(r, app, deploy.ErrBusy)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return actionResult(r, href)
+}
 func Stop(r *web.Request) *web.Response {
 	app, fail := loadApp(r)
 	if fail != nil {
 		return fail
 	}
 	if svc := services.From(r); svc != nil && svc.Deployer != nil {
-		if err := svc.Deployer.Stop(r, app.ID); err != nil {
-			return runtimeFailure(r, app, err)
-		}
+		return queueControl(r, app, "app.stop", "Stop ")
 	} else {
 		if err := services.Store(r).SetAppDesiredState(r, app.ID, store.StateStopped); err != nil {
 			return web.Fail(err)
@@ -165,9 +174,7 @@ func Start(r *web.Request) *web.Response {
 		return fail
 	}
 	if svc := services.From(r); svc != nil && svc.Deployer != nil {
-		if err := svc.Deployer.Start(r, app.ID); err != nil {
-			return runtimeFailure(r, app, err)
-		}
+		return queueControl(r, app, "app.start", "Start ")
 	} else {
 		if err := services.Store(r).SetAppDesiredState(r, app.ID, store.StateRunning); err != nil {
 			return web.Fail(err)
@@ -183,9 +190,7 @@ func Restart(r *web.Request) *web.Response {
 		return fail
 	}
 	if svc := services.From(r); svc != nil && svc.Deployer != nil {
-		if err := svc.Deployer.Restart(r, app.ID); err != nil {
-			return runtimeFailure(r, app, err)
-		}
+		return queueControl(r, app, "app.restart", "Restart ")
 	}
 	notifyApp(r, "app.restart", app, "")
 	return actionResult(r, "/projects/"+app.ProjectID+"/apps/"+app.ID)
@@ -562,7 +567,7 @@ func saveAppRoute(r *web.Request, app store.App, routeID string, in routeInput) 
 		return web.Fail(err)
 	}
 	if svc := services.From(r); svc != nil && svc.Proxy != nil {
-		_ = svc.Proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 	notifyApp(r, action, app, host)
 	return nil
@@ -587,7 +592,7 @@ func removeRoute(r *web.Request, app store.App, routeID, destination string) *we
 		return web.Fail(err)
 	}
 	if svc := services.From(r); svc != nil && svc.Proxy != nil {
-		_ = svc.Proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 	notifyApp(r, "route.delete", app, routeID)
 	return web.Redirect(destination)

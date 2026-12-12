@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 
@@ -51,16 +52,20 @@ func Test(ctx context.Context, c store.S3Input) error {
 	}
 	obj, err := cl.GetObject(ctx, c.Bucket, key, minio.GetObjectOptions{})
 	if err == nil {
-		_, err = obj.Stat()
+		var got []byte
+		got, err = io.ReadAll(io.LimitReader(obj, int64(len(body)+1)))
 		obj.Close()
+		if err == nil && !bytes.Equal(got, body) {
+			err = errors.New("downloaded contents differ from the uploaded test object")
+		}
 	}
 	if err != nil {
-		return fmt.Errorf("read: %w", explain(err))
+		err = fmt.Errorf("read: %w", explain(err))
 	}
-	if err := cl.RemoveObject(ctx, c.Bucket, key, minio.RemoveObjectOptions{}); err != nil {
-		return fmt.Errorf("delete: %w", explain(err))
+	if delErr := cl.RemoveObject(ctx, c.Bucket, key, minio.RemoveObjectOptions{}); delErr != nil {
+		return errors.Join(err, fmt.Errorf("delete: %w", explain(delErr)))
 	}
-	return nil
+	return err
 }
 
 // explain turns the S3 error codes people meet most into plain words.

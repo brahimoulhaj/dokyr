@@ -160,7 +160,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if proxy := services.From(r).Proxy; proxy != nil {
-		_ = proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 
 	user := models.CurrentUser(r)
@@ -308,7 +308,7 @@ func DestroyRedirect(r *web.Request) *web.Response {
 
 func applyProxy(r *web.Request) {
 	if proxy := services.From(r).Proxy; proxy != nil {
-		_ = proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 }
 

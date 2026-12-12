@@ -322,3 +322,20 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 		t.Fatalf("operation = %+v", op)
 	}
 }
+
+func TestLocalMailPorts(t *testing.T) {
+	s := &Server{opts: Options{HostIP: "127.0.0.1", AdminPublishPort: 18082, HostPorts: map[int]int{587: 10587}}}
+	if s.adminURL() != "http://127.0.0.1:18082" {
+		t.Fatal(s.adminURL())
+	}
+	boot := s.spec(store.MailServerSettings{})
+	if len(boot.Ports) != 1 || boot.Ports[0].HostPort != 18082 || boot.Ports[0].HostIP != "127.0.0.1" {
+		t.Fatalf("bootstrap bindings: %+v", boot.Ports)
+	}
+	run := s.spec(store.MailServerSettings{AdminUser: "admin@mail.localhost"})
+	for _, p := range run.Ports {
+		if p.HostIP != "127.0.0.1" || (p.ContainerPort == 587 && p.HostPort != 10587) {
+			t.Fatalf("unexpected local binding: %+v", p)
+		}
+	}
+}

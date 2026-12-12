@@ -13,7 +13,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/events"
-	"app/internal/objectstore"
+
 	"app/internal/proxy"
 	"app/internal/storage"
 	"app/internal/store"
@@ -158,20 +158,12 @@ func UpdateObjectStore(r *web.Request) *web.Response {
 		if _, err := svc.ObjectStore.Configure(r, in.Enabled, domain, tlsMode); err != nil {
 			return web.Redirect("/storage?tab=builtin").With("status", "storage-error: "+err.Error())
 		}
-		// Starting it may pull the image first: give it time, but not forever.
-		applyCtx, cancel := context.WithTimeout(context.WithoutCancel(r), 5*time.Minute)
-		defer cancel()
-		applyErr := svc.ObjectStore.Apply(applyCtx)
-		if svc.Proxy != nil {
-			_ = svc.Proxy.Apply(r)
-		}
-		if applyErr != nil {
-			dispatchStorageChanged(r)
-			return web.Redirect("/storage?tab=builtin").With("status", "storage-error: saved, but the storage could not be started: "+applyErr.Error())
-		}
+		arg := ""
 		if in.Enabled {
-			// The bucket and connection follow once the storage answers (a few seconds).
-			go ensureConnection(context.WithoutCancel(r), svc.ObjectStore)
+			arg = "enabled"
+		}
+		if _, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "storage.apply", Resource: "storage", Argument: arg, Label: "Update storage", Href: "/storage"}); err != nil {
+			return web.Invalid("enabled", err.Error())
 		}
 	} else {
 		if err := services.Store(r).SetObjectStoreSettings(r, store.ObjectStoreSettings{
@@ -280,17 +272,6 @@ func StoreConnection(r *web.Request) *web.Response {
 	return web.Redirect("/storage?tab=connections")
 }
 
-func ensureConnection(ctx context.Context, svc *objectstore.Service) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	for ctx.Err() == nil {
-		if svc.EnsureConnection(ctx) == nil {
-			return
-		}
-		time.Sleep(time.Second)
-	}
-}
-
 func checkConnection(ctx context.Context, in store.S3Input) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -299,11 +280,21 @@ func checkConnection(ctx context.Context, in store.S3Input) error {
 
 // TestConnection runs the check again on a saved connection.
 func TestConnection(r *web.Request) *web.Response {
+	if err := services.Store(r).InOrg(r, store.KindS3Connection, r.PathValue("id")); err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
 	in, err := services.Store(r).S3Secret(r, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	} else if err != nil {
 		return web.Fail(err)
+	}
+	if r.URL.Query().Get("background") == "1" {
+		id, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "storage.test", Resource: "s3:" + r.PathValue("id"), Argument: r.PathValue("id"), Label: "Test " + in.Name, Href: "/storage?tab=connections"})
+		if err != nil {
+			return web.Abortf(http.StatusConflict, "%s", err.Error())
+		}
+		return web.JSON(map[string]string{"id": id}).WithStatus(http.StatusAccepted)
 	}
 	if err := checkConnection(r, in); err != nil {
 		return web.Abortf(http.StatusBadGateway, "the connection check failed: %s", err.Error())

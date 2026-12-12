@@ -18,3 +18,15 @@ export async function requestJson<T>(url: string, body?: unknown, signal?: Abort
     if (!response.ok) throw new Error(data?.message || response.statusText);
     return data as T;
 }
+
+// A dialog may need the result. The job itself survives navigation.
+export async function requestJob<T>(url: string, body: unknown): Promise<T> {
+    const { id } = await requestJson<{ id: string }>(url, body);
+    for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const job = (await requestJson<import('@/types').QueueData>('/queue')).jobs.find((j) => j.id === id);
+        if (!job) throw new Error('Job unavailable');
+        if (job.status === 'failed') throw new Error(job.step);
+        if (job.status === 'succeeded') return job.result as T;
+    }
+}

@@ -2,38 +2,9 @@ package jobs
 
 import (
 	"context"
-	"log/slog"
-	"time"
 
-	"app/internal/hostcron"
 	"app/services"
 )
-
-// RunDueCronJobs evaluates scheduled host cron jobs from the store.
-// Actual host execution connects to the single-binary executor in Phase 5.
-type RunDueCronJobs struct{}
-
-func (RunDueCronJobs) Handle(ctx context.Context) error {
-	st := services.Store(ctx)
-	list, err := st.ListCronJobs(ctx)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC()
-	due := 0
-	for _, j := range list {
-		if !j.Enabled {
-			continue
-		}
-		if next := hostcron.Next(j.Schedule, now.Add(-time.Minute)); next != nil && !next.After(now) {
-			due++
-		}
-	}
-	if due > 0 {
-		slog.InfoContext(ctx, "evaluated due host cron jobs", "due", due)
-	}
-	return nil
-}
 
 // CollectMetrics samples container and host metrics on a schedule.
 type CollectMetrics struct{}

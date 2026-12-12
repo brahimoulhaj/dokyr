@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,7 +121,24 @@ func (s *Store) Snapshot(ctx context.Context, dest string) error {
 		return fmt.Errorf("snapshot: %s already exists", dest)
 	}
 	_, err := s.db.ExecContext(ctx, "VACUUM INTO '"+strings.ReplaceAll(dest, "'", "''")+"'")
-	return err
+	if err != nil {
+		return err
+	}
+	// A restored snapshot must never replay old infrastructure changes.
+	copyDB, err := sql.Open("sqlite", dest)
+	if err != nil {
+		return err
+	}
+	defer copyDB.Close()
+	var present bool
+	if err := copyDB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='panel_jobs')").Scan(&present); err != nil {
+		return err
+	}
+	if present {
+		_, err = copyDB.ExecContext(ctx, "DELETE FROM panel_jobs")
+		return err
+	}
+	return nil
 }
 
 // SchemaVersion is the newest migration applied.

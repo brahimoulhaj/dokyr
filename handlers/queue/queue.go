@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/internal/store"
+	"app/models"
 	"app/services"
 )
 
@@ -27,6 +28,7 @@ type DeploymentItem struct {
 }
 
 type SnapshotData struct {
+	Jobs               []store.PanelJob    `json:"jobs"`
 	Deployments        []DeploymentItem    `json:"deployments"`
 	DatabaseOperations []store.DBOperation `json:"database_operations"`
 	MailOperation      any                 `json:"mail_operation"`
@@ -67,7 +69,43 @@ func Snapshot(ctx context.Context) (SnapshotData, error) {
 	if err != nil {
 		return SnapshotData{}, err
 	}
-	return SnapshotData{
+	jobs := []store.PanelJob{}
+	if u := models.CurrentUser(ctx); u != nil {
+		jobs, err = st.PanelJobs(ctx, u.ID)
+		if err != nil {
+			return SnapshotData{}, err
+		}
+		svc := services.From(ctx)
+		if svc.VolumeBackups != nil {
+			jobs = append(jobs, svc.VolumeBackups.Active(ctx)...)
+		}
+		if svc.PanelBackups != nil && u.PlatformAdmin {
+			if started := svc.PanelBackups.StartedAt(); started != nil {
+				tracked := false
+				for _, job := range jobs {
+					if (job.Kind == "backup.run" || job.Kind == "backup.restore") && job.Status == "running" {
+						tracked = true
+					}
+				}
+				if !tracked {
+					jobs = append(jobs, store.PanelJob{ID: "panel-backup", Label: "Back up panel", Kind: "backup", Href: "/backups", Status: "running", CreatedAt: *started, StartedAt: started})
+				}
+			}
+		}
+		if !svc.MultiTenant && u.PlatformAdmin {
+			cron, err := st.ActiveCronJobs(ctx)
+			if err != nil {
+				return SnapshotData{}, err
+			}
+			jobs = append(jobs, cron...)
+		}
+		if mail := svc.Mail; mail != nil && u.PlatformAdmin {
+			if op, ok := mail.Operation(); ok && op.Running {
+				jobs = append(jobs, store.PanelJob{ID: "mail-" + op.ID, Kind: "mail", Label: "Mail · " + op.Action, Status: "running", Step: op.Step, Href: "/mail", CreatedAt: op.StartedAt, StartedAt: &op.StartedAt})
+			}
+		}
+	}
+	return SnapshotData{Jobs: jobs,
 		Deployments:        deployments,
 		DatabaseOperations: ops,
 		MailOperation:      nil,

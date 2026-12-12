@@ -116,7 +116,7 @@ func ProjectHost(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if proxy := services.From(r).Proxy; proxy != nil {
-		_ = proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 	notifyApp(r, action, app, host)
 	return web.Redirect(projectRoutingURL(r))

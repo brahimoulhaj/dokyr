@@ -6,7 +6,9 @@ import { Button, CheckOption, ConfirmButton, Empty, ErrorNote, Field, Panel } fr
 import { useCan } from '@/lib/can';
 import { dateTime, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { sendJson, useAction } from '@/pages/mail/api';
+import { requestJob } from '@/lib/json';
+
+import { useAction } from '@/pages/mail/api';
 
 import type { S3Connection } from './types';
 
@@ -156,7 +158,7 @@ function S3Row({ conn }: { conn: S3Connection }) {
     const tt = useT();
     const t = tt.settingsStorage;
     const [removing, setRemoving] = useState(false);
-    const test = useAction(() => sendJson<{ ok: boolean }>('POST', `/storage/connections/${conn.id}/test`));
+    const test = useAction(() => requestJob<void>(`/storage/connections/${conn.id}/test?background=1`, {}));
     const [tested, setTested] = useState(false);
     const where = `${conn.use_ssl ? 'https' : 'http'}://${conn.endpoint}/${conn.bucket}${conn.prefix ? '/' + conn.prefix : ''}`;
 

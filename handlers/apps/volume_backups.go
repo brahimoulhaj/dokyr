@@ -104,13 +104,10 @@ func changeVolumeBackup(r *web.Request, restore bool) *web.Response {
 	if restore {
 		_, err = runtime.Restore(r, backup.ID, models.CurrentUser(r).Email)
 	} else {
-		_, err = runtime.Delete(r, backup.ID)
+		_, err = st.QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "volume.backup_delete", Resource: backup.ID, Label: "Delete volume backup · " + app.Name, Href: appURL(app) + "?tab=settings"})
 	}
 	if err != nil {
 		return volumeBackupError(r, err)
-	}
-	if !restore {
-		notifyApp(r, "volume.backup_delete", app, backup.Volume)
 	}
 	return settingsRedirect(r, app)
 }

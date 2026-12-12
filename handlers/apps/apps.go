@@ -420,9 +420,8 @@ func removeApp(r *web.Request, app store.App) error {
 	st := services.Store(r)
 
 	if svc := services.From(r); svc != nil && svc.Deployer != nil {
-		if err := svc.Deployer.Remove(r, app.ID); err != nil {
-			slog.WarnContext(r, "remove app containers", "app_id", app.ID, "error", err)
-		}
+		_, err := st.QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "app.delete", Resource: app.ID, Label: "Delete " + app.Name, Href: "/projects/" + app.ProjectID})
+		return err
 	}
 
 	if err := st.DeleteApp(r, app.ID); err != nil {

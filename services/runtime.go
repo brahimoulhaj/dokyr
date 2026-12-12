@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -23,6 +25,7 @@ import (
 	"app/internal/dockermetrics"
 	"app/internal/executor"
 	"app/internal/gitsource"
+	"app/internal/hostcron"
 	"app/internal/hostmetrics"
 	"app/internal/mail"
 	"app/internal/metrics"
@@ -30,12 +33,12 @@ import (
 	"app/internal/proxy"
 	"app/internal/registry"
 	"app/internal/secret"
+	"app/internal/selfbackup"
 	"app/internal/store"
 	"app/internal/volumebackup"
 )
 
-func bootRuntime(env *config.Env, app *laravel.App) Services {
-	log := slog.Default()
+func PanelConfig(env *config.Env) panelconfig.Config {
 	cfg := panelconfig.Load()
 
 	// In local dev (outside Docker), keep panel state under storage/panel and proxy off 80/443
@@ -45,6 +48,12 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 			cfg.DataDir = filepath.Join(wd, "storage", "panel")
 		}
 	}
+	return cfg
+}
+
+func bootRuntime(env *config.Env, app *laravel.App) Services {
+	log := slog.Default()
+	cfg := PanelConfig(env)
 	proxyName := brand.Slug + "-proxy"
 	if !inContainer() && env.String("APP_ENV", "local") == "local" {
 		// The original compose stack supervises dokyr-proxy on 8880/8443.
@@ -72,20 +81,62 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	}
 	st := storeWithSecrets(baseCtx, box)
 
+	var panelBackups *selfbackup.Service
+	if box != nil {
+		panelBackups = selfbackup.New(st, log, brand.Version, cfg.DataDir, cfg.KeyPath())
+		if len(os.Args) == 1 {
+			go panelBackups.Watch(baseCtx)
+		}
+	}
 	ex, err := executor.NewDocker(executor.Options{})
 	if err != nil {
 		log.Warn("docker executor unavailable; deploys and databases disabled", "error", err)
-		cancel()
-		return Services{secrets: box}
+		return startPanelJobs(baseCtx, st, env, Services{secrets: box, PanelBackups: panelBackups, cancel: cancel})
 	}
 
 	go prepareDocker(baseCtx, ex, st, log)
+
+	// The HTTP process owns the scheduler. Queue workers also boot the runtime.
+	if len(os.Args) == 1 && env.String("DOKYR_MULTI_TENANT", "") != "1" {
+		cron := hostcron.New(baseCtx, st, log, func(ctx context.Context, user, command string, out io.Writer) (int, error) {
+			return ex.RunHostCommand(ctx, cfg.Proxy.Image, user, command, out)
+		})
+		go cron.Watch(baseCtx)
+	}
 
 	var git *gitsource.Service
 	if box != nil {
 		git = gitsource.New(st, box)
 	}
 
+	mailOpts := mail.Options{
+		Executor: ex, Store: st, Log: log,
+		Name:         brand.Slug + "-mail",
+		Image:        os.Getenv(brand.EnvPrefix() + "MAIL_IMAGE"),
+		ConfigVolume: brand.Slug + "-mail-etc",
+		DataVolume:   brand.Slug + "-mail-data",
+		ProxyDir:     cfg.ProxyDir(),
+	}
+	localPanel := !inContainer() && env.String("APP_ENV", "local") == "local"
+	if localPanel {
+		mailOpts.Name += "-local"
+		mailOpts.ConfigVolume = mailOpts.Name + "-etc"
+		mailOpts.DataVolume = mailOpts.Name + "-data"
+		mailOpts.AdminPublishPort = env.Int(brand.EnvPrefix()+"MAIL_ADMIN_PORT", 18082)
+		mailOpts.HostIP = "127.0.0.1"
+		mailOpts.HostPorts = map[int]int{25: 10025, 465: 10465, 587: 10587, 993: 10993}
+	}
+
+	registryName := brand.Slug + "-registry"
+	storageName := brand.Slug + "-s3"
+	if localPanel {
+		registryName += "-local"
+		storageName += "-local"
+		// Herd assigns the native HTTP listener a port on each launch.
+		if cfg.Proxy.PanelUpstream == "" && env.String("SERVER_PORT", "") != "" {
+			cfg.Proxy.PanelUpstream = net.JoinHostPort("host.docker.internal", env.String("SERVER_PORT", ""))
+		}
+	}
 	proxyToken := auth.NewToken()
 	px, err := proxy.New(proxy.Options{
 		Executor:      ex,
@@ -101,14 +152,14 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		AdminPort:     cfg.Proxy.AdminPort,
 		PanelUpstream: panelUpstream(cfg),
 		PanelToken:    proxyToken,
-		Source:        proxySource(st, brand.Slug+"-registry:5000", fmt.Sprintf("%s-s3:%d", brand.Slug, objectstore.Port)),
+		Source:        proxySource(st, registryName+":5000", fmt.Sprintf("%s:%d", storageName, objectstore.Port), mailOpts.Name+"-webmail:80"),
 	})
 	if err != nil {
 		log.Warn("proxy initialization failed", "error", err)
 	}
 
 	proxyReady := make(chan struct{})
-	if px != nil {
+	if px != nil && (!localPanel || len(os.Args) == 1) {
 		go func() {
 			startCtx, stop := context.WithTimeout(baseCtx, 5*time.Minute)
 			err := px.Start(startCtx)
@@ -134,7 +185,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 
 	reg, err := registry.New(registry.Options{
 		Executor: ex, Store: st, Log: log,
-		Name:   brand.Slug + "-registry",
+		Name:   registryName,
 		Image:  cfg.RegistryImage,
 		Dir:    filepath.Join(cfg.DataDir, "registry"),
 		Volume: cfg.DataVolume, VolumePath: "registry",
@@ -147,29 +198,29 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	})
 	if err != nil {
 		log.Warn("registry initialization failed", "error", err)
+	} else if localPanel && box != nil && len(os.Args) == 1 {
+		go reg.Supervise(baseCtx, 30*time.Second)
 	}
 
 	objects, err := objectstore.New(objectstore.Options{
 		Executor: ex, Store: st, Log: log,
-		Name:        brand.Slug + "-s3",
+		Name:        storageName,
 		Image:       cfg.S3Image,
 		DataVolume:  brand.Slug + "-s3-data",
 		PublishPort: s3Port(cfg),
 	})
 	if err != nil {
 		log.Warn("object store initialization failed", "error", err)
+	} else if localPanel && box != nil && len(os.Args) == 1 {
+		go objects.Supervise(baseCtx, 30*time.Second)
 	}
 
-	mailServer, err := mail.New(mail.Options{
-		Executor: ex, Store: st, Log: log,
-		Name:         brand.Slug + "-mail",
-		Image:        os.Getenv(brand.EnvPrefix() + "MAIL_IMAGE"),
-		ConfigVolume: brand.Slug + "-mail-etc",
-		DataVolume:   brand.Slug + "-mail-data",
-		ProxyDir:     cfg.ProxyDir(),
-	})
+	mailServer, err := mail.New(mailOpts)
 	if err != nil {
 		log.Warn("mail server initialization failed", "error", err)
+	} else if localPanel && box != nil && len(os.Args) == 1 {
+		// Only the HTTP process owns reconciliation. Queue workers also load services.
+		go mailServer.Supervise(baseCtx, 30*time.Second)
 	}
 
 	deployer := deploy.New(baseCtx, deploy.Options{
@@ -229,7 +280,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		}()
 	}
 
-	return Services{
+	return startPanelJobs(baseCtx, st, env, Services{
 		Executor:      ex,
 		Proxy:         px,
 		RoutePorts:    RoutePorts{HTTP: cfg.Proxy.HTTPPort, HTTPS: cfg.Proxy.HTTPSPort},
@@ -241,10 +292,19 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		Mail:          mailServer,
 		HostMetrics:   hostMetrics,
 		DockerStats:   dockerStats,
+		PanelBackups:  panelBackups,
 		VolumeBackups: volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)),
 		secrets:       box,
-		cancel:        cancel,
+		cancel:        cancel})
+}
+func startPanelJobs(ctx context.Context, st *store.Store, env *config.Env, s Services) Services {
+	if len(os.Args) == 1 {
+		s.MultiTenant = env.String("DOKYR_MULTI_TENANT", "") == "1"
+		s.backupInputs = new(sync.Map)
+		s.jobsDone = make(chan struct{})
+		go s.watchPanelJobs(ctx, st)
 	}
+	return s
 }
 
 func prepareDocker(ctx context.Context, ex *executor.Docker, st *store.Store, log *slog.Logger) {
@@ -274,7 +334,7 @@ func prepareDocker(ctx context.Context, ex *executor.Docker, st *store.Store, lo
 	}
 }
 
-func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(context.Context) (proxy.Config, error) {
+func proxySource(st *store.Store, registryUpstream, s3Upstream, webmailUpstream string) func(context.Context) (proxy.Config, error) {
 	return func(ctx context.Context) (proxy.Config, error) {
 		domain, _, err := st.GetSetting(ctx, store.SettingPanelDomain)
 		if err != nil {
@@ -331,6 +391,20 @@ func proxySource(st *store.Store, registryUpstream, s3Upstream string) func(cont
 				route.HTTPOnly = []string{obs.Domain}
 			}
 			cfg.Routes = append(cfg.Routes, route)
+		}
+		// The mail server's hostname: routed so the proxy holds its certificate, which the
+		// mail server reads; nothing is served there (503).
+		if ms, err := st.GetMailServer(ctx); err != nil {
+			return proxy.Config{}, err
+		} else if ms.Enabled && ms.Hostname != "" && ms.Webmail {
+			// With the webmail: Roundcube at /webmail, and at / too so the bare name opens it.
+			up := []string{webmailUpstream} // the mail container's name + "-webmail"
+			cfg.Sites = append(cfg.Sites, proxy.Site{Host: ms.Hostname, Paths: []proxy.Path{
+				{ID: "webmail", Prefix: mail.WebmailPath, Strip: true, Upstreams: up},
+				{ID: "webmail-root", Prefix: "/", Upstreams: up},
+			}})
+		} else if ms.Enabled && ms.Hostname != "" {
+			cfg.Routes = append(cfg.Routes, proxy.Route{ID: "mail", Hosts: []string{ms.Hostname}})
 		}
 		return cfg, nil
 	}

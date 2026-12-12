@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
+import type { PanelJob } from '@/types';
 import { cx } from '@/components/ui';
 import { duration, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -50,9 +51,11 @@ export type DatabaseOperation = {
 export function QueueMenu({
     deployments,
     operations = [],
+    jobs = [],
 }: {
     deployments: QueueDeployment[];
     operations?: DatabaseOperation[];
+    jobs?: PanelJob[];
 }) {
     const t = useT();
     const [open, setOpen] = useState(false);
@@ -77,7 +80,9 @@ export function QueueMenu({
         };
     }, [open]);
 
+    const recent = jobs.filter((j) => j.status === 'succeeded' || j.status === 'failed');
     const entries = [
+        ...jobs.filter((j) => j.status === 'running' || j.status === 'queued').map((j) => ({ ...j, ref: j.step })),
         ...deployments.map((d) => ({
             ...d,
             label: d.app_name,
@@ -139,7 +144,7 @@ export function QueueMenu({
                         <span className="font-pixel text-xs text-muted uppercase">{t.shell.queue}</span>
                         <span className="text-xs text-muted">{count ? t.shell.queueCount(count) : ''}</span>
                     </div>
-                    {ordered.length === 0 ? (
+                    {ordered.length === 0 && recent.length === 0 ? (
                         <p className="px-4 py-6 text-center text-sm text-muted">{t.shell.queueEmpty}</p>
                     ) : (
                         <ul className="max-h-96 divide-y divide-line overflow-y-auto">
@@ -156,7 +161,7 @@ export function QueueMenu({
                                         >
                                             <span className="flex w-5 shrink-0 justify-center" aria-hidden>
                                                 {isRunning ? (
-                                                    <span className="size-2 animate-pulse rounded-full bg-warn motion-reduce:animate-none" />
+                                                    <span className="size-3 animate-spin rounded-full border-2 border-warn border-t-transparent motion-reduce:animate-none" />
                                                 ) : (
                                                     <span className="font-pixel text-xs text-muted">{position}</span>
                                                 )}
@@ -183,6 +188,25 @@ export function QueueMenu({
                                     </li>
                                 );
                             })}
+                            {recent.map((j) => (
+                                <li key={j.id}>
+                                    <Link
+                                        href={j.href}
+                                        onClick={() => setOpen(false)}
+                                        className="block px-4 py-2.5 hover:bg-raised"
+                                    >
+                                        <span className="block truncate text-sm">{j.label}</span>
+                                        <span
+                                            className={cx(
+                                                'block text-xs',
+                                                j.status === 'failed' ? 'text-danger' : 'text-accent',
+                                            )}
+                                        >
+                                            {j.step} · {timeAgo(j.created_at)}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
                         </ul>
                     )}
                 </div>

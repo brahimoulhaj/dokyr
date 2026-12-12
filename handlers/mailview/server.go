@@ -39,7 +39,7 @@ func serverProps(r *web.Request, cfg store.MailServerSettings) (map[string]any, 
 	}
 	if cfg.Enabled && cfg.Webmail {
 		out["webmail"] = true
-		out["webmail_url"] = "https://" + cfg.Hostname + mail.WebmailPath + "/"
+		out["webmail_url"] = svc.RoutePorts.URL(store.Route{Hostname: cfg.Hostname, Path: mail.WebmailPath}) + "/"
 		if svc.Mail != nil {
 			out["webmail_state"] = svc.Mail.WebmailState(r)
 		}
@@ -149,7 +149,7 @@ func inBackground(r *web.Request, what string, f func(ctx context.Context) error
 
 func applyProxy(r *web.Request) {
 	if svc := services.From(r); svc.Proxy != nil {
-		_ = svc.Proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 }
 

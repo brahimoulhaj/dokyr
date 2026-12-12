@@ -201,7 +201,22 @@ func CreateApp(r *web.Request) *web.Response {
 
 func DeleteApp(r *web.Request) *web.Response {
 	if svc := services.From(r); svc != nil && svc.Deployer != nil {
-		_ = svc.Deployer.Remove(r, r.PathValue("id"))
+		st := services.Store(r)
+		if err := st.InOrg(r, store.KindApp, r.PathValue("id")); err != nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		app, err := st.GetApp(r, r.PathValue("id"))
+		if err != nil {
+			return web.Fail(err)
+		}
+		id, err := st.QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "app.delete", Resource: app.ID, Label: "Delete " + app.Name, Href: "/projects/" + app.ProjectID})
+		if errors.Is(err, store.ErrConflict) {
+			return web.Abort(http.StatusConflict)
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+		return web.JSON(map[string]string{"id": id}).WithStatus(http.StatusAccepted)
 	}
 	if err := services.Store(r).DeleteApp(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
@@ -284,6 +299,16 @@ func ShowDatabase(r *web.Request) *web.Response {
 }
 
 func DeleteDatabase(r *web.Request) *web.Response {
+	if svc := services.From(r); svc != nil && svc.Databases != nil {
+		if err := services.Store(r).InOrg(r, store.KindDatabase, r.PathValue("id")); err != nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		op, err := svc.Databases.Enqueue(r, r.PathValue("id"), "delete")
+		if err != nil {
+			return web.Fail(err)
+		}
+		return web.JSON(op).WithStatus(http.StatusAccepted)
+	}
 	if err := services.Store(r).DeleteDBInstance(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	} else if err != nil {

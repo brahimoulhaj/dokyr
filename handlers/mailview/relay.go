@@ -1,7 +1,6 @@
 package mailview
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -65,7 +64,7 @@ func UpdateRelay(r *web.Request) *web.Response {
 		return back.With("status", flashError(err))
 	}
 	record(r, "mail.relay.set", in.Host, "")
-	inBackground(r, "apply", ctl.Apply)
+	applyMail(r)
 	dispatchMailChanged(r)
 	return back.With("status", "mail-updated")
 }
@@ -81,7 +80,7 @@ func DestroyRelay(r *web.Request) *web.Response {
 		return back.With("status", flashError(err))
 	}
 	record(r, "mail.relay.remove", "", "")
-	inBackground(r, "apply", func(ctx context.Context) error { return ctl.Apply(ctx) })
+	applyMail(r)
 	dispatchMailChanged(r)
 	return back.With("status", "mail-updated")
 }

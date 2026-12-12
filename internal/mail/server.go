@@ -55,6 +55,7 @@ type Options struct {
 	AdminPublishPort int
 	// HostPorts maps each of Ports to the host port it is published on; missing = the same.
 	HostPorts map[int]int
+	HostIP    string // Bind address for mail protocols, empty for all interfaces.
 }
 
 // Server installs and runs the mail server, and hands out its admin client.
@@ -382,7 +383,7 @@ func (s *Server) spec(cfg store.MailServerSettings) executor.ContainerSpec {
 			if h, ok := o.HostPorts[p]; ok {
 				host = h
 			}
-			spec.Ports = append(spec.Ports, executor.PortBinding{HostPort: host, ContainerPort: p})
+			spec.Ports = append(spec.Ports, executor.PortBinding{HostIP: o.HostIP, HostPort: host, ContainerPort: p})
 		}
 	}
 	if o.AdminPublishPort > 0 {

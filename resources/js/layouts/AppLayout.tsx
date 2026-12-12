@@ -1,4 +1,4 @@
-import { Link, usePage, usePoll } from '@inertiajs/react';
+import { Link, usePage, router } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -16,14 +16,24 @@ import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
 import { useCan } from '@/lib/can';
 import { passkeysSupported } from '@/lib/passkeys';
-import type { SharedProps } from '@/types';
+import { requestJson } from '@/lib/json';
+import type { QueueData, SharedProps } from '@/types';
 
 // Only the main content scrolls. The navbar and sidebar stay put.
 export default function AppLayout({ children }: { children: ReactNode }) {
-    const { name, version, auth, queue, updates, url } = {
+    const {
+        name,
+        version,
+        auth,
+        queue: initial,
+        updates,
+        url,
+    } = {
         ...usePage<SharedProps>().props,
         url: usePage().url,
     };
+    const [snapshot, setSnapshot] = useState<{ initial: typeof initial; data: QueueData }>();
+    const queue = snapshot && snapshot.initial === initial ? snapshot.data : initial;
     const deployments = queue?.deployments ?? [];
     const [picking, setPicking] = useState(false);
     const [terminal, setTerminal] = useState<'closed' | 'open' | 'hidden'>('closed');
@@ -32,7 +42,43 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     const main = useRef<HTMLElement>(null);
     const t = useT();
     const can = useCan();
-    usePoll(5000, { only: ['queue'], showProgress: false });
+    useEffect(() => {
+        if (!auth.team) return;
+        const ctrl = new AbortController();
+        let timer: number;
+        const completed = new Set(
+            initial?.jobs?.filter((j) => j.status === 'failed' || j.status === 'succeeded').map((j) => j.id),
+        );
+        async function refresh() {
+            try {
+                const data = await requestJson<QueueData>('/queue', undefined, ctrl.signal);
+                if (ctrl.signal.aborted || !data.jobs) return;
+                setSnapshot({ initial, data });
+                let reload = false;
+                for (const j of data.jobs) {
+                    if (j.status === 'running' || j.status === 'queued' || completed.has(j.id)) continue;
+                    completed.add(j.id);
+                    if (j.kind.startsWith('registry.')) window.dispatchEvent(new Event('registry-changed'));
+                    if (
+                        j.kind !== 'storage.test' &&
+                        (j.href.split('?')[0] === location.pathname ||
+                            (j.kind.startsWith('registry.') && location.pathname.startsWith('/registry')))
+                    )
+                        reload = true;
+                }
+                if (reload) router.reload({ showProgress: false });
+            } catch {
+                /* Retry on the next poll after a network interruption. */
+            } finally {
+                if (!ctrl.signal.aborted) timer = window.setTimeout(refresh, 2500);
+            }
+        }
+        timer = window.setTimeout(refresh, 1000);
+        return () => {
+            ctrl.abort();
+            clearTimeout(timer);
+        };
+    }, [auth.team?.id, initial]);
 
     const openTerminal = useCallback(async () => {
         if (!can.admin) return;
@@ -107,7 +153,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                                 <TerminalWindow size={16} aria-hidden />
                             </button>
                         )}
-                        <QueueMenu deployments={deployments} operations={queue?.database_operations} />
+                        <QueueMenu
+                            jobs={queue?.jobs}
+                            deployments={deployments}
+                            operations={queue?.database_operations}
+                        />
                         <LanguagePicker />
                         {auth.user && auth.team && (
                             <UserMenu

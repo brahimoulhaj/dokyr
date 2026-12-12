@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"sync"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -20,6 +21,7 @@ import (
 	"app/internal/proxy"
 	"app/internal/registry"
 	"app/internal/secret"
+	"app/internal/selfbackup"
 	"app/internal/store"
 	"app/internal/update"
 	"app/internal/volumebackup"
@@ -46,10 +48,13 @@ type Services struct {
 	HostMetrics   *hostmetrics.Collector
 	DockerStats   *dockermetrics.Collector
 	MultiTenant   bool
+	PanelBackups  *selfbackup.Service
 	VolumeBackups *volumebackup.Service
 
-	cancel  context.CancelFunc
-	secrets *secret.Box
+	backupInputs *sync.Map
+	jobsDone     chan struct{}
+	cancel       context.CancelFunc
+	secrets      *secret.Box
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -65,6 +70,9 @@ func New(env *config.Env, app *laravel.App) Services {
 func (s *Services) Close() error {
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.jobsDone != nil {
+		<-s.jobsDone
 	}
 	if s.Deployer != nil {
 		s.Deployer.Wait()

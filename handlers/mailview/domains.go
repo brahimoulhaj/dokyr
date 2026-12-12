@@ -3,6 +3,7 @@ package mailview
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"app/internal/mail"
 	"app/internal/store"
+	"app/models"
 	"app/services"
 )
 
@@ -309,11 +311,9 @@ func applyMail(r *web.Request) {
 	if svc == nil || svc.Mail == nil {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		_ = svc.Mail.Apply(ctx)
-	}()
+	if _, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "mail.apply", Label: "Update mail server", Href: "/mail"}); err != nil {
+		slog.Error("queue mail configuration", "error", err)
+	}
 }
 
 func checkRecord(ctx context.Context, rec mail.Record) (string, []string) {

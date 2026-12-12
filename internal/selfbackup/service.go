@@ -67,7 +67,7 @@ type Service struct {
 	keyPath string
 	started time.Time
 	mu      sync.Mutex // one backup at a time
-	running atomic.Bool
+	running atomic.Pointer[time.Time]
 	// restoring: a restore is being staged, or is staged and waits for the restart.
 	restoring atomic.Bool
 
@@ -83,7 +83,8 @@ func New(st *store.Store, log *slog.Logger, version, dataDir, keyPath string) *S
 }
 
 // Running reports whether a backup is in progress.
-func (s *Service) Running() bool { return s.running.Load() }
+func (s *Service) Running() bool         { return s.running.Load() != nil }
+func (s *Service) StartedAt() *time.Time { return s.running.Load() }
 
 // ErrBusy: a backup is already running.
 var ErrBusy = errors.New("a panel backup is already running")
@@ -100,9 +101,9 @@ func (s *Service) backup(ctx context.Context, actor string, prune bool) (Object,
 		return Object{}, ErrBusy
 	}
 	defer s.mu.Unlock()
-	s.running.Store(true)
-	defer s.running.Store(false)
 	started := time.Now().UTC()
+	s.running.Store(&started)
+	defer s.running.Store(nil)
 	obj, err := s.run(ctx, started, prune)
 
 	status, _ := s.st.GetPanelBackupStatus(ctx)

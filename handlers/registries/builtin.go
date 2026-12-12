@@ -1,13 +1,11 @@
 package registries
 
 import (
-	"context"
 	"errors"
-	"log/slog"
+
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"go.laravel.com/event"
 	"go.laravel.com/web"
@@ -24,6 +22,7 @@ import (
 const createdRegistryTokenKey = "created_registry_token"
 
 type BuiltinInput struct {
+	BuildCache     *bool   `json:"build_cache"`
 	Enabled        bool    `json:"enabled"`
 	Domain         string  `json:"domain"`
 	TLSMode        string  `json:"tls_mode"`
@@ -66,6 +65,9 @@ func UpdateBuiltin(r *web.Request) *web.Response {
 		}
 	}
 
+	if in.BuildCache != nil {
+		cur.BuildCache = *in.BuildCache
+	}
 	cur.Enabled = in.Enabled
 	cur.Domain = domain
 	if tlsMode != "" {
@@ -85,22 +87,11 @@ func UpdateBuiltin(r *web.Request) *web.Response {
 		}
 	}
 
-	if svc := services.From(r); svc != nil {
-		if svc.Registry != nil {
-			applyCtx, cancel := context.WithTimeout(context.WithoutCancel(r), 3*time.Minute)
-			defer cancel()
-			if err := svc.Registry.Apply(applyCtx); err != nil {
-				slog.ErrorContext(r, "apply registry", "error", err)
-				return web.Invalid("enabled", "saved, but the registry could not be started: "+err.Error())
-			}
-		}
-		if svc.Proxy != nil {
-			if err := svc.Proxy.Apply(r); err != nil {
-				return web.Invalid("domain", "saved, but the proxy could not be updated; it is applied when the proxy is back")
-			}
+	if svc := services.From(r); svc != nil && svc.Registry != nil {
+		if _, err := st.QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "registry.apply", Resource: "registry", Label: "Update registry", Href: "/registry"}); err != nil {
+			return web.Invalid("enabled", err.Error())
 		}
 	}
-
 	if team != nil {
 		_ = event.Dispatch(r, events.ResourceChanged{
 			OrgID:    team.ID,
@@ -108,7 +99,10 @@ func UpdateBuiltin(r *web.Request) *web.Response {
 		})
 	}
 
-	return web.RedirectRoute("registry.builtin").With("status", "registry-updated")
+	if !cur.Enabled {
+		return web.RedirectRoute("registry.index")
+	}
+	return builtinRedirect(r).With("status", "registry-updated")
 }
 
 type TokenInput struct {
@@ -143,7 +137,7 @@ func StoreToken(r *web.Request) *web.Response {
 	}
 
 	r.Session().Put(createdRegistryTokenKey, secret)
-	return web.RedirectRoute("registry.builtin")
+	return builtinRedirect(r)
 }
 
 func DestroyToken(r *web.Request) *web.Response {
@@ -153,7 +147,7 @@ func DestroyToken(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("registry.builtin")
+	return builtinRedirect(r)
 }
 
 func registrySystemUser(r *web.Request) string {
@@ -190,4 +184,11 @@ func validateDomain(r *web.Request, domain string) *web.Response {
 		return web.Invalid("domain", "this hostname is already used by an app")
 	}
 	return nil
+}
+
+func builtinRedirect(r *web.Request) *web.Response {
+	if r.URL.Query().Get("tab") == "settings" {
+		return web.Redirect("/registry/builtin?tab=settings")
+	}
+	return web.RedirectRoute("registry.builtin")
 }

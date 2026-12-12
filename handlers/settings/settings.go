@@ -352,7 +352,7 @@ func UpdateGeneral(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if svc := services.From(r); svc != nil && svc.Proxy != nil {
-		_ = svc.Proxy.Apply(r)
+		services.QueueProxy(r)
 	}
 
 	return web.Redirect("/settings?tab=general")

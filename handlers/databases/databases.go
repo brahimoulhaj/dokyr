@@ -286,7 +286,7 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
-		if err := svc.Databases.Delete(r, db.ID); err != nil {
+		if _, err := svc.Databases.Enqueue(r, db.ID, "delete"); err != nil {
 			return databaseInputError(err)
 		}
 	} else {

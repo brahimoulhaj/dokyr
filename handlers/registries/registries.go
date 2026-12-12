@@ -37,42 +37,60 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	builtin, err := st.GetRegistrySettings(r)
+	props, err := registryProps(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	return inertia.Render("registry/Index", inertia.Props{
-		"registries": regs,
-		"builtin":    builtin,
-	})
+	props["registries"] = regs
+	return inertia.Render("registry/Index", props)
 }
 
 func Builtin(r *web.Request) *web.Response {
+	props, err := registryProps(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props["created_token"], _ = r.Session().Pull[string](createdRegistryTokenKey)
+	return inertia.Render("registry/Builtin", props)
+}
+
+func registryProps(r *web.Request) (inertia.Props, error) {
 	st := services.Store(r)
 	settings, err := st.GetRegistrySettings(r)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 	tokens, err := st.ListRegistryTokens(r)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
-
-	state := "off"
+	conns, err := st.ListS3Connections(r)
+	if err != nil {
+		return nil, err
+	}
+	choices := make([]map[string]string, 0, len(conns))
+	for _, c := range conns {
+		choices = append(choices, map[string]string{"id": c.ID, "name": c.Name})
+	}
+	s3, _, err := st.GetSetting(r, store.SettingRegistryS3)
+	if err != nil {
+		return nil, err
+	}
+	panel, _, err := st.GetSetting(r, store.SettingPanelDomain)
+	if err != nil {
+		return nil, err
+	}
+	state, address := "off", settings.Domain
 	if svc := services.From(r); svc != nil && svc.Registry != nil {
 		state = svc.Registry.State(r)
+		address = svc.Registry.Address(settings)
 	} else if settings.Enabled {
-		state = "running"
+		state = "unknown"
 	}
-	createdToken, _ := r.Session().Pull[string](createdRegistryTokenKey)
-
-	return inertia.Render("registry/Builtin", inertia.Props{
-		"settings":      settings,
-		"state":         state,
-		"tokens":        tokens,
-		"created_token": createdToken,
-	})
+	return inertia.Props{
+		"settings": settings, "state": state, "address": address, "tokens": tokens,
+		"connections": choices, "s3_connection_id": s3, "panel_domain": panel,
+	}, nil
 }
 
 func Store(r *web.Request) *web.Response {

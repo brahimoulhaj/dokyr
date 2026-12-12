@@ -70,12 +70,12 @@ type Service struct {
 	Open func(ctx context.Context, connectionID string) (Objects, string, error)
 
 	mu   sync.Mutex
-	busy map[string]bool // by volume name
+	busy map[string]store.PanelJob // by volume name
 	wg   sync.WaitGroup
 }
 
 func New(st *store.Store, host Host, image string, log *slog.Logger, open func(ctx context.Context, connectionID string) (Objects, string, error)) *Service {
-	return &Service{st: st, host: host, image: image, log: log, Open: open, busy: map[string]bool{}}
+	return &Service{st: st, host: host, image: image, log: log, Open: open, busy: map[string]store.PanelJob{}}
 }
 
 // Wait blocks until the operations in flight have ended (tests, shutdown).
@@ -101,16 +101,28 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-func (s *Service) lock(volume string) bool {
+func (s *Service) lock(ctx context.Context, app store.App, volume, action string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.busy[volume] {
+	if _, ok := s.busy[volume]; ok {
 		return false
 	}
-	s.busy[volume] = true
+	now := time.Now().UTC()
+	s.busy[volume] = store.PanelJob{ID: id.New(), OrgID: store.OrgFrom(ctx), Kind: "volume", Label: action + " · " + app.Name, Step: volume, Href: "/projects/" + app.ProjectID + "/apps/" + app.ID + "?tab=settings", Status: "running", CreatedAt: now, StartedAt: &now}
 	return true
 }
 
+func (s *Service) Active(ctx context.Context) []store.PanelJob {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var jobs []store.PanelJob
+	for _, j := range s.busy {
+		if j.OrgID == store.OrgFrom(ctx) {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs
+}
 func (s *Service) unlock(volume string) {
 	s.mu.Lock()
 	delete(s.busy, volume)
@@ -128,7 +140,7 @@ func (s *Service) Start(ctx context.Context, app store.App, volume, connectionID
 	if err != nil {
 		return store.VolumeBackup{}, err
 	}
-	if !s.lock(volume) {
+	if !s.lock(ctx, app, volume, "Back up volume") {
 		return store.VolumeBackup{}, ErrBusy
 	}
 	started := time.Now().UTC()
@@ -263,7 +275,7 @@ func (s *Service) Restore(ctx context.Context, backupID, actor string) (store.Vo
 	if err != nil {
 		return b, err
 	}
-	if !s.lock(b.Volume) {
+	if !s.lock(ctx, app, b.Volume, "Restore volume") {
 		return b, ErrBusy
 	}
 	s.wg.Add(1)

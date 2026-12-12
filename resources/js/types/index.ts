@@ -40,7 +40,19 @@ export type UpdatesInfo = {
 
 import type { QueueDeployment, DatabaseOperation } from '@/components/QueueMenu';
 
+export type PanelJob = {
+    result?: unknown;
+    id: string;
+    kind: string;
+    label: string;
+    href: string;
+    step: string;
+    status: 'queued' | 'running' | 'succeeded' | 'failed';
+    created_at: string;
+    started_at?: string;
+};
 export type QueueData = {
+    jobs: PanelJob[];
     deployments: QueueDeployment[];
     database_operations: DatabaseOperation[];
     mail_operation: unknown;
