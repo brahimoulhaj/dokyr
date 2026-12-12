@@ -52,7 +52,7 @@ func CLIToken(r *web.Request) *web.Response {
 	if !ok {
 		return web.JSON(map[string]string{
 			"error":   "invalid_grant",
-			"message": "this sign-in code is invalid or has expired",
+			"message": "this sign-in code is not valid or has expired; run the login command again",
 		}).WithStatus(http.StatusUnauthorized)
 	}
 
@@ -61,7 +61,7 @@ func CLIToken(r *web.Request) *web.Response {
 	if subtle.ConstantTimeCompare([]byte(derived), []byte(grant.Challenge)) != 1 {
 		return web.JSON(map[string]string{
 			"error":   "invalid_grant",
-			"message": "invalid code verifier",
+			"message": "this sign-in code is not valid or has expired; run the login command again",
 		}).WithStatus(http.StatusUnauthorized)
 	}
 
@@ -106,7 +106,7 @@ func Me(r *web.Request) *web.Response {
 func CLILogout(r *web.Request) *web.Response {
 	tok := TokenFromContext(r.Context())
 	if tok == nil {
-		return web.NoContent()
+		return web.JSON(map[string]string{"error": "token_required", "message": "this endpoint ends an API token; a browser session signs out at /logout"}).WithStatus(http.StatusBadRequest)
 	}
 	user := models.CurrentUser(r)
 	if _, err := services.Store(r).DeleteAPIToken(r, user.ID, tok.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -134,12 +134,16 @@ func CreateProject(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		return web.JSON(map[string]string{"error": "invalid", "message": "name is required"}).WithStatus(http.StatusUnprocessableEntity)
+	description := strings.TrimSpace(in.Description)
+	if name == "" || len(name) > 64 {
+		return web.JSON(map[string]string{"error": "invalid", "message": "name must be 1 to 64 characters"}).WithStatus(http.StatusUnprocessableEntity)
 	}
-	proj, err := services.Store(r).CreateProject(r, name, strings.TrimSpace(in.Description))
+	if len(description) > 500 {
+		return web.JSON(map[string]string{"error": "invalid", "message": "description must be at most 500 characters"}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	proj, err := services.Store(r).CreateProject(r, name, description)
 	if errors.Is(err, store.ErrConflict) {
-		return web.JSON(map[string]string{"error": "conflict", "message": "project already exists"}).WithStatus(http.StatusConflict)
+		return web.JSON(map[string]string{"error": "conflict", "message": "a project with this name already exists"}).WithStatus(http.StatusConflict)
 	}
 	if err != nil {
 		return web.Fail(err)

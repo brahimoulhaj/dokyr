@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp"
 	"strings"
@@ -44,7 +46,8 @@ type Service struct {
 	adminerKey    string
 	BackupTarget  func(store.S3Input) (BackupObjects, error)
 	// AdminerPort publishes only on loopback when the panel runs outside Docker.
-	AdminerPort int
+	AdminerPort     int
+	ProvisionLogDir string
 	// Shorter intervals are useful for tests; production waits for SQL readiness.
 	Poll time.Duration
 	// GateImage returns the image public-port gates run (the panel's own image);
@@ -299,7 +302,29 @@ func (s *Service) runOperation(ctx context.Context, op store.DBOperation) error 
 	return err
 }
 
-func (s *Service) provision(ctx context.Context, id string) error {
+func (s *Service) provision(ctx context.Context, id string) (result error) {
+	logLine := func(string, string) {}
+	if s.ProvisionLogDir != "" {
+		file, err := s.openProvisionLog(id)
+		if err != nil {
+			slog.WarnContext(ctx, "open database provisioning log", "database", id, "error", err)
+		} else {
+			defer file.Close()
+			encoder := json.NewEncoder(file)
+			logLine = func(stream, message string) {
+				if err := encoder.Encode(executor.LogLine{Stream: stream, Text: message, Time: time.Now().UTC()}); err != nil {
+					slog.WarnContext(ctx, "write database provisioning log", "database", id, "error", err)
+				}
+			}
+		}
+	}
+	defer func() {
+		if result != nil {
+			logLine("stderr", result.Error())
+		}
+	}()
+	logLine("stdout", "Preparing database")
+
 	d, err := s.st.GetDBInstance(ctx, id)
 	if err != nil {
 		return errors.New("the database record could not be read")
@@ -320,9 +345,18 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		spec := driver.Spec(d, creds)
 		spec.Name, spec.Kind, spec.ResourceID = ContainerName(id), executor.KindDatabase, id
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
-		if err := s.ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
+		logLine("stdout", "Pulling Docker image "+spec.Image)
+		progress := map[string]string{}
+		if err := s.ex.PullImage(ctx, spec.Image, nil, func(p executor.PullProgress) {
+			if p.Status == "" || progress[p.Layer] == p.Status {
+				return
+			}
+			progress[p.Layer] = p.Status
+			logLine("stdout", strings.TrimSpace(p.Layer+" "+p.Status))
+		}); err != nil {
 			return errors.New("the database image could not be downloaded; start the instance to retry")
 		}
+		logLine("stdout", "Creating database container")
 		cid, err := s.ex.CreateContainer(ctx, spec)
 		if err != nil {
 			return errors.New("the database container could not be created; start the instance to retry")
@@ -334,10 +368,12 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		return errors.New("the database container name belongs to another workload")
 	}
 	if !c.Running {
+		logLine("stdout", "Starting database container")
 		if err := s.ex.StartContainer(ctx, c.ID); err != nil {
 			return errors.New("the database container could not start; inspect its logs")
 		}
 	}
+	logLine("stdout", "Waiting for database readiness")
 	ready, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	for {
@@ -363,6 +399,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", ""); err != nil {
 		return errors.New("database state could not be saved")
 	}
+	logLine("stdout", "Database is running")
 	return nil
 }
 

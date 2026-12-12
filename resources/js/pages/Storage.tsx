@@ -1,271 +1,284 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
-import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { ConfirmModal } from '@/components/confirm-dialog';
+import { Sheet, SheetActions } from '@/components/sheet';
+import { Badge, Button, cx, Empty, ErrorNote, Field, HttpOnlyChoice, PageHeader, Panel } from '@/components/ui';
 import AppLayout from '@/layouts/AppLayout';
 import { useCan } from '@/lib/can';
 import { useT } from '@/lib/i18n';
 import type { SharedProps } from '@/types';
 
-type Props = {
-    tab: 'builtin' | 'connections' | 'keys';
-    settings: { enabled: boolean; domain?: string; tls_mode?: string };
-    state: string;
-    keys: { id: string; name: string; bucket: string; permission: string }[];
-    connections: { id: string; name: string; endpoint: string; bucket: string }[];
-};
+import { AccessKeys, KeyCreated, NewKeyForm } from './storage/AccessKeys';
+import Buckets from './storage/Buckets';
+import Connections from './storage/Connections';
+import { publicUrl, type NewAccessKey, type ObjectStore, type S3Connection } from './storage/types';
 
-export default function Storage({ tab, settings, state, keys, connections }: Props) {
+const tabs = ['overview', 'buckets', 'keys', 'connections'] as const;
+type Tab = (typeof tabs)[number];
+
+type Props = { tab: Tab; object_store: ObjectStore; connections: S3Connection[] };
+
+export default function Storage({ tab, object_store: data, connections }: Props) {
     const t = useT();
+    const ts = t.storage;
     const can = useCan();
     const { status } = usePage<SharedProps & { status?: string | null }>().props;
-    const [addingConn, setAddingConn] = useState(false);
+    const [sheet, setSheet] = useState<'setup' | 'key' | null>(null);
+    const [keyBucket, setKeyBucket] = useState('');
+    const [createdKey, setCreatedKey] = useState<NewAccessKey | null>(null);
+    const [keysVersion, setKeysVersion] = useState(0);
+    const [confirmOff, setConfirmOff] = useState(false);
+    const [turningOff, setTurningOff] = useState(false);
 
-    const builtinForm = useForm({
-        enabled: settings.enabled,
-        domain: settings.domain ?? '',
-        tls_mode: settings.tls_mode ?? 'auto',
-    });
+    // The container's state comes from Docker, not the database: poll until it settles.
+    const settling = data.enabled && data.state !== 'running';
+    useEffect(() => {
+        if (!settling) return;
+        const timer = window.setInterval(() => router.reload({ only: ['object_store'] }), 3000);
+        return () => window.clearInterval(timer);
+    }, [settling]);
 
-    const connForm = useForm({
-        name: '',
-        endpoint: '',
-        region: 'auto',
-        bucket: '',
-        prefix: '',
-        access_key: '',
-        secret_key: '',
-        use_ssl: true,
-        path_style: true,
-    });
+    const newKey = (bucket = '') => {
+        setKeyBucket(bucket);
+        setCreatedKey(null);
+        setSheet('key');
+    };
+    // A key made from a bucket's menu shows up on the Access keys tab: go there once it is seen.
+    const closeKey = () => {
+        setSheet(null);
+        if (!createdKey) return;
+        if (tab === 'keys') setKeysVersion((n) => n + 1);
+        else router.get('/storage', { tab: 'keys' });
+    };
 
-    function saveBuiltin(e: FormEvent) {
-        e.preventDefault();
-        builtinForm.put('/storage/object-store');
-    }
+    const turnOff = () => {
+        setTurningOff(true);
+        router.put(
+            '/storage/object-store',
+            { enabled: false, domain: data.domain, tls_mode: data.tls_mode },
+            { preserveScroll: true, onFinish: () => setTurningOff(false) },
+        );
+    };
 
-    function saveConnection(e: FormEvent) {
-        e.preventDefault();
-        connForm.post('/storage/connections', {
-            onSuccess: () => {
-                setAddingConn(false);
-                connForm.reset();
-            },
-        });
-    }
-
-    const tabs = [
-        { id: 'builtin', label: 'Built-in S3' },
-        { id: 'keys', label: 'Access keys' },
-        { id: 'connections', label: 'S3 connections' },
-    ] as const;
-
-    const connError =
-        connForm.errors.name ??
-        connForm.errors.endpoint ??
-        connForm.errors.bucket ??
-        connForm.errors.access_key ??
-        connForm.errors.secret_key;
+    const error = status?.startsWith('storage-error:') ? status.replace('storage-error: ', '') : null;
+    const url = publicUrl(data);
+    const tabLabel = (name: Tab) => (name === 'connections' ? t.settingsStorage.what : ts.tabs[name]);
 
     return (
         <div className="space-y-6">
-            <Head title={t.shell.storage} />
-            <PageHeader title={t.shell.storage} />
+            <Head title={ts.title} />
+            <PageHeader
+                title={
+                    <>
+                        {ts.title} <Badge tone="warn">{ts.experimental}</Badge>
+                    </>
+                }
+                subtitle={ts.intro}
+                actions={
+                    can.admin &&
+                    (data.enabled ? (
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" variant="ghost" onClick={() => setSheet('setup')}>
+                                {ts.edit}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="danger"
+                                disabled={turningOff}
+                                onClick={() => setConfirmOff(true)}
+                            >
+                                {turningOff ? t.common.working : ts.turnOff}
+                            </Button>
+                        </div>
+                    ) : (
+                        <Button type="button" onClick={() => setSheet('setup')}>
+                            {ts.turnOn}
+                        </Button>
+                    ))
+                }
+            />
 
-            {status && status.startsWith('storage-error:') && (
-                <ErrorNote>{status.replace('storage-error: ', '')}</ErrorNote>
-            )}
+            {error && <ErrorNote>{error}</ErrorNote>}
 
-            <nav className="flex gap-1 border-b border-line" aria-label={t.shell.storage}>
-                {tabs.map((item) => (
+            <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={ts.title}>
+                {tabs.map((name) => (
                     <Link
-                        key={item.id}
-                        href={`/storage?tab=${item.id}`}
+                        key={name}
+                        href={`/storage?tab=${name}`}
+                        preserveScroll
                         className={cx(
-                            'border-b-2 px-3 py-1.5 text-sm',
-                            item.id === tab ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
+                            'border-b-2 px-3 py-1.5 text-sm whitespace-nowrap',
+                            name === tab ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
                         )}
+                        aria-current={name === tab ? 'page' : undefined}
                     >
-                        {item.label}
+                        {tabLabel(name)}
                     </Link>
                 ))}
             </nav>
 
-            {tab === 'builtin' && (
-                <Panel title="Built-in object store">
-                    <form onSubmit={saveBuiltin} className="max-w-lg space-y-4 p-5">
-                        <div className="flex items-center gap-3 text-sm">
-                            <span className="text-muted">Status:</span>
-                            <Badge tone={state === 'running' ? 'accent' : 'muted'}>{state}</Badge>
-                        </div>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                disabled={!can.admin}
-                                checked={builtinForm.data.enabled}
-                                onChange={(e) => builtinForm.setData('enabled', e.target.checked)}
-                            />
-                            <span>Enable built-in S3 object store</span>
-                        </label>
-                        <Field
-                            label="Domain (optional)"
-                            name="domain"
-                            dir="ltr"
-                            placeholder="s3.example.com"
-                            disabled={!can.admin}
-                            value={builtinForm.data.domain}
-                            onChange={(e) => builtinForm.setData('domain', e.target.value)}
-                        />
-                        {status === 'storage-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
-                        {can.admin && (
-                            <Button type="submit" disabled={builtinForm.processing}>
-                                {builtinForm.processing ? t.common.saving : t.common.save}
-                            </Button>
-                        )}
-                    </form>
+            {tab === 'connections' ? (
+                <Connections connections={connections} />
+            ) : !data.enabled ? (
+                <Panel>
+                    <Empty title={ts.off} />
                 </Panel>
-            )}
-
-            {tab === 'keys' && (
-                <Panel title="Access keys">
-                    {keys.length === 0 ? (
-                        <Empty title="No access keys yet" />
-                    ) : (
-                        <ul className="divide-y divide-line">
-                            {keys.map((k) => (
-                                <li key={k.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                                    <span>{k.name}</span>
-                                    <Badge tone="muted">
-                                        {k.bucket || '*'} · {k.permission}
-                                    </Badge>
-                                </li>
-                            ))}
-                        </ul>
+            ) : (
+                <>
+                    {tab === 'overview' && (
+                        <Panel>
+                            <dl className="grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-2">
+                                <Row label={ts.state}>
+                                    <StateBadge state={data.state} />
+                                </Row>
+                                <Row label={ts.endpoint}>
+                                    <code dir="ltr">{data.endpoint}</code>
+                                </Row>
+                                <Row label={ts.publicUrl}>
+                                    {url ? (
+                                        <code dir="ltr">{url}</code>
+                                    ) : (
+                                        <span className="text-muted">{ts.noDomain}</span>
+                                    )}
+                                </Row>
+                                <Row label={ts.connection} hint={ts.connectionHint}>
+                                    {data.connection_id ? (
+                                        <Link href="/storage?tab=connections" className="text-accent hover:underline">
+                                            Built-in storage
+                                        </Link>
+                                    ) : (
+                                        <span className="text-muted">{ts.noConnection}</span>
+                                    )}
+                                </Row>
+                            </dl>
+                        </Panel>
                     )}
-                </Panel>
+                    {tab !== 'overview' && data.state !== 'running' && (
+                        <Panel>
+                            <Empty title={ts.notRunning}>
+                                <StateBadge state={data.state} />
+                            </Empty>
+                        </Panel>
+                    )}
+                    {tab === 'buckets' && data.state === 'running' && <Buckets onNewKey={newKey} />}
+                    {tab === 'keys' && data.state === 'running' && (
+                        <AccessKeys key={keysVersion} onCreate={() => newKey()} />
+                    )}
+                </>
             )}
 
-            {tab === 'connections' && (
-                <div className="space-y-4">
-                    <Panel
-                        title="External S3 connections"
-                        actions={<Button onClick={() => setAddingConn((v) => !v)}>Add S3 connection</Button>}
-                    >
-                        {addingConn && (
-                            <form onSubmit={saveConnection} className="max-w-lg space-y-4 border-b border-line p-5">
-                                <Field
-                                    label={t.common.name}
-                                    name="name"
-                                    required
-                                    placeholder="Cloudflare R2"
-                                    value={connForm.data.name}
-                                    onChange={(e) => connForm.setData('name', e.target.value)}
-                                />
-                                <Field
-                                    label="Endpoint (host[:port], no scheme)"
-                                    name="endpoint"
-                                    dir="ltr"
-                                    required
-                                    placeholder="account.r2.cloudflarestorage.com"
-                                    value={connForm.data.endpoint}
-                                    onChange={(e) => connForm.setData('endpoint', e.target.value)}
-                                />
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Field
-                                        label="Bucket"
-                                        name="bucket"
-                                        dir="ltr"
-                                        required
-                                        value={connForm.data.bucket}
-                                        onChange={(e) => connForm.setData('bucket', e.target.value)}
-                                    />
-                                    <Field
-                                        label="Region"
-                                        name="region"
-                                        dir="ltr"
-                                        value={connForm.data.region}
-                                        onChange={(e) => connForm.setData('region', e.target.value)}
-                                    />
-                                </div>
-                                <Field
-                                    label="Access key"
-                                    name="access_key"
-                                    dir="ltr"
-                                    required
-                                    value={connForm.data.access_key}
-                                    onChange={(e) => connForm.setData('access_key', e.target.value)}
-                                />
-                                <Field
-                                    label="Secret key"
-                                    name="secret_key"
-                                    type="password"
-                                    dir="ltr"
-                                    required
-                                    value={connForm.data.secret_key}
-                                    onChange={(e) => connForm.setData('secret_key', e.target.value)}
-                                />
-                                <div className="flex gap-4 text-sm">
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="checkbox"
-                                            checked={connForm.data.use_ssl}
-                                            onChange={(e) => connForm.setData('use_ssl', e.target.checked)}
-                                        />
-                                        <span>HTTPS (SSL)</span>
-                                    </label>
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="checkbox"
-                                            checked={connForm.data.path_style}
-                                            onChange={(e) => connForm.setData('path_style', e.target.checked)}
-                                        />
-                                        <span>Path-style</span>
-                                    </label>
-                                </div>
-                                {connError && <ErrorNote>{connError}</ErrorNote>}
-                                <div className="flex gap-2">
-                                    <Button type="submit" disabled={connForm.processing}>
-                                        {connForm.processing ? t.common.saving : t.common.save}
-                                    </Button>
-                                    <Button type="button" variant="ghost" onClick={() => setAddingConn(false)}>
-                                        {t.common.cancel}
-                                    </Button>
-                                </div>
-                            </form>
-                        )}
-                        {connections.length === 0 ? (
-                            <Empty title="No external S3 connections" />
-                        ) : (
-                            <ul className="divide-y divide-line">
-                                {connections.map((c) => (
-                                    <li
-                                        key={c.id}
-                                        className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
-                                    >
-                                        <div>
-                                            <span className="block">{c.name}</span>
-                                            <span dir="ltr" className="text-xs text-muted">
-                                                {c.endpoint}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center gap-3">
-                                            <Badge tone="muted">{c.bucket}</Badge>
-                                            {can.remove && (
-                                                <ConfirmButton
-                                                    label={t.common.remove}
-                                                    confirm={t.common.yesRemove}
-                                                    onConfirm={() => router.delete(`/storage/connections/${c.id}`)}
-                                                />
-                                            )}
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </Panel>
-                </div>
-            )}
+            <Sheet
+                open={sheet === 'setup'}
+                onOpenChange={(o) => !o && setSheet(null)}
+                title={ts.setupTitle}
+                description={ts.setupDescription}
+            >
+                {sheet === 'setup' && <SetupForm current={data} onDone={() => setSheet(null)} />}
+            </Sheet>
+            <Sheet
+                open={sheet === 'key'}
+                onOpenChange={(o) => !o && closeKey()}
+                title={createdKey ? ts.keyCreatedTitle : ts.keyTitle}
+                description={createdKey ? ts.keyCreatedDescription : ts.keyDescription}
+            >
+                {sheet === 'key' &&
+                    (createdKey ? (
+                        <KeyCreated
+                            created={createdKey}
+                            endpoint={url || `http://${data.endpoint}`}
+                            onDone={closeKey}
+                        />
+                    ) : (
+                        <NewKeyForm bucket={keyBucket} onCreated={setCreatedKey} onCancel={() => setSheet(null)} />
+                    ))}
+            </Sheet>
+            <ConfirmModal
+                open={confirmOff}
+                onOpenChange={setConfirmOff}
+                title={ts.turnOffTitle}
+                message={ts.turnOffMessage}
+                confirm={ts.turnOff}
+                onConfirm={() => {
+                    setConfirmOff(false);
+                    turnOff();
+                }}
+            />
         </div>
+    );
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+    return (
+        <div className="min-w-0">
+            <dt className="text-xs text-muted" title={hint}>
+                {label}
+            </dt>
+            <dd className="mt-0.5 truncate">{children}</dd>
+        </div>
+    );
+}
+
+function StateBadge({ state }: { state: string }) {
+    const ts = useT().storage;
+    return (
+        <Badge tone={state === 'running' ? 'accent' : state === 'off' ? 'muted' : 'warn'}>
+            {ts.states[state] ?? state}
+        </Badge>
+    );
+}
+
+function SetupForm({ current, onDone }: { current: ObjectStore; onDone: () => void }) {
+    const t = useT();
+    const ts = t.storage;
+    const form = useForm({
+        enabled: true,
+        domain: current.domain,
+        tls_mode: current.tls_mode === 'http_only' ? 'http_only' : 'auto',
+    });
+    const domain = form.data.domain.trim();
+
+    function submit(e: FormEvent) {
+        e.preventDefault();
+        form.transform((d) => ({ ...d, domain: d.domain.trim() }));
+        form.put('/storage/object-store', { preserveScroll: true, onSuccess: onDone });
+    }
+
+    return (
+        <form onSubmit={submit} className="space-y-5 p-5">
+            <Field
+                name="s3-domain"
+                dir="ltr"
+                label={ts.domain}
+                hint={ts.domainHint}
+                hintTooltip
+                placeholder="s3.example.com"
+                value={form.data.domain}
+                onChange={(e) => form.setData('domain', e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+            />
+            {domain !== '' && (
+                <HttpOnlyChoice
+                    checked={form.data.tls_mode === 'http_only'}
+                    onChange={(v) => form.setData('tls_mode', v ? 'http_only' : 'auto')}
+                />
+            )}
+            {!current.enabled && (
+                <p className="border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-fg">{ts.experimentalWarning}</p>
+            )}
+            {(form.errors.domain || form.errors.tls_mode) && (
+                <ErrorNote>{form.errors.domain ?? form.errors.tls_mode}</ErrorNote>
+            )}
+            <SheetActions>
+                <Button type="submit" disabled={form.processing}>
+                    {form.processing ? t.common.working : current.enabled ? ts.save : ts.turnOn}
+                </Button>
+                <Button type="button" variant="ghost" onClick={onDone}>
+                    {t.common.cancel}
+                </Button>
+            </SheetActions>
+        </form>
     );
 }
 

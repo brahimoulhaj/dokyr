@@ -235,7 +235,15 @@ func (g *fakeGitHub) handler() http.Handler {
 		writeJSON(w, 201, map[string]any{"token": "ghs_install" + r.PathValue("id"), "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
 	}))
 	mux.HandleFunc("GET /installation/repositories", token(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"repositories": []map[string]any{
+		if page := r.URL.Query().Get("page"); page != "11" {
+			batch := make([]map[string]string, 100)
+			for i := range batch {
+				batch[i] = map[string]string{"full_name": fmt.Sprintf("org/repo-%s-%d", page, i)}
+			}
+			writeJSON(w, 200, map[string]any{"total_count": 1001, "repositories": batch})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"total_count": 1001, "repositories": []map[string]any{
 			{"full_name": "me/shop", "clone_url": "https://github.com/me/shop.git", "default_branch": "main", "private": true},
 		}})
 	}))
@@ -323,7 +331,7 @@ func TestGitHubApp(t *testing.T) {
 
 	// Repositories, branches and clone credentials go through installation tokens.
 	repos, err := svc.Repos(ctx, c.ID, "")
-	if err != nil || len(repos) != 1 || repos[0].FullName != "me/shop" || !repos[0].Private || repos[0].CloneURL != "https://github.com/me/shop.git" {
+	if err != nil || len(repos) != 1001 || repos[0].FullName != "me/shop" || !repos[0].Private || repos[0].CloneURL != "https://github.com/me/shop.git" {
 		t.Errorf("repos = %+v, %v", repos, err)
 	}
 	branches, err := svc.Branches(ctx, c.ID, "me/shop")

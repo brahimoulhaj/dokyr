@@ -28,6 +28,7 @@ func TestCronJobsRequiresAdminRole(t *testing.T) {
 func TestCronJobsAdminCRUD(t *testing.T) {
 	client := tests.New(t)
 	admin := client.Create(factories.User.State(factories.Admin))
+	client.ActingAs(&admin).PostJSON("/host-terminal/unlock", map[string]string{"password": "password"}).AssertNoContent()
 
 	client.ActingAs(&admin).PostJSON("/cron", map[string]any{
 		"name":     "Nightly cleanup",

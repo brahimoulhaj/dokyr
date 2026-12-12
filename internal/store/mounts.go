@@ -5,6 +5,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"app/internal/brand"
 )
 
 var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
@@ -66,4 +68,10 @@ func ValidateAppProcesses(processes []AppProcess) error {
 		}
 	}
 	return nil
+}
+
+func ReservedVolumeName(name string) bool {
+	n := strings.ToLower(name)
+	return n == brand.Slug || strings.HasPrefix(n, brand.Slug+"-") || strings.HasPrefix(n, brand.Slug+"_") ||
+		strings.HasPrefix(n, "buildx_") || strings.HasPrefix(n, "buildkit")
 }

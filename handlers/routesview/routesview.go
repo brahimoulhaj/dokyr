@@ -13,6 +13,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/events"
+	"app/handlers/apps"
+	"app/internal/proxy"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -34,56 +36,94 @@ func (f *StoreInput) Rules() validation.Rules {
 	)
 }
 
+type routeItem struct {
+	URL         string `json:"url"`
+	ID          string `json:"id"`
+	Hostname    string `json:"hostname"`
+	Path        string `json:"path"`
+	AppID       string `json:"app_id"`
+	AppName     string `json:"app_name"`
+	ProjectID   string `json:"project_id"`
+	StripPrefix bool   `json:"strip_prefix"`
+	TLSMode     string `json:"tls_mode"`
+	HostCount   int    `json:"host_count"`
+}
+
 func Index(r *web.Request) *web.Response {
 	st := services.Store(r)
-	rawRoutes, err := st.AllRoutes(r)
+	all, err := st.AllRoutes(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	routes := make([]inertia.Props, len(rawRoutes))
-	for i, rt := range rawRoutes {
-		routes[i] = inertia.Props{
-			"id":           rt.ID,
-			"hostname":     rt.Hostname,
-			"path":         rt.Path,
-			"app_id":       rt.AppID,
-			"app_name":     rt.AppName,
-			"project_id":   rt.ProjectID,
-			"project_name": rt.ProjectName,
-			"strip_prefix": rt.StripPrefix,
-			"tls_mode":     rt.TLSMode,
+	hosts := map[string]int{}
+	modes := map[string]string{}
+	routes := make([]routeItem, len(all))
+	for i, rt := range all {
+		hosts[rt.Hostname]++
+		modes[rt.Hostname] = rt.TLSMode
+		routes[i] = routeItem{
+			URL: services.From(r).RoutePorts.URL(rt), ID: rt.ID, Hostname: rt.Hostname, Path: rt.Path,
+			AppID: rt.AppID, AppName: rt.AppName, ProjectID: rt.ProjectID, StripPrefix: rt.StripPrefix, TLSMode: rt.TLSMode,
 		}
 	}
-
-	redirects, err := st.ListRedirects(r)
-	if err != nil {
-		return web.Fail(err)
+	for i := range routes {
+		routes[i].HostCount = hosts[routes[i].Hostname]
 	}
 
 	projs, err := st.ListProjects(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	apps := make([]inertia.Props, 0)
+	groups := make([]inertia.Props, 0, len(projs))
 	for _, p := range projs {
 		list, err := st.ListApps(r, p.ID)
 		if err != nil {
 			return web.Fail(err)
 		}
-		for _, a := range list {
-			apps = append(apps, inertia.Props{
-				"id":           a.ID,
-				"name":         a.Name,
-				"project_id":   p.ID,
-				"project_name": p.Name,
-			})
+		if len(list) == 0 {
+			continue
 		}
+		options := make([]inertia.Props, len(list))
+		for i, a := range list {
+			options[i] = inertia.Props{"id": a.ID, "name": a.Name, "project_id": p.ID}
+		}
+		groups = append(groups, inertia.Props{"id": p.ID, "name": p.Name, "apps": options})
+	}
+
+	redirects, err := st.ListRedirects(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	redirectItems := make([]inertia.Props, len(redirects))
+	for i, rd := range redirects {
+		redirectItems[i] = inertia.Props{"id": rd.ID, "hostname": rd.Hostname, "target": rd.Target, "tls_mode": rd.TLSMode}
+	}
+
+	builtin := []inertia.Props{}
+	if domain, _, err := st.GetSetting(r, store.SettingPanelDomain); err != nil {
+		return web.Fail(err)
+	} else if domain != "" {
+		mode, _, _ := st.GetSetting(r, store.SettingPanelTLS)
+		builtin = append(builtin, inertia.Props{"host": domain, "http_only": mode == store.TLSHTTPOnly, "kind": "panel", "to": "/settings"})
+	}
+	if reg, err := st.GetRegistrySettings(r); err != nil {
+		return web.Fail(err)
+	} else if reg.Enabled && reg.Domain != "" {
+		builtin = append(builtin, inertia.Props{"host": reg.Domain, "http_only": reg.TLSMode == store.TLSHTTPOnly, "kind": "registry", "to": "/registry/builtin"})
+	}
+	if objects, err := st.GetObjectStoreSettings(r); err != nil {
+		return web.Fail(err)
+	} else if objects.Enabled && objects.Domain != "" {
+		builtin = append(builtin, inertia.Props{"host": objects.Domain, "http_only": objects.TLSMode == store.TLSHTTPOnly, "kind": "storage", "to": "/storage"})
 	}
 
 	return inertia.Render("Routing", inertia.Props{
 		"routes":    routes,
-		"redirects": redirects,
-		"apps":      apps,
+		"groups":    groups,
+		"modes":     modes,
+		"ports":     services.From(r).RoutePorts,
+		"redirects": redirectItems,
+		"builtin":   builtin,
 	})
 }
 
@@ -93,26 +133,34 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	path := strings.TrimSpace(form.Path)
-	if path == "" {
-		path = "/"
+	host, path, fail := apps.ResolveRoute(r, nil, form.Hostname, form.Path, form.TLSMode)
+	if fail != nil {
+		return fail
 	}
 	st := services.Store(r)
+	if err := st.InOrg(r, store.KindApp, form.AppID); errors.Is(err, store.ErrNotFound) {
+		return web.Invalid("app_id", "app_id must be an existing app")
+	} else if err != nil {
+		return web.Fail(err)
+	}
 	rt, err := st.CreateRoute(r, store.RouteInput{
-		Hostname:    strings.ToLower(strings.TrimSpace(form.Hostname)),
+		Hostname:    host,
 		Path:        path,
 		AppID:       form.AppID,
-		StripPrefix: form.StripPrefix,
+		StripPrefix: form.StripPrefix && path != "/",
 		TLSMode:     form.TLSMode,
 	})
 	if errors.Is(err, store.ErrConflict) {
-		return web.Invalid("hostname", "a route for this hostname and path already exists")
+		return web.Invalid("hostname", host+" already routes "+path)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return web.Invalid("app_id", "app not found")
+		return web.Invalid("app_id", "app_id must be an existing app")
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+	if proxy := services.From(r).Proxy; proxy != nil {
+		_ = proxy.Apply(r)
 	}
 
 	user := models.CurrentUser(r)
@@ -176,4 +224,99 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("routing.index")
+}
+
+type RedirectInput struct {
+	Hostname string `json:"hostname"`
+	Target   string `json:"target"`
+	TLSMode  string `json:"tls_mode"`
+}
+
+// plainHost is what was typed for a hostname, without scheme, path or trailing dot.
+func plainHost(address string) string {
+	host := strings.TrimSpace(address)
+	if _, after, found := strings.Cut(host, "://"); found {
+		host = after
+	}
+	host, _, _ = strings.Cut(host, "/")
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// StoreRedirect makes a hostname answer every request with a permanent redirect to another.
+// The hostname must be free, and the target a plain hostname that is not itself a redirect,
+// so a chain or a loop cannot be built.
+func StoreRedirect(r *web.Request) *web.Response {
+	in, err := r.Bind[RedirectInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if in.TLSMode != "" && !store.ValidTLSMode(in.TLSMode) {
+		return web.Invalid("tls_mode", `tls_mode must be "auto" or "http_only"`)
+	}
+	host, target := plainHost(in.Hostname), plainHost(in.Target)
+	if proxy.ValidHost(host) != nil || proxy.IsWildcard(host) {
+		return web.Invalid("hostname", "hostname must be a name like www.example.com (no wildcard, no port)")
+	}
+	if proxy.ValidHost(target) != nil || proxy.IsWildcard(target) {
+		return web.Invalid("target", "target must be a name like example.com (no wildcard, no port, no path)")
+	}
+	if host == target {
+		return web.Invalid("target", "a hostname cannot redirect to itself")
+	}
+	if fail := apps.ReservedHost(r, host); fail != nil {
+		return fail
+	}
+	st := services.Store(r)
+	if taken, err := st.HostRouted(r, host); err != nil {
+		return web.Fail(err)
+	} else if taken {
+		return web.Invalid("hostname", "this hostname already has routes or a redirect")
+	}
+	if _, err := st.HostRedirect(r, target); err == nil {
+		return web.Invalid("target", "the target is itself a redirect")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return web.Fail(err)
+	}
+	rd, err := st.CreateRedirect(r, host, target, in.TLSMode)
+	if errors.Is(err, store.ErrConflict) {
+		return web.Invalid("hostname", "this hostname already has routes or a redirect")
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	applyProxy(r)
+	record(r, "redirect.add", rd.ID, rd.Hostname, rd.Target)
+	return web.RedirectRoute("routing.index")
+}
+
+func DestroyRedirect(r *web.Request) *web.Response {
+	st := services.Store(r)
+	rd, err := st.GetRedirect(r, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := st.DeleteRedirect(r, rd.ID); err != nil {
+		return web.Fail(err)
+	}
+	applyProxy(r)
+	record(r, "redirect.remove", rd.ID, rd.Hostname, rd.Target)
+	return web.RedirectRoute("routing.index")
+}
+
+func applyProxy(r *web.Request) {
+	if proxy := services.From(r).Proxy; proxy != nil {
+		_ = proxy.Apply(r)
+	}
+}
+
+func record(r *web.Request, action, id, name, detail string) {
+	user := models.CurrentUser(r)
+	if err := services.Store(r).AddEvent(r, store.Event{
+		UserID: user.ID, Actor: user.Email, Action: action, TargetType: "redirect", TargetID: id, TargetName: name, Detail: detail,
+	}); err != nil {
+		slog.ErrorContext(r, "record event", "action", action, "error", err)
+	}
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"go.laravel.com/event"
@@ -13,6 +15,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/events"
+	"app/handlers/passkeys"
+	"app/internal/database"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -23,6 +27,8 @@ type ShowQuery struct {
 	Tab string `json:"tab"`
 }
 
+const nameMessage = "name must be 1 to 64 characters"
+
 type StoreInput struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -30,8 +36,8 @@ type StoreInput struct {
 
 func (f *StoreInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
-		rule.Field(&f.Description, rule.Max(500)),
+		rule.Field(&f.Name, rule.Required.Message(nameMessage), rule.Max(64).Message(nameMessage)),
+		rule.Field(&f.Description, rule.Max(500).Message("description must be at most 500 characters")),
 	)
 }
 
@@ -113,6 +119,9 @@ func Store(r *web.Request) *web.Response {
 }
 
 type AppItem struct {
+	GitRepository       string `json:"git_repository"`
+	GitBranch           string `json:"git_branch"`
+	Runtime             string `json:"runtime_state"`
 	ID                  string `json:"id"`
 	Name                string `json:"name"`
 	SourceType          string `json:"source_type"`
@@ -123,15 +132,18 @@ type AppItem struct {
 }
 
 type DatabaseItem struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Engine       string `json:"engine"`
-	Version      string `json:"version"`
-	Status       string `json:"status"`
-	DatabaseName string `json:"database_name"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Engine        string   `json:"engine"`
+	Version       string   `json:"version"`
+	Status        string   `json:"status"`
+	DatabaseNames []string `json:"database_names"`
 }
 
 type RouteItem struct {
+	URL         string `json:"url"`
+	TLSMode     string `json:"tls_mode"`
+	HostCount   int    `json:"host_count"`
 	ID          string `json:"id"`
 	Hostname    string `json:"hostname"`
 	Path        string `json:"path"`
@@ -143,6 +155,11 @@ type RouteItem struct {
 func Show(r *web.Request) *web.Response {
 	id := r.PathValue("id")
 	st := services.Store(r)
+	if err := st.InOrg(r, store.KindProject, id); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
 	p, err := st.GetProject(r, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
@@ -169,6 +186,7 @@ func Show(r *web.Request) *web.Response {
 	appNames := map[string]string{}
 	for i, a := range rawApps {
 		apps[i] = AppItem{
+			GitRepository: a.Git.Repository, GitBranch: a.Git.Branch,
 			ID:                  a.ID,
 			Name:                a.Name,
 			SourceType:          a.SourceType,
@@ -176,6 +194,9 @@ func Show(r *web.Request) *web.Response {
 			Port:                a.Port,
 			DesiredState:        a.DesiredState,
 			CurrentDeploymentID: a.CurrentDeploymentID,
+		}
+		if runtime := services.From(r).Deployer; tab == "apps" && runtime != nil && a.CurrentDeploymentID != "" {
+			apps[i].Runtime = runtime.RuntimeState(r, a.ID)
 		}
 		appNames[a.ID] = a.Name
 	}
@@ -187,12 +208,21 @@ func Show(r *web.Request) *web.Response {
 	dbs := make([]DatabaseItem, len(rawDBs))
 	for i, d := range rawDBs {
 		dbs[i] = DatabaseItem{
-			ID:           d.ID,
-			Name:         d.Name,
-			Engine:       d.Engine,
-			Version:      d.Version,
-			Status:       d.Status,
-			DatabaseName: d.DatabaseName,
+			ID:      d.ID,
+			Name:    d.Name,
+			Engine:  d.Engine,
+			Version: d.Version,
+			Status:  d.Status,
+		}
+		if tab == "databases" {
+			names, err := st.DBInstanceDatabaseNames(r, d.ID)
+			if err != nil {
+				return web.Fail(err)
+			}
+			dbs[i].DatabaseNames = names
+			if svc := services.From(r).Databases; svc != nil && d.Status == "running" {
+				dbs[i].Status = svc.Runtime(r, d.ID)
+			}
 		}
 	}
 
@@ -200,12 +230,44 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	hosts := map[string]int{}
+	modes := map[string]string{}
+	for _, rt := range allRoutes {
+		hosts[rt.Hostname]++
+		modes[rt.Hostname] = rt.TLSMode
+	}
+	var targets []inertia.Props
+	if tab == "routing" {
+		projects, err := st.ListProjects(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		for _, project := range projects {
+			list := rawApps
+			if project.ID != p.ID {
+				list, err = st.ListApps(r, project.ID)
+				if err != nil {
+					return web.Fail(err)
+				}
+			}
+			if len(list) == 0 {
+				continue
+			}
+			options := make([]inertia.Props, len(list))
+			for i, app := range list {
+				options[i] = inertia.Props{"id": app.ID, "name": app.Name, "project_id": project.ID}
+			}
+			targets = append(targets, inertia.Props{"id": project.ID, "name": project.Name, "apps": options})
+		}
+	}
 	routes := make([]RouteItem, 0)
 	for _, rt := range allRoutes {
 		if rt.ProjectID != p.ID {
 			continue
 		}
 		routes = append(routes, RouteItem{
+			URL:     services.From(r).RoutePorts.URL(rt),
+			TLSMode: rt.TLSMode, HostCount: hosts[rt.Hostname],
 			ID:          rt.ID,
 			Hostname:    rt.Hostname,
 			Path:        rt.Path,
@@ -215,26 +277,41 @@ func Show(r *web.Request) *web.Response {
 		})
 	}
 
-	env, inherit, err := st.ProjectEnvironment(r, p.ID)
-	if err != nil {
-		return web.Fail(err)
+	var hasPasskey bool
+	if tab == "apps" {
+		hasPasskey, err = passkeys.HasPasskey(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
-
+	var environment *inertia.Props
+	if tab == "environment" {
+		env, inherit, err := st.ProjectEnvironment(r, p.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		order, err := st.ProjectEnvOrder(r, p.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		environment = &inertia.Props{"values": env, "inherit": inherit, "order": order}
+	}
 	return inertia.Render("projects/Show", inertia.Props{
 		"tab": tab,
 		"project": inertia.Props{
 			"id":          p.ID,
 			"name":        p.Name,
 			"description": p.Description,
-			"app_count":   p.AppCount,
+			"app_count":   len(apps),
 			"created_at":  p.CreatedAt,
 			"updated_at":  p.UpdatedAt,
 		},
-		"apps":        apps,
-		"databases":   dbs,
-		"routes":      routes,
-		"env_count":   len(env),
-		"env_inherit": inherit,
+		"apps":      apps,
+		"databases": dbs,
+		"routes":    routes, "route_targets": targets, "host_modes": modes,
+		"route_ports": services.From(r).RoutePorts,
+		"environment": environment, "has_passkey": hasPasskey,
+		"engines": database.Engines(),
 	})
 }
 
@@ -257,26 +334,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	user := models.CurrentUser(r)
-	if err := st.AddEvent(r, store.Event{
-		UserID:     user.ID,
-		Actor:      user.Email,
-		Action:     "project.update",
-		TargetType: "project",
-		TargetID:   p.ID,
-		TargetName: p.Name,
-	}); err != nil {
-		slog.ErrorContext(r, "record event", "action", "project.update", "error", err)
-	}
-
-	if team := teams.FromContext(r); team != nil {
-		_ = event.Dispatch(r, events.ResourceChanged{
-			OrgID:    team.ID,
-			Resource: "projects",
-			ID:       p.ID,
-		})
-	}
-
+	notifyProject(r, p.ID, p.Name, "project.update")
 	return web.Redirect("/projects/"+p.ID+"?tab=settings").With("status", "project-updated")
 }
 
@@ -320,4 +378,76 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("projects.index")
+}
+
+func notifyProject(r *web.Request, id, name, action string) {
+	user := models.CurrentUser(r)
+	if err := services.Store(r).AddEvent(r, store.Event{
+		UserID:     user.ID,
+		Actor:      user.Email,
+		Action:     action,
+		TargetType: "project",
+		TargetID:   id,
+		TargetName: name,
+	}); err != nil {
+		slog.ErrorContext(r, "record event", "action", action, "error", err)
+	}
+
+	if team := teams.FromContext(r); team != nil {
+		_ = event.Dispatch(r, events.ResourceChanged{
+			OrgID:    team.ID,
+			Resource: "projects",
+			ID:       id,
+		})
+	}
+}
+
+var envName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]{0,255}$")
+
+func UpdateEnvironment(r *web.Request) *web.Response {
+	st := services.Store(r)
+	id := r.PathValue("id")
+	if err := st.InOrg(r, store.KindProject, id); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	p, err := st.GetProject(r, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+	type input struct {
+		Environment map[string]string `json:"environment"`
+		Order       []string          `json:"environment_order"`
+		Inherit     *bool             `json:"inherit"`
+	}
+	in, err := r.Bind[input]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if in.Environment == nil {
+		in.Environment = map[string]string{}
+	}
+	inherit := in.Inherit != nil && *in.Inherit
+	if len(in.Environment) > 500 {
+		return web.Invalid("environment", "at most 500 environment variables are allowed")
+	}
+	total := 0
+	for k, v := range in.Environment {
+		if !envName.MatchString(k) || strings.ContainsRune(v, 0) {
+			return web.Invalid("environment", "environment variable names must contain letters, digits or underscores and cannot start with a digit; values cannot contain NUL")
+		}
+		total += len(k) + len(v)
+	}
+	if total > 128*1024 {
+		return web.Invalid("environment", "environment variables must total at most 128 KiB")
+	}
+	if err := store.ValidateEnvOrder(in.Order); err != nil {
+		return web.Invalid("environment", err.Error())
+	}
+	if err := st.SaveProjectEnvironment(r, id, in.Environment, inherit, in.Order); err != nil {
+		return web.Fail(err)
+	}
+	notifyProject(r, id, p.Name, "project.environment")
+	return web.Redirect("/projects/" + id + "?tab=environment")
 }

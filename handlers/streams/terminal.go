@@ -1,15 +1,12 @@
 package streams
 
 import (
-	"errors"
 	"net/http"
 
 	"go.laravel.com/web"
 
 	"app/handlers/passkeys"
-	"app/internal/store"
 	"app/models"
-	"app/services"
 	"app/teams"
 )
 
@@ -30,19 +27,5 @@ func HostTerminal(r *web.Request) *web.Response {
 	return web.JSON(map[string]string{
 		"error":   "executor_unavailable",
 		"message": "interactive host terminal requires the single-binary host executor",
-	}).WithStatus(http.StatusServiceUnavailable)
-}
-
-// AppTerminal guards the interactive container-shell WebSocket route for an app.
-func AppTerminal(r *web.Request) *web.Response {
-	if _, err := services.Store(r).GetApp(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
-		return web.Abort(http.StatusNotFound)
-	} else if err != nil {
-		return web.Fail(err)
-	}
-
-	return web.JSON(map[string]string{
-		"error":   "executor_unavailable",
-		"message": "interactive container terminal requires the single-binary Docker executor",
 	}).WithStatus(http.StatusServiceUnavailable)
 }

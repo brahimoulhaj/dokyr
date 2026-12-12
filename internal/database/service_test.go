@@ -58,6 +58,30 @@ func input(p store.Project, engine, version string) store.DBInstance {
 	return store.DBInstance{ProjectID: p.ID, Name: "main", Engine: engine, Version: version, DatabaseName: "app", Username: "app", CPULimit: .5, MemoryMB: 256}
 }
 
+func TestProvisionLogsRecordDockerPullAndReadiness(t *testing.T) {
+	svc, _, project := testService(t)
+	svc.ProvisionLogDir = t.TempDir()
+	db, err := svc.Create(context.Background(), input(project, "postgres", "17"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	lines, err := svc.ProvisionLogs(db.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, line := range lines {
+		messages = append(messages, line.Text)
+	}
+	log := strings.Join(messages, "\n")
+	for _, want := range []string{"Pulling Docker image postgres:17", "abc123 Pull complete", "Starting database container", "Database is running"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("missing %q in provisioning log: %s", want, log)
+		}
+	}
+}
+
 func TestProvisionLifecycleAndRecovery(t *testing.T) {
 	for _, tc := range []struct{ engine, version, target string }{{"postgres", "18", "/var/lib/postgresql"}, {"postgres", "17", "/var/lib/postgresql/data"}, {"mariadb", "11.8", "/var/lib/mysql"}} {
 		t.Run(tc.engine+tc.version, func(t *testing.T) {

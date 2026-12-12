@@ -547,3 +547,31 @@ func (s *Store) MailForwardSenders(ctx context.Context) (addresses, domains []st
 	}
 	return addresses, domains, rows2.Err()
 }
+
+// SaveAppMail changes the mailbox link and its SMTP settings in one transaction.
+func (s *Store) SaveAppMail(ctx context.Context, id string, input AppInput, previous string, next *MailAppLink) error {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	scoped := FromConn(tx, s.begin, s.box)
+	current, err := scoped.GetMailAppLink(ctx, id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if current.AppPasswordID != previous {
+		return ErrConflict
+	}
+	if next == nil {
+		if err := scoped.DeleteMailAppLink(ctx, id); err != nil {
+			return err
+		}
+	} else if err := scoped.SetMailAppLink(ctx, *next); err != nil {
+		return err
+	}
+	if _, err := scoped.UpdateApp(ctx, id, input); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

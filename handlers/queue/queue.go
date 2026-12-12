@@ -27,9 +27,9 @@ type DeploymentItem struct {
 }
 
 type SnapshotData struct {
-	Deployments        []DeploymentItem `json:"deployments"`
-	DatabaseOperations []any            `json:"database_operations"`
-	MailOperation      any              `json:"mail_operation"`
+	Deployments        []DeploymentItem    `json:"deployments"`
+	DatabaseOperations []store.DBOperation `json:"database_operations"`
+	MailOperation      any                 `json:"mail_operation"`
 }
 
 func Snapshot(ctx context.Context) (SnapshotData, error) {
@@ -63,9 +63,13 @@ func Snapshot(ctx context.Context) (SnapshotData, error) {
 		})
 	}
 
+	ops, err := st.ActiveDBOperations(ctx)
+	if err != nil {
+		return SnapshotData{}, err
+	}
 	return SnapshotData{
 		Deployments:        deployments,
-		DatabaseOperations: []any{},
+		DatabaseOperations: ops,
 		MailOperation:      nil,
 	}, nil
 }
@@ -89,6 +93,11 @@ func ShowDeployment(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if err := st.InOrg(r, store.KindApp, d.AppID); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
 	a, err := st.GetApp(r, d.AppID)
 	if errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)

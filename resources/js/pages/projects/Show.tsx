@@ -1,7 +1,11 @@
+import { EnvironmentEditor } from '../apps/Environment';
+import { DatabaseStatus, NewDatabaseSheet, type EngineOption } from '../databases/Index';
+import { AppList } from './AppList';
+import { RoutingBoard, type Route, type Group } from './RoutingBoard';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
-import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
@@ -20,7 +24,10 @@ type Project = {
     updated_at: string;
 };
 
-type AppItem = {
+export type AppItem = {
+    git_repository: string;
+    git_branch: string;
+    runtime_state: string;
     id: string;
     name: string;
     source_type: string;
@@ -36,30 +43,41 @@ type DatabaseItem = {
     engine: string;
     version: string;
     status: string;
-    database_name: string;
-};
-
-type RouteItem = {
-    id: string;
-    hostname: string;
-    path: string;
-    app_id: string;
-    app_name: string;
-    strip_prefix: boolean;
+    database_names: string[];
 };
 
 type Props = {
     tab: ProjectTab;
     project: Project;
     apps: AppItem[];
+    has_passkey: boolean;
     databases: DatabaseItem[];
-    routes: RouteItem[];
-    env_count: number;
-    env_inherit: boolean;
+    routes: Route[];
+    route_targets: Group[] | null;
+    route_ports: { http: number; https: number };
+    host_modes: Record<string, string>;
+    environment: { values: Record<string, string>; order: string[]; inherit: boolean } | null;
+    engines: EngineOption[];
 };
 
-export default function ProjectShow({ tab, project, apps, databases, routes, env_count }: Props) {
+export default function ProjectShow({
+    tab,
+    project,
+    apps,
+    has_passkey,
+    databases,
+    routes,
+    route_targets,
+    host_modes,
+    route_ports,
+    environment,
+    engines,
+}: Props) {
     const t = useT();
+    const [creating, setCreating] = useState(false);
+    const exact = routes.filter((r) => !r.hostname.startsWith('*.'));
+    const front = exact.find((r) => r.path === '/') ?? exact[0];
+    const address = front?.url.replace(/^https?:\/\//, '');
     const tabLabels: Record<ProjectTab, string> = {
         apps: t.project.apps,
         databases: t.databases.title,
@@ -82,10 +100,30 @@ export default function ProjectShow({ tab, project, apps, databases, routes, env
                     </nav>
                 }
                 title={project.name}
-                subtitle={project.description || undefined}
+                subtitle={
+                    (project.description || front) && (
+                        <>
+                            {project.description && <span className="block">{project.description}</span>}
+                            {front && (
+                                <a
+                                    href={front.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-1 inline-flex max-w-full items-center gap-1.5 text-accent hover:underline"
+                                    dir="ltr"
+                                >
+                                    <span className="[overflow-wrap:anywhere]">{address}</span>
+                                    <span aria-hidden>↗</span>
+                                </a>
+                            )}
+                        </>
+                    )
+                }
                 actions={
                     tab === 'apps' ? (
                         <Button onClick={() => router.visit(`/projects/${project.id}/new`)}>{t.project.newApp}</Button>
+                    ) : tab === 'databases' ? (
+                        <Button onClick={() => setCreating(true)}>{t.databases.add}</Button>
                     ) : undefined
                 }
             />
@@ -116,44 +154,17 @@ export default function ProjectShow({ tab, project, apps, databases, routes, env
                     {apps.length === 0 ? (
                         <Empty title={t.project.emptyTitle}>{t.project.emptyHint}</Empty>
                     ) : (
-                        <ul className="divide-y divide-line">
-                            {apps.map((a) => (
-                                <li key={a.id}>
-                                    <Link
-                                        href={`/projects/${project.id}/apps/${a.id}`}
-                                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-raised"
-                                    >
-                                        <div className="min-w-0">
-                                            <span className="block truncate text-sm">{a.name}</span>
-                                            <span className="block truncate text-xs text-muted">
-                                                {a.image || a.source_type}
-                                            </span>
-                                        </div>
-                                        <Badge
-                                            tone={
-                                                a.current_deployment_id && a.desired_state === 'running'
-                                                    ? 'accent'
-                                                    : 'muted'
-                                            }
-                                        >
-                                            {a.current_deployment_id ? a.desired_state : t.lists.notDeployed(1)}
-                                        </Badge>
-                                    </Link>
-                                </li>
-                            ))}
-                        </ul>
+                        <AppList hasPasskey={has_passkey} projectId={project.id} apps={apps} routes={routes} />
                     )}
                 </Panel>
             )}
-
             {tab === 'databases' && (
                 <div className="space-y-4">
                     <p className="text-sm text-muted">{t.project.databasesIntro}</p>
                     <Panel>
-                        {databases.length === 0 ? (
-                            <Empty title={t.databases.empty}>{t.databases.emptyHint}</Empty>
-                        ) : (
-                            <ul className="divide-y divide-line">
+                        {databases.length === 0 && <Empty title={t.databases.empty}>{t.databases.emptyHint}</Empty>}
+                        {databases.length > 0 && (
+                            <ul>
                                 {databases.map((d) => (
                                     <li key={d.id}>
                                         <Link
@@ -165,16 +176,14 @@ export default function ProjectShow({ tab, project, apps, databases, routes, env
                                                 <span className="text-xs text-muted">
                                                     {d.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} {d.version}
                                                 </span>
-                                                {d.database_name && (
-                                                    <p className="mt-1 text-xs text-muted">
-                                                        {t.databases.databasesList}:{' '}
-                                                        <span dir="ltr" className="break-words">
-                                                            {d.database_name}
-                                                        </span>
-                                                    </p>
-                                                )}
+                                                <p className="mt-1 text-xs text-muted">
+                                                    {t.databases.databasesList}:{' '}
+                                                    <span dir="ltr" className="break-words">
+                                                        {d.database_names.join(', ')}
+                                                    </span>
+                                                </p>
                                             </div>
-                                            <Badge tone={d.status === 'running' ? 'accent' : 'muted'}>{d.status}</Badge>
+                                            <DatabaseStatus value={d.status} />
                                         </Link>
                                     </li>
                                 ))}
@@ -183,46 +192,37 @@ export default function ProjectShow({ tab, project, apps, databases, routes, env
                     </Panel>
                 </div>
             )}
-
+            {creating && (
+                <NewDatabaseSheet
+                    fixed
+                    creating={creating}
+                    setCreating={setCreating}
+                    projects={[project]}
+                    engines={engines}
+                />
+            )}
             {tab === 'routing' && (
-                <div className="space-y-4">
-                    <p className="text-sm text-muted">{t.routing.projectIntro}</p>
-                    <Panel>
-                        {routes.length === 0 ? (
-                            <Empty title={t.routing.none} />
-                        ) : (
-                            <ul className="divide-y divide-line">
-                                {routes.map((rt) => (
-                                    <li
-                                        key={rt.id}
-                                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                                    >
-                                        <span dir="ltr" className="truncate text-accent">
-                                            {rt.hostname}
-                                            {rt.path && rt.path !== '/' ? rt.path : ''}
-                                        </span>
-                                        <Link
-                                            href={`/projects/${project.id}/apps/${rt.app_id}`}
-                                            className="text-xs text-muted hover:text-fg"
-                                        >
-                                            {rt.app_name || rt.app_id}
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </Panel>
-                </div>
+                <RoutingBoard
+                    key={project.id}
+                    projectId={project.id}
+                    routes={routes}
+                    groups={route_targets ?? []}
+                    modes={host_modes}
+                    ports={route_ports}
+                />
             )}
 
-            {tab === 'environment' && (
-                <Panel title={t.project.envTab}>
-                    <div className="p-5 text-sm text-muted">
-                        {env_count > 0 ? `${env_count} ${t.project.envTab.toLowerCase()}` : t.project.envTab}
-                    </div>
-                </Panel>
+            {tab === 'environment' && environment && (
+                <EnvironmentEditor
+                    key={project.id}
+                    title={t.project.envTitle}
+                    hint={t.project.envHint}
+                    initial={environment.values}
+                    order={environment.order}
+                    inherit={environment.inherit}
+                    endpoint={`/projects/${project.id}/environment`}
+                />
             )}
-
             {tab === 'settings' && (
                 <Panel title={t.project.settingsTitle}>
                     <ProjectSettings key={project.updated_at} project={project} />
@@ -263,8 +263,8 @@ function ProjectSettings({ project }: { project: Project }) {
     const error = form.errors.name ?? form.errors.description;
 
     return (
-        <div className="divide-y divide-line">
-            <form onSubmit={save} className="max-w-lg space-y-4 p-5">
+        <div>
+            <form onSubmit={save} className="space-y-5 p-5">
                 <Field
                     label={t.common.name}
                     name="name"
@@ -274,7 +274,7 @@ function ProjectSettings({ project }: { project: Project }) {
                     onChange={(e) => form.setData('name', e.target.value)}
                 />
                 <Field
-                    label={`${t.common.description} (${t.common.optional})`}
+                    label={t.common.description}
                     name="description"
                     maxLength={500}
                     value={form.data.description}
@@ -282,15 +282,20 @@ function ProjectSettings({ project }: { project: Project }) {
                 />
                 {error && <ErrorNote>{error}</ErrorNote>}
                 {status === 'project-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
-                <Button type="submit" disabled={form.processing}>
+                <Button type="submit" disabled={!form.isDirty || form.processing}>
                     {form.processing ? t.common.saving : t.common.save}
                 </Button>
             </form>
             {can.remove && (
-                <div className="space-y-3 p-5">
+                <div className="space-y-3 border-t border-danger/30 p-5">
+                    <h3 className="font-pixel text-xs text-danger uppercase">{t.project.deleteProject}</h3>
+                    <p className="text-xs text-muted">
+                        {project.app_count > 0 ? t.project.deleteBlocked : t.project.deleteWarning}
+                    </p>
                     {deleteError && <ErrorNote>{deleteError}</ErrorNote>}
                     <ConfirmButton
-                        label={t.common.delete}
+                        label={t.project.deleteProject}
+                        disabled={project.app_count > 0}
                         confirm={t.common.yesDelete}
                         pending={deleting}
                         onConfirm={remove}

@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	"app/handlers/metrics"
 	"app/internal/store"
 	"app/services"
 )
@@ -108,8 +109,9 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Dashboard", inertia.Props{
-		"projects":           projects,
-		"active_deployments": active,
-		"events":             events,
+		"projects":             projects,
+		"active_deployments":   active,
+		"events":               events,
+		"host_metrics_visible": metrics.HostVisible(r),
 	})
 }

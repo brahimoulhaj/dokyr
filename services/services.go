@@ -11,14 +11,18 @@ import (
 	"app/internal/account"
 	"app/internal/database"
 	"app/internal/deploy"
+	"app/internal/dockermetrics"
 	"app/internal/executor"
 	"app/internal/gitsource"
+	"app/internal/hostmetrics"
 	"app/internal/mail"
 	"app/internal/objectstore"
 	"app/internal/proxy"
 	"app/internal/registry"
+	"app/internal/secret"
 	"app/internal/store"
 	"app/internal/update"
+	"app/internal/volumebackup"
 )
 
 // Updater keeps the panel itself up to date (internal/update).
@@ -29,24 +33,33 @@ type Updater interface {
 }
 
 type Services struct {
-	Executor    *executor.Docker
-	Proxy       *proxy.Manager
-	Deployer    *deploy.Service
-	Databases   *database.Service
-	GitSources  *gitsource.Service
-	Registry    *registry.Service
-	ObjectStore *objectstore.Service
-	Mail        *mail.Server
-	Updater     Updater
+	RoutePorts    RoutePorts
+	Executor      *executor.Docker
+	Proxy         *proxy.Manager
+	Deployer      *deploy.Service
+	Databases     *database.Service
+	GitSources    *gitsource.Service
+	Registry      *registry.Service
+	ObjectStore   *objectstore.Service
+	Mail          *mail.Server
+	Updater       Updater
+	HostMetrics   *hostmetrics.Collector
+	DockerStats   *dockermetrics.Collector
+	MultiTenant   bool
+	VolumeBackups *volumebackup.Service
 
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	secrets *secret.Box
 }
 
 func New(env *config.Env, app *laravel.App) Services {
+	multiTenant := env.String("DOKYR_MULTI_TENANT", "") == "1"
 	if env.String("APP_ENV", "") == "testing" {
-		return Services{}
+		return Services{MultiTenant: multiTenant}
 	}
-	return bootRuntime(env, app)
+	svc := bootRuntime(env, app)
+	svc.MultiTenant = multiTenant
+	return svc
 }
 
 func (s *Services) Close() error {
@@ -72,6 +85,10 @@ func From(ctx context.Context) *Services {
 // Store is the panel's store on the request's database connection, so its queries join
 // any transaction Laravel is in (a test's, for one) and see the same rows.
 func Store(ctx context.Context) *store.Store {
+	return storeWithSecrets(ctx, From(ctx).secrets)
+}
+
+func storeWithSecrets(ctx context.Context, box *secret.Box) *store.Store {
 	conn := db.From(ctx)
 
 	return store.FromConn(conn, func(ctx context.Context) (store.Tx, error) {
@@ -81,7 +98,7 @@ func Store(ctx context.Context) *store.Store {
 		}
 
 		return laravelTx{tx: tx, ctx: ctx}, nil
-	})
+	}, box)
 }
 
 // laravelTx gives a Laravel transaction the Commit and Rollback of *sql.Tx.

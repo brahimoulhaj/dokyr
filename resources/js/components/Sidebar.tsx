@@ -14,8 +14,9 @@ import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour';
 import { Timer } from '@phosphor-icons/react/dist/csr/Timer';
 import { Vault } from '@phosphor-icons/react/dist/csr/Vault';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
+import { NewProjectSheet } from '@/components/NewProjectSheet';
 import { cx } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
@@ -36,6 +37,7 @@ export function Sidebar() {
     const settingsTabs = useSettingsTabs();
     const settingsLabels = useSettingsTabLabels();
     const recent = sidebar?.recent_projects ?? [];
+    const [creatingProject, setCreatingProject] = useState(false);
 
     const [path, query = ''] = page.url.split('?');
     const onSettings = path.startsWith('/settings');
@@ -51,13 +53,24 @@ export function Sidebar() {
             <NavItem href="/activity" icon={ClockCounterClockwise} label={ts.activity} />
 
             <Group label={ts.groupWorkloads}>
-                <NavItem
-                    href="/projects"
-                    exact
-                    icon={FolderSimple}
-                    label={ts.projects}
-                    trailing={<Count n={sidebar?.projects_count} />}
-                />
+                <div className="group relative">
+                    <NavItem
+                        href="/projects"
+                        exact
+                        icon={FolderSimple}
+                        label={ts.projects}
+                        trailing={
+                            <span className="group-focus-within:opacity-0 group-hover:opacity-0">
+                                <Count n={sidebar?.projects_count} />
+                            </span>
+                        }
+                    />
+                    <AddButton
+                        label={t.projects.newProject}
+                        onClick={() => setCreatingProject(true)}
+                        className="end-1.5"
+                    />
+                </div>
                 {recent.length > 0 && (
                     <ul className="ms-5 hidden border-s border-line ps-1.5 md:block">
                         {recent.map((p) => (
@@ -147,6 +160,7 @@ export function Sidebar() {
                     </ul>
                 )}
             </Group>
+            <NewProjectSheet open={creatingProject} onOpenChange={setCreatingProject} />
         </nav>
     );
 }

@@ -134,9 +134,16 @@ func TestBuildDockerfile(t *testing.T) {
 }
 
 func TestGitEnvAuth(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "")
+	if err := os.Unsetenv("GIT_CONFIG_COUNT"); err != nil {
+		t.Fatal(err)
+	}
 	env, err := gitEnv("https://github.com/org/app.git", Auth{})
-	if err != nil || strings.Contains(strings.Join(env, "\n"), "GIT_CONFIG_COUNT") {
-		t.Errorf("public: %v, %v", env, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(env, "\n"), "GIT_CONFIG_COUNT=") {
+		t.Error("public clone unexpectedly sets GIT_CONFIG_COUNT")
 	}
 	env, err = gitEnv("https://github.com/org/app.git", Auth{Username: "x-access-token", Password: "tok"})
 	if err != nil {

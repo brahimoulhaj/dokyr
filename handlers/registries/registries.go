@@ -1,18 +1,20 @@
 package registries
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
+	"time"
 
 	"go.laravel.com/event"
 	"go.laravel.com/inertia"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/events"
+	"app/internal/executor"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -26,12 +28,8 @@ type StoreInput struct {
 	Password string `json:"password"`
 }
 
-func (f *StoreInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
-		rule.Field(&f.Server, rule.Required, rule.Max(253)),
-	)
-}
+// registryServer is a registry host with an optional port: no scheme, no path.
+var registryServer = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
 
 func Index(r *web.Request) *web.Response {
 	st := services.Store(r)
@@ -78,17 +76,44 @@ func Builtin(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	form, err := r.Validate[StoreInput]()
+	in, err := r.Bind[StoreInput]()
 	if err != nil {
 		return web.Fail(err)
 	}
+	creds := store.RegistryCredentials{
+		Server:   store.NormalizeRegistryServer(in.Server),
+		Username: strings.TrimSpace(in.Username),
+		Password: in.Password,
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = creds.Server
+	}
+	switch {
+	case len(creds.Server) > 253 || !registryServer.MatchString(creds.Server):
+		return web.Invalid("server", "server must be a registry host like ghcr.io or registry.example.com:5000 (docker.io for Docker Hub)")
+	case creds.Username == "" || len(creds.Username) > 256 || strings.ContainsAny(creds.Username, " \t\r\n"):
+		return web.Invalid("username", "username is required")
+	case creds.Password == "" || len(creds.Password) > 4096 || strings.ContainsAny(creds.Password, "\r\n"):
+		return web.Invalid("password", "password (or access token) is required")
+	case len(name) > 64:
+		return web.Invalid("name", "name must be at most 64 characters")
+	}
+
+	if svc := services.From(r); svc != nil && svc.Executor != nil {
+		ctx, cancel := context.WithTimeout(r, 30*time.Second)
+		err := svc.Executor.RegistryLogin(ctx, executor.RegistryAuth{Server: creds.Server, Username: creds.Username, Password: creds.Password})
+		cancel()
+		switch {
+		case errors.Is(err, executor.ErrUnauthorized):
+			return web.Invalid("password", creds.Server+" refused the username or password")
+		case err != nil:
+			return web.Invalid("server", "could not sign in to "+creds.Server+": "+err.Error())
+		}
+	}
 
 	st := services.Store(r)
-	reg, err := st.CreateRegistry(r, form.Name, store.RegistryCredentials{
-		Server:   strings.TrimSpace(form.Server),
-		Username: strings.TrimSpace(form.Username),
-		Password: form.Password,
-	})
+	reg, err := st.CreateRegistry(r, name, creds)
 	if errors.Is(err, store.ErrConflict) {
 		return web.Invalid("name", "a registry with this name already exists")
 	}
@@ -130,7 +155,9 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := st.DeleteRegistry(r, reg.ID); err != nil {
+	if err := st.DeleteRegistry(r, reg.ID); errors.Is(err, store.ErrConflict) {
+		return web.Invalid("registry", "an app still pulls from this registry; change or delete the app first")
+	} else if err != nil {
 		return web.Fail(err)
 	}
 

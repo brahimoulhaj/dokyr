@@ -1,17 +1,21 @@
 package storageview
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
+	"time"
 
 	"go.laravel.com/event"
 	"go.laravel.com/inertia"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/events"
+	"app/internal/objectstore"
+	"app/internal/proxy"
+	"app/internal/storage"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -36,27 +40,24 @@ type ConnectionInput struct {
 	Prefix    string `json:"prefix"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
-	UseSSL    bool   `json:"use_ssl"`
+	UseSSL    *bool  `json:"use_ssl"`
 	PathStyle bool   `json:"path_style"`
 }
 
-func (f *ConnectionInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
-		rule.Field(&f.Endpoint, rule.Required),
-		rule.Field(&f.Bucket, rule.Required),
-		rule.Field(&f.AccessKey, rule.Required),
-		rule.Field(&f.SecretKey, rule.Required),
-	)
-}
+// CheckConnection tries a connection before it is saved: storage.Test, unless a test swaps it.
+var CheckConnection = storage.Test
+
+var (
+	endpointPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
+	bucketPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	regionPattern    = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
+	prefixPattern    = regexp.MustCompile(`^[A-Za-z0-9._/-]{0,200}$`)
+	errConnectionUse = "this connection is used by the registry, backup schedules or saved database backups"
+)
 
 func Index(r *web.Request) *web.Response {
 	st := services.Store(r)
 	settings, err := st.GetObjectStoreSettings(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	keys, err := st.ListS3AccessKeys(r, "")
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -69,30 +70,68 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	tab := "builtin"
-	if q.Tab == "connections" || q.Tab == "keys" {
+	tab := "overview"
+	switch q.Tab {
+	case "buckets", "keys", "connections":
 		tab = q.Tab
 	}
 
-	state := "off"
+	state, endpoint := "off", ""
 	if svc := services.From(r); svc != nil && svc.ObjectStore != nil {
-		state = svc.ObjectStore.State(r)
+		state, endpoint = svc.ObjectStore.State(r), svc.ObjectStore.Endpoint()
 	} else if settings.Enabled {
 		state = "running"
 	}
+	if settings.TLSMode == "" {
+		settings.TLSMode = store.TLSAuto
+	}
+
+	list := make([]connectionJSON, len(connections))
+	for i, c := range connections {
+		list[i] = toConnectionJSON(c)
+	}
 
 	return inertia.Render("Storage", inertia.Props{
-		"tab":         tab,
-		"settings":    settings,
-		"state":       state,
-		"keys":        keys,
-		"connections": connections,
+		"tab": tab,
+		"object_store": objectStoreJSON{
+			Enabled: settings.Enabled, Domain: settings.Domain, TLSMode: settings.TLSMode,
+			State: state, Endpoint: endpoint, ConnectionID: settings.ConnectionID,
+		},
+		"connections": list,
 	})
 }
 
+type objectStoreJSON struct {
+	Enabled      bool   `json:"enabled"`
+	Domain       string `json:"domain"`
+	TLSMode      string `json:"tls_mode"`
+	State        string `json:"state"`
+	Endpoint     string `json:"endpoint"`
+	ConnectionID string `json:"connection_id"`
+}
+
+type connectionJSON struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Endpoint  string    `json:"endpoint"`
+	Region    string    `json:"region"`
+	Bucket    string    `json:"bucket"`
+	Prefix    string    `json:"prefix"`
+	AccessKey string    `json:"access_key"`
+	UseSSL    bool      `json:"use_ssl"`
+	PathStyle bool      `json:"path_style"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func toConnectionJSON(c store.S3Connection) connectionJSON {
+	return connectionJSON{
+		ID: c.ID, Name: c.Name, Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, Prefix: c.Prefix,
+		AccessKey: c.AccessKey, UseSSL: c.UseSSL, PathStyle: c.PathStyle, CreatedAt: c.CreatedAt,
+	}
+}
+
 func UpdateObjectStore(r *web.Request) *web.Response {
-	team := teams.FromContext(r)
-	if team == nil || (team.Role != models.Owner && team.Role != models.Admin) {
+	if !isAdmin(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 
@@ -101,19 +140,44 @@ func UpdateObjectStore(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	domain := strings.ToLower(strings.TrimSpace(in.Domain))
+	tlsMode := strings.TrimSpace(in.TLSMode)
+	if tlsMode == "" {
+		tlsMode = store.TLSAuto
+	}
+	if !store.ValidTLSMode(tlsMode) {
+		return web.Invalid("tls_mode", `tls_mode must be "auto" or "http_only"`)
+	}
+	if domain != "" {
+		if fail := checkDomain(r, domain); fail != nil {
+			return fail
+		}
+	}
+
 	if svc := services.From(r); svc != nil && svc.ObjectStore != nil {
-		if _, err := svc.ObjectStore.Configure(r, in.Enabled, strings.TrimSpace(in.Domain), strings.TrimSpace(in.TLSMode)); err != nil {
+		if _, err := svc.ObjectStore.Configure(r, in.Enabled, domain, tlsMode); err != nil {
 			return web.Redirect("/storage?tab=builtin").With("status", "storage-error: "+err.Error())
 		}
-		_ = svc.ObjectStore.Apply(r)
+		// Starting it may pull the image first: give it time, but not forever.
+		applyCtx, cancel := context.WithTimeout(context.WithoutCancel(r), 5*time.Minute)
+		defer cancel()
+		applyErr := svc.ObjectStore.Apply(applyCtx)
 		if svc.Proxy != nil {
 			_ = svc.Proxy.Apply(r)
+		}
+		if applyErr != nil {
+			dispatchStorageChanged(r)
+			return web.Redirect("/storage?tab=builtin").With("status", "storage-error: saved, but the storage could not be started: "+applyErr.Error())
+		}
+		if in.Enabled {
+			// The bucket and connection follow once the storage answers (a few seconds).
+			go ensureConnection(context.WithoutCancel(r), svc.ObjectStore)
 		}
 	} else {
 		if err := services.Store(r).SetObjectStoreSettings(r, store.ObjectStoreSettings{
 			Enabled: in.Enabled,
-			Domain:  strings.TrimSpace(in.Domain),
-			TLSMode: strings.TrimSpace(in.TLSMode),
+			Domain:  domain,
+			TLSMode: tlsMode,
 		}); err != nil {
 			return web.Fail(err)
 		}
@@ -123,23 +187,90 @@ func UpdateObjectStore(r *web.Request) *web.Response {
 	return web.Redirect("/storage?tab=builtin").With("status", "storage-updated")
 }
 
+func checkDomain(r *web.Request, domain string) *web.Response {
+	if err := proxy.ValidHost(domain); err != nil {
+		return web.Invalid("domain", "domain must be a hostname of its own like s3.example.com")
+	}
+	st := services.Store(r)
+	panel, _, err := st.GetSetting(r, store.SettingPanelDomain)
+	if err != nil {
+		return web.Fail(err)
+	}
+	registry, err := st.GetRegistrySettings(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if domain == panel || registry.Enabled && domain == registry.Domain {
+		return web.Invalid("domain", "this hostname is used by the panel or the registry; the storage needs one of its own")
+	}
+	if taken, err := st.HostRouted(r, domain); err != nil {
+		return web.Fail(err)
+	} else if taken {
+		return web.Invalid("domain", "this hostname is already used by an app")
+	}
+	return nil
+}
+
 func StoreConnection(r *web.Request) *web.Response {
-	form, err := r.Validate[ConnectionInput]()
+	form, err := r.Bind[ConnectionInput]()
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	if _, err := services.Store(r).CreateS3Connection(r, store.S3Input{
-		Name:      strings.TrimSpace(form.Name),
-		Endpoint:  strings.TrimSpace(form.Endpoint),
-		Region:    strings.TrimSpace(form.Region),
-		Bucket:    strings.TrimSpace(form.Bucket),
-		Prefix:    strings.TrimSpace(form.Prefix),
-		AccessKey: strings.TrimSpace(form.AccessKey),
+	endpoint := strings.ToLower(strings.TrimSpace(form.Endpoint))
+	useSSL := form.UseSSL == nil || *form.UseSSL
+	if after, ok := strings.CutPrefix(endpoint, "https://"); ok {
+		endpoint, useSSL = after, true
+	} else if after, ok := strings.CutPrefix(endpoint, "http://"); ok {
+		endpoint, useSSL = after, false
+	}
+	input := store.S3Input{
+		S3Connection: store.S3Connection{
+			Name:      strings.TrimSpace(form.Name),
+			Endpoint:  strings.TrimSuffix(endpoint, "/"),
+			Region:    strings.TrimSpace(form.Region),
+			Bucket:    strings.TrimSpace(form.Bucket),
+			Prefix:    strings.Trim(strings.TrimSpace(form.Prefix), "/"),
+			AccessKey: strings.TrimSpace(form.AccessKey),
+			UseSSL:    useSSL,
+			PathStyle: form.PathStyle,
+		},
 		SecretKey: form.SecretKey,
-		UseSSL:    form.UseSSL,
-		PathStyle: form.PathStyle,
-	}); errors.Is(err, store.ErrConflict) {
+	}
+	if input.Name == "" {
+		input.Name = input.Bucket
+	}
+	switch {
+	case len(input.Endpoint) > 253 || !endpointPattern.MatchString(input.Endpoint):
+		return web.Invalid("endpoint", "endpoint must be a host like s3.amazonaws.com or minio.example.com:9000")
+	case !bucketPattern.MatchString(input.Bucket):
+		return web.Invalid("bucket", "bucket must be a valid bucket name (3–63 lowercase letters, digits, dots and dashes)")
+	case !regionPattern.MatchString(input.Region):
+		return web.Invalid("region", "region must be like us-east-1, or empty")
+	case !prefixPattern.MatchString(input.Prefix) || strings.Contains(input.Prefix, ".."):
+		return web.Invalid("prefix", "prefix must be a folder path like backups/panel, or empty")
+	case input.AccessKey == "" || len(input.AccessKey) > 256 || strings.ContainsAny(input.AccessKey, " \t\r\n"):
+		return web.Invalid("access_key", "access_key is required")
+	case input.SecretKey == "" || len(input.SecretKey) > 1024 || strings.ContainsAny(input.SecretKey, "\r\n"):
+		return web.Invalid("secret_key", "secret_key is required")
+	case len(input.Name) > 64:
+		return web.Invalid("name", "name must be at most 64 characters")
+	}
+
+	builtIn := false
+	if svc := services.From(r); svc != nil && svc.ObjectStore != nil {
+		builtIn = input.Endpoint == svc.ObjectStore.Endpoint()
+	}
+	if !builtIn && !isAdmin(r) {
+		if fail := mayReach(r, input.Endpoint); fail != nil {
+			return fail
+		}
+	}
+	if err := checkConnection(r, input); err != nil {
+		return web.Invalid("connection", "the connection check failed: "+err.Error())
+	}
+
+	if _, err := services.Store(r).CreateS3Connection(r, input); errors.Is(err, store.ErrConflict) {
 		return web.Invalid("name", "an S3 connection with this name already exists")
 	} else if err != nil {
 		return web.Fail(err)
@@ -149,15 +280,53 @@ func StoreConnection(r *web.Request) *web.Response {
 	return web.Redirect("/storage?tab=connections")
 }
 
+func ensureConnection(ctx context.Context, svc *objectstore.Service) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	for ctx.Err() == nil {
+		if svc.EnsureConnection(ctx) == nil {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func checkConnection(ctx context.Context, in store.S3Input) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return CheckConnection(ctx, in)
+}
+
+// TestConnection runs the check again on a saved connection.
+func TestConnection(r *web.Request) *web.Response {
+	in, err := services.Store(r).S3Secret(r, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	if err := checkConnection(r, in); err != nil {
+		return web.Abortf(http.StatusBadGateway, "the connection check failed: %s", err.Error())
+	}
+	return web.JSON(map[string]bool{"ok": true})
+}
+
 func DestroyConnection(r *web.Request) *web.Response {
 	if err := services.Store(r).DeleteS3Connection(r, r.PathValue("id")); errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
+	} else if errors.Is(err, store.ErrConflict) {
+		return web.Redirect("/storage?tab=connections").With("status", "storage-error: "+errConnectionUse)
 	} else if err != nil {
 		return web.Fail(err)
 	}
 
 	dispatchStorageChanged(r)
 	return web.Redirect("/storage?tab=connections")
+}
+
+func isAdmin(r *web.Request) bool {
+	team := teams.FromContext(r)
+	return team != nil && (team.Role == models.Owner || team.Role == models.Admin)
 }
 
 func dispatchStorageChanged(r *web.Request) {

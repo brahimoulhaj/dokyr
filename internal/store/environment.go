@@ -359,3 +359,12 @@ func (s *Store) AddAppBuildVariable(ctx context.Context, appID, name, value stri
 	a, err = s.GetApp(ctx, appID)
 	return a, true, err
 }
+
+// SaveProjectEnvironment keeps the encrypted values and their display order in sync.
+func (s *Store) SaveProjectEnvironment(ctx context.Context, id string, env map[string]string, inherit bool, order []string) error {
+	sealed, err := s.sealEnvironment(env)
+	if err != nil {
+		return err
+	}
+	return affected(s.db.ExecContext(ctx, `UPDATE projects SET environment = ?, env_inherit = ?, environment_order = ?, updated_at = ? WHERE id = ?`, sealed, inherit, sealEnvOrder(order, env), now(), id))
+}

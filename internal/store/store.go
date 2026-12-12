@@ -81,8 +81,8 @@ func FromDB(db *sql.DB) *Store {
 // FromConn wraps a connection the Laravel app owns, so the store's queries join whatever
 // transaction it is in; begin starts a transaction (or savepoint) on it. Like FromDB, it
 // announces no changes.
-func FromConn(conn Querier, begin func(context.Context) (Tx, error)) *Store {
-	return &Store{db: conn, begin: begin, q: sqlcgen.New(conn)}
+func FromConn(conn Querier, begin func(context.Context) (Tx, error), box *secret.Box) *Store {
+	return &Store{db: conn, begin: begin, q: sqlcgen.New(conn), box: box}
 }
 
 func beginOn(db *sql.DB) func(context.Context) (Tx, error) {

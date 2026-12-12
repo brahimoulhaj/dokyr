@@ -20,13 +20,15 @@ import (
 
 const createdTokenSessionKey = "created_api_token"
 
+const nameMessage = "name is required, at most 64 characters"
+
 type StoreInput struct {
 	Name string `json:"name"`
 }
 
 func (f *StoreInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
+		rule.Field(&f.Name, rule.Required.Message(nameMessage), rule.Max(64).Message(nameMessage)),
 	)
 }
 
@@ -95,10 +97,15 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	name := strings.TrimSpace(form.Name)
+	if name == "" {
+		return web.Invalid("name", nameMessage)
+	}
+
 	user := models.CurrentUser(r)
 	st := services.Store(r)
 	secret := brand.Slug + "_" + auth.NewToken()
-	tok, err := st.CreateAPIToken(r, user.ID, strings.TrimSpace(form.Name), auth.HashToken(secret))
+	tok, err := st.CreateAPIToken(r, user.ID, name, auth.HashToken(secret))
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -90,6 +90,9 @@ export default function BuiltinRegistry({ settings, state, tokens, created_token
                         value={form.data.domain}
                         onChange={(e) => form.setData('domain', e.target.value)}
                     />
+                    {(form.errors.domain ?? form.errors.tls_mode) && (
+                        <ErrorNote>{form.errors.domain ?? form.errors.tls_mode}</ErrorNote>
+                    )}
                     {status === 'registry-updated' && <p className="text-xs text-accent">{t.common.saved}</p>}
                     {can.admin && (
                         <Button type="submit" disabled={form.processing}>

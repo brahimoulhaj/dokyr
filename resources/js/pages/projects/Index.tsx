@@ -1,8 +1,9 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { Head, Link } from '@inertiajs/react';
+import { type ReactNode, useMemo, useState } from 'react';
 
 import { fold, ListToolbar, Pager, SearchBox, ToolbarSelect, usePages } from '@/components/list-controls';
-import { Button, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { NewProjectSheet } from '@/components/NewProjectSheet';
+import { Button, cx, Empty, PageHeader, Panel } from '@/components/ui';
 import { timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 
@@ -43,7 +44,7 @@ export default function ProjectsIndex({ projects }: Props) {
                 subtitle={t.projects.subtitle}
                 actions={<Button onClick={() => setCreating(true)}>{t.projects.newProject}</Button>}
             />
-            {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+            <NewProjectSheet open={creating} onOpenChange={setCreating} />
             {projects.length === 0 ? (
                 <Panel>
                     <Empty title={t.projects.emptyTitle}>{t.projects.emptyHint}</Empty>
@@ -215,71 +216,6 @@ function Status({ tone, children }: { tone: 'accent' | 'danger' | 'muted'; child
             />
             <span className={tone === 'danger' ? 'text-danger' : undefined}>{children}</span>
         </span>
-    );
-}
-
-function NewProjectDialog({ onClose }: { onClose: () => void }) {
-    const t = useT();
-    const form = useForm({ name: '', description: '' });
-
-    function submit(e: FormEvent) {
-        e.preventDefault();
-        form.post('/projects', {
-            onSuccess: () => onClose(),
-        });
-    }
-
-    const error = form.errors.name ?? form.errors.description;
-
-    return (
-        <>
-            <div className="fixed inset-0 z-40 bg-bg/70 backdrop-blur-[2px]" onClick={onClose} />
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={t.projects.newProject}
-                className="fixed inset-y-0 end-0 z-50 flex w-full max-w-md flex-col border-s border-line-strong bg-surface text-fg shadow-lg"
-            >
-                <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-                    <h2 className="font-pixel text-sm uppercase">{t.projects.newProject}</h2>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        aria-label={t.common.close}
-                        className="text-muted hover:text-fg"
-                    >
-                        ×
-                    </button>
-                </div>
-                <form onSubmit={submit} className="space-y-5 p-5">
-                    <Field
-                        label={t.common.name}
-                        name="name"
-                        required
-                        autoFocus
-                        maxLength={64}
-                        value={form.data.name}
-                        onChange={(e) => form.setData('name', e.target.value)}
-                    />
-                    <Field
-                        label={`${t.common.description} (${t.common.optional})`}
-                        name="description"
-                        maxLength={500}
-                        value={form.data.description}
-                        onChange={(e) => form.setData('description', e.target.value)}
-                    />
-                    {error && <ErrorNote>{error}</ErrorNote>}
-                    <div className="flex gap-2">
-                        <Button type="submit" disabled={form.processing}>
-                            {form.processing ? t.common.creating : t.projects.createProject}
-                        </Button>
-                        <Button type="button" variant="ghost" onClick={onClose}>
-                            {t.common.cancel}
-                        </Button>
-                    </div>
-                </form>
-            </div>
-        </>
     );
 }
 

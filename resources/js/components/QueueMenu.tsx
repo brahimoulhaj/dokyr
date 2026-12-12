@@ -10,7 +10,7 @@ export type QueueDeployment = {
     app_id: string;
     app_name: string;
     project_id: string;
-    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'rolled_back';
     image?: string;
     commit_sha?: string;
     error?: string;
@@ -36,7 +36,24 @@ function QueueIcon() {
     );
 }
 
-export function QueueMenu({ deployments }: { deployments: QueueDeployment[] }) {
+export type DatabaseOperation = {
+    id: string;
+    instance_id: string;
+    instance_name: string;
+    action: keyof ReturnType<typeof useT>['databases']['operationRunning'];
+    status: string;
+    created_at: string;
+    started_at?: string | null;
+    engine: string;
+    version: string;
+};
+export function QueueMenu({
+    deployments,
+    operations = [],
+}: {
+    deployments: QueueDeployment[];
+    operations?: DatabaseOperation[];
+}) {
     const t = useT();
     const [open, setOpen] = useState(false);
     const wrap = useRef<HTMLDivElement>(null);
@@ -60,9 +77,30 @@ export function QueueMenu({ deployments }: { deployments: QueueDeployment[] }) {
         };
     }, [open]);
 
-    const count = deployments.length;
-    const running = deployments.some((d) => d.status === 'running');
-    const ordered = [...deployments].sort(
+    const entries = [
+        ...deployments.map((d) => ({
+            ...d,
+            label: d.app_name,
+            ref: d.commit_sha ? d.commit_sha.slice(0, 7) : d.image || '',
+            href: `/projects/${d.project_id}/apps/${d.app_id}?tab=deployments`,
+        })),
+        ...operations.map((op) => {
+            const tab = ['backup', 'restore'].includes(op.action)
+                ? 'backups'
+                : ['start', 'stop', 'create', 'restart'].includes(op.action)
+                  ? 'logs'
+                  : 'access';
+            return {
+                ...op,
+                label: t.databases.operationRunning[op.action]?.(op.instance_name) ?? op.instance_name,
+                ref: `${op.engine} ${op.version}`,
+                href: op.action === 'delete' ? '/databases' : `/databases/${op.instance_id}?tab=${tab}`,
+            };
+        }),
+    ];
+    const count = entries.length;
+    const running = entries.some((d) => d.status === 'running');
+    const ordered = entries.sort(
         (a, b) =>
             Number(b.status === 'running') - Number(a.status === 'running') || a.created_at.localeCompare(b.created_at),
     );
@@ -108,11 +146,11 @@ export function QueueMenu({ deployments }: { deployments: QueueDeployment[] }) {
                             {ordered.map((d) => {
                                 const isRunning = d.status === 'running';
                                 const position = isRunning ? 0 : ++waiting;
-                                const ref = d.commit_sha ? d.commit_sha.slice(0, 7) : d.image || '';
+                                const ref = d.ref;
                                 return (
                                     <li key={d.id}>
                                         <Link
-                                            href={`/projects/${d.project_id}/apps/${d.app_id}?tab=deployments`}
+                                            href={d.href}
                                             onClick={() => setOpen(false)}
                                             className="flex items-center gap-3 px-4 py-2.5 hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
                                         >
@@ -124,7 +162,7 @@ export function QueueMenu({ deployments }: { deployments: QueueDeployment[] }) {
                                                 )}
                                             </span>
                                             <span className="min-w-0 flex-1">
-                                                <span className="block truncate text-sm">{d.app_name}</span>
+                                                <span className="block truncate text-sm">{d.label}</span>
                                                 <span className="block truncate text-xs text-muted">
                                                     {[
                                                         ref,

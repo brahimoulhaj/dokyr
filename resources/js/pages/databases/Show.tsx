@@ -1,18 +1,39 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
-import { Badge, Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { ActionsMenu } from '@/components/actions-menu';
+import { DatabaseSelect } from './Index';
+import { ConfirmDialog, ConfirmModal } from '@/components/confirm-dialog';
+import { Sheet, SheetActions } from '@/components/sheet';
+import {
+    Badge,
+    Button,
+    ConfirmButton,
+    cx,
+    Empty,
+    ErrorNote,
+    Field,
+    PageHeader,
+    Panel,
+    QueryState,
+} from '@/components/ui';
+import { ResourceMetrics } from '@/components/resource-metrics';
+import { DatabaseAccess, type Catalog } from './Access';
+import { DatabaseBackupPolicies, type Policy } from './BackupPolicies';
+import { CopyValue } from './CopyValue';
+import { DatabaseLogs } from './Logs';
 import AppLayout from '@/layouts/AppLayout';
 import { useCan } from '@/lib/can';
-import { formatBytes, timeAgo } from '@/lib/format';
+
 import { useT } from '@/lib/i18n';
+import { usePolledData } from '@/lib/overview-metrics';
 import { DatabaseStatus } from '@/pages/databases/Index';
 import type { SharedProps } from '@/types';
 
 const databaseTabs = ['overview', 'access', 'connection', 'backups', 'logs', 'metrics', 'settings'] as const;
 type DatabaseTab = (typeof databaseTabs)[number];
 
-type DBInstance = {
+export type DBInstance = {
     id: string;
     project_id: string;
     name: string;
@@ -29,19 +50,16 @@ type DBInstance = {
     public_allow?: string;
 };
 
-type ConnectionInfo = {
-    host: string;
-    port: number;
-    database: string;
-    username: string;
-    password: string;
-    uri: string;
-};
-
 type DBBackup = {
+    s3_connection_id: string;
     id: string;
     status: string;
     size_bytes: number;
+    scope: string;
+    ready: boolean;
+    error: string;
+    policy_id?: string;
+    database_name: string;
     created_at: string;
 };
 
@@ -57,34 +75,15 @@ type Props = {
     project_name: string;
     runtime_state: string;
     database_names: string[];
-    connection: ConnectionInfo;
+    catalog: Catalog;
+    operation_pending: boolean;
+    host: string;
+    volume: string;
+    projects: { id: string; name: string }[];
     backups: DBBackup[];
+    policies: Policy[];
     s3_connections: S3Conn[];
-    logs: string[];
 };
-
-function CopyValue({ value }: { value: string }) {
-    const t = useT();
-    const [copied, setCopied] = useState(false);
-    return (
-        <div className="flex items-center gap-2">
-            <code dir="ltr" className="min-w-0 flex-1 break-all border border-line bg-bg px-3 py-2 font-mono text-xs">
-                {value}
-            </code>
-            <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                    void navigator.clipboard.writeText(value);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1800);
-                }}
-            >
-                {copied ? t.common.copied : t.common.copy}
-            </Button>
-        </div>
-    );
-}
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
     return (
@@ -101,32 +100,42 @@ export default function DatabaseShow({
     project_name,
     runtime_state,
     database_names,
-    connection,
+    catalog,
+    operation_pending,
+    host,
+    volume,
+    projects,
     backups,
+    policies,
     s3_connections,
-    logs,
 }: Props) {
     const t = useT();
     const can = useCan();
     const { status } = usePage<SharedProps & { status?: string | null }>().props;
     const [busy, setBusy] = useState<string | null>(null);
-    const [showSecret, setShowSecret] = useState(false);
+
+    const [restore, setRestore] = useState<DBBackup | null>(null);
     const [confirmName, setConfirmName] = useState('');
 
     const backupForm = useForm({
+        operation: '',
         s3_connection_id: s3_connections[0]?.id ?? '',
-        database_name: d.database_name,
+        database_name: '',
     });
 
-    const publicForm = useForm({
-        port: String(d.public_port ?? 0),
-        allow: d.public_allow ?? '',
+    usePoll(3000, {
+        only: ['database', 'runtime_state', 'database_names', 'backups', 'catalog', 'operation_pending', 'policies'],
+        showProgress: false,
     });
+    const projectForm = useForm({ project_id: d.project_id });
 
+    const [creating, setCreating] = useState(false);
+    const [deleting, setDeleting] = useState<string | null>(null);
+    const removeBackup = useForm({ operation: '' });
     function runAction(action: 'start' | 'stop' | 'restart') {
         setBusy(action);
         router.post(
-            `/databases/${d.id}/${action}`,
+            `/databases/${d.id}/${action}?tab=${tab}`,
             {},
             {
                 preserveScroll: true,
@@ -137,15 +146,7 @@ export default function DatabaseShow({
 
     function submitBackup(e: FormEvent) {
         e.preventDefault();
-        backupForm.post(`/databases/${d.id}/backups`);
-    }
-
-    function submitPublic(e: FormEvent) {
-        e.preventDefault();
-        router.put(`/databases/${d.id}/public`, {
-            port: Number(publicForm.data.port) || 0,
-            allow: publicForm.data.allow,
-        });
+        backupForm.post(`/databases/${d.id}/backups`, { onSuccess: () => setCreating(false) });
     }
 
     function remove(e: FormEvent) {
@@ -153,15 +154,16 @@ export default function DatabaseShow({
         if (confirmName !== d.name) return;
         setBusy('delete');
         router.delete(`/databases/${d.id}`, {
+            data: { name: confirmName },
             onFinish: () => setBusy(null),
         });
     }
 
     const effectiveStatus =
         d.status === 'running' && runtime_state && runtime_state !== 'running' ? runtime_state : d.status;
-    const ready = d.status === 'running' && d.desired_state === 'running';
-    const active = effectiveStatus === 'running' || effectiveStatus === 'restarting';
-    const isBusy = busy !== null || d.status === 'provisioning' || d.status === 'stopping';
+    const ready = d.status === 'running' && runtime_state === 'running' && d.desired_state === 'running';
+    const active = ['running', 'restarting', 'paused'].includes(runtime_state);
+    const isBusy = operation_pending || busy !== null || d.status === 'provisioning' || d.status === 'stopping';
 
     return (
         <div className="space-y-6">
@@ -207,7 +209,7 @@ export default function DatabaseShow({
                                 className="whitespace-nowrap"
                                 disabled={isBusy || !ready}
                                 onClick={() =>
-                                    window.open(`/api/databases/${d.id}/adminer/`, '_blank', 'noopener,noreferrer')
+                                    window.open(`/databases/${d.id}/adminer/`, '_blank', 'noopener,noreferrer')
                                 }
                             >
                                 {t.databases.openAdminer}
@@ -238,220 +240,263 @@ export default function DatabaseShow({
             </nav>
 
             {tab === 'overview' && (
-                <Panel title={t.databases.overview}>
-                    <dl className="grid gap-x-6 gap-y-4 p-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
-                        <Detail label={t.databases.project}>
-                            <Link href={`/projects/${d.project_id}`} className="text-accent hover:underline">
-                                {project_name}
-                            </Link>
-                        </Detail>
-                        <Detail label={t.databases.database}>
-                            <span dir="ltr" className="font-mono text-xs">
-                                {d.database_name}
-                            </span>
-                        </Detail>
-                        <Detail label={t.databases.username}>
-                            <span dir="ltr" className="font-mono text-xs">
-                                {d.username}
-                            </span>
-                        </Detail>
-                        <Detail label={t.databases.cpu}>{d.cpu_limit > 0 ? `${d.cpu_limit} vCPU` : 'Unlimited'}</Detail>
-                        <Detail label={t.databases.memory}>
-                            {d.memory_mb > 0 ? `${d.memory_mb} MB` : 'Unlimited'}
-                        </Detail>
-                        <Detail label="Host">
-                            <span dir="ltr" className="font-mono text-xs">
-                                {connection.host}:{connection.port}
-                            </span>
-                        </Detail>
-                    </dl>
-                </Panel>
-            )}
-
-            {tab === 'access' && (
-                <Panel title={t.databases.databasesList}>
-                    <ul className="divide-y divide-line text-sm">
-                        {(database_names.length > 0 ? database_names : [d.database_name]).map((name) => (
-                            <li key={name} className="flex items-center justify-between px-4 py-3 font-mono text-xs">
-                                <span>{name}</span>
-                                <Badge tone="muted">{d.username}</Badge>
-                            </li>
-                        ))}
-                    </ul>
-                </Panel>
-            )}
-
-            {tab === 'connection' && (
-                <div className="space-y-5">
-                    <Panel title={t.databases.reference}>
-                        <div className="space-y-3 p-4">
-                            <p className="text-xs text-muted">{t.databases.referenceHint}</p>
-                            <CopyValue value={`\${db.${d.name}.URL}`} />
-                            <p className="text-xs text-muted">
-                                {['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD']
-                                    .map((key) => `\${db.${d.name}.${key}}`)
-                                    .join(' · ')}
-                            </p>
-                        </div>
+                <>
+                    <Panel title={t.databases.overview}>
+                        <dl className="grid gap-x-6 gap-y-4 p-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                            <Detail label={t.databases.project}>
+                                <Link href={`/projects/${d.project_id}`} className="text-accent hover:underline">
+                                    {project_name}
+                                </Link>
+                            </Detail>
+                            <Detail label={t.databases.database}>{d.database_name}</Detail>
+                            <Detail label={t.databases.username}>{d.username}</Detail>
+                            <Detail label={t.databases.host}>{host}</Detail>
+                            <Detail label={t.databases.runtime}>
+                                <DatabaseStatus value={runtime_state || 'unavailable'} />
+                            </Detail>
+                            <Detail label={t.databases.cpu}>{d.cpu_limit || t.databases.unlimited}</Detail>
+                            <Detail label={t.databases.memory}>{d.memory_mb || t.databases.unlimited}</Detail>
+                            <Detail label={t.databases.volume}>{volume}</Detail>
+                        </dl>
                     </Panel>
-                    <Panel title={t.databases.connection}>
-                        <div className="space-y-4 p-4">
-                            <p className="text-xs text-muted">{t.databases.revealHint}</p>
-                            <Button variant="ghost" onClick={() => setShowSecret((v) => !v)}>
-                                {showSecret ? t.databases.hide : t.databases.reveal}
-                            </Button>
-                            {showSecret && (
-                                <div className="space-y-4">
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">URL</p>
-                                        <CopyValue value={connection.uri} />
-                                    </div>
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">HOST</p>
-                                        <CopyValue value={connection.host} />
-                                    </div>
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">PORT</p>
-                                        <CopyValue value={String(connection.port)} />
-                                    </div>
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">DATABASE</p>
-                                        <CopyValue value={connection.database} />
-                                    </div>
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">USERNAME</p>
-                                        <CopyValue value={connection.username} />
-                                    </div>
-                                    <div>
-                                        <p className="mb-1 text-xs text-muted">PASSWORD</p>
-                                        <CopyValue value={connection.password} />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </Panel>
-                </div>
+                    <p className="text-xs text-muted">{t.databases.privateHint}</p>
+                </>
             )}
+            {tab === 'access' && <DatabaseAccess key={d.id} d={d} catalog={catalog} ready={ready} busy={isBusy} />}
+
+            {tab === 'connection' && <Connection key={d.id} d={d} />}
 
             {tab === 'backups' && (
                 <div className="space-y-4">
-                    <Panel title={t.databases.backupsTab}>
-                        {s3_connections.length === 0 ? (
-                            <div className="p-5 text-sm text-muted">
-                                Configure an S3 destination in{' '}
-                                <Link href="/storage?tab=connections" className="text-accent hover:underline">
-                                    {t.shell.storage}
-                                </Link>{' '}
-                                to run database backups.
-                            </div>
-                        ) : (
-                            <form onSubmit={submitBackup} className="flex max-w-xl flex-wrap items-end gap-3 p-4">
-                                <label className="block min-w-[12rem] flex-1 space-y-1 text-xs text-muted">
-                                    <span>S3 destination</span>
+                    <DatabaseBackupPolicies
+                        id={d.id}
+                        busy={isBusy}
+                        policies={policies}
+                        storage={s3_connections}
+                        names={database_names}
+                    />
+                    {s3_connections.length === 0 && (
+                        <p className="border border-line p-4 text-sm text-muted">
+                            {t.databases.noBackupStorage}{' '}
+                            <Link className="text-accent hover:underline" href="/storage?tab=connections">
+                                {t.databases.backupStorage} ↗
+                            </Link>
+                        </p>
+                    )}
+                    {!ready && <p className="text-xs text-muted">{t.databases.requiresRunning}</p>}
+                    <Panel
+                        title={t.databases.backupsTab}
+                        actions={
+                            <Button
+                                variant="ghost"
+                                disabled={!ready || isBusy || !s3_connections.length}
+                                onClick={() => {
+                                    backupForm.clearErrors();
+                                    setCreating(true);
+                                }}
+                            >
+                                {t.databases.backupNow}
+                            </Button>
+                        }
+                    >
+                        {backups.length === 0 && <Empty title={t.databases.noBackups} />}
+                        <ul className="divide-y divide-line">
+                            {backups.map((b) => (
+                                <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                                            {b.scope === 'instance' ? (
+                                                <span>{t.databases.wholeInstanceShort}</span>
+                                            ) : (
+                                                <code>{b.database_name}</code>
+                                            )}
+                                            <span className="text-xs text-muted">
+                                                {b.policy_id ? t.databases.scheduledBackup : t.databases.manualBackup}
+                                            </span>
+                                            <Badge
+                                                tone={
+                                                    b.status === 'failed'
+                                                        ? 'danger'
+                                                        : b.status === 'succeeded'
+                                                          ? 'muted'
+                                                          : 'warn'
+                                                }
+                                            >
+                                                {b.status}
+                                            </Badge>
+                                        </div>
+                                        <p className="text-xs text-muted">
+                                            {new Date(b.created_at).toLocaleString()} ·{' '}
+                                            {s3_connections.find((s) => s.id === b.s3_connection_id)?.name ??
+                                                t.databases.backupStorage}{' '}
+                                            · {(b.size_bytes / 1024 / 1024).toFixed(2)} MiB
+                                        </p>
+                                        {b.error && <p className="text-xs text-danger">{b.error}</p>}
+                                    </div>
+                                    <ActionsMenu
+                                        label={t.databases.actions}
+                                        ariaLabel={`${t.databases.actions} · ${b.id}`}
+                                        items={[
+                                            {
+                                                label:
+                                                    b.scope === 'instance'
+                                                        ? t.databases.restoreInstance
+                                                        : t.databases.restoreBackup,
+                                                disabled:
+                                                    isBusy ||
+                                                    !b.ready ||
+                                                    b.status !== 'succeeded' ||
+                                                    (b.scope !== 'instance' && !ready),
+                                                onSelect: () => {
+                                                    backupForm.clearErrors();
+                                                    setRestore(b);
+                                                },
+                                            },
+                                            ...(can.remove
+                                                ? [
+                                                      {
+                                                          label: removeBackup.processing
+                                                              ? t.common.working
+                                                              : t.databases.deleteBackup,
+                                                          danger: true,
+                                                          disabled:
+                                                              isBusy ||
+                                                              removeBackup.processing ||
+                                                              (b.status !== 'succeeded' && b.status !== 'failed'),
+                                                          onSelect: () => setDeleting(b.id),
+                                                      },
+                                                  ]
+                                                : []),
+                                        ]}
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    </Panel>
+                    <ConfirmModal
+                        open={deleting !== null}
+                        onOpenChange={(open) => {
+                            if (!open) setDeleting(null);
+                        }}
+                        title={t.databases.deleteBackupTitle}
+                        message={t.databases.deleteBackupMessage}
+                        confirm={t.databases.confirmDeleteBackup}
+                        onConfirm={() => {
+                            if (deleting) removeBackup.delete(`/databases/${d.id}/backups/${deleting}`);
+                        }}
+                    />
+                    <Sheet
+                        open={creating}
+                        onOpenChange={setCreating}
+                        title={t.databases.backupNow}
+                        description={t.databases.backupHint}
+                    >
+                        <form className="space-y-5 p-5" onSubmit={submitBackup}>
+                            <DatabaseSelect
+                                label={t.databases.backupTarget}
+                                value={backupForm.data.database_name || '__instance__'}
+                                onChange={(v) => backupForm.setData('database_name', v === '__instance__' ? '' : v)}
+                            >
+                                <option value="__instance__">{t.databases.wholeInstance}</option>
+                                {database_names.map((name) => (
+                                    <option key={name} value={name}>
+                                        {name}
+                                    </option>
+                                ))}
+                            </DatabaseSelect>
+                            <DatabaseSelect
+                                label={t.databases.backupStorage}
+                                value={backupForm.data.s3_connection_id}
+                                onChange={(v) => backupForm.setData('s3_connection_id', v)}
+                            >
+                                {s3_connections.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} · {s.bucket}
+                                    </option>
+                                ))}
+                            </DatabaseSelect>
+                            {Object.values(backupForm.errors)[0] && (
+                                <ErrorNote>{Object.values(backupForm.errors)[0]}</ErrorNote>
+                            )}
+                            <SheetActions>
+                                <Button
+                                    disabled={
+                                        isBusy || !ready || backupForm.processing || !backupForm.data.s3_connection_id
+                                    }
+                                >
+                                    {t.databases.backupNow}
+                                </Button>
+                            </SheetActions>
+                        </form>
+                    </Sheet>
+
+                    {removeBackup.errors.operation && <ErrorNote>{removeBackup.errors.operation}</ErrorNote>}
+                    <Sheet
+                        open={!!restore}
+                        onOpenChange={(open) => {
+                            if (!open) setRestore(null);
+                        }}
+                        title={restore?.scope === 'instance' ? t.databases.restoreInstance : t.databases.restoreBackup}
+                        description={
+                            restore?.scope === 'instance' ? t.databases.restoreInstanceHint : t.databases.restoreHint
+                        }
+                    >
+                        {restore && <RestoreForm id={d.id} backup={restore} onDone={() => setRestore(null)} />}
+                    </Sheet>
+                </div>
+            )}
+            {tab === 'logs' && <DatabaseLogs id={d.id} />}
+            {tab === 'metrics' && <ResourceMetrics endpoint={`/databases/${d.id}/metrics`} />}
+
+            {tab === 'settings' && (
+                <div className="space-y-5">
+                    <Panel title={t.databases.project}>
+                        <form
+                            className="max-w-xl space-y-4 p-4"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                projectForm.patch(`/databases/${d.id}`);
+                            }}
+                        >
+                            <fieldset className="space-y-4" disabled={isBusy || projectForm.processing}>
+                                <label className="block space-y-1.5 text-xs text-muted">
+                                    <span>{t.databases.project}</span>
                                     <select
-                                        value={backupForm.data.s3_connection_id}
-                                        onChange={(e) => backupForm.setData('s3_connection_id', e.target.value)}
                                         className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg"
+                                        value={projectForm.data.project_id}
+                                        onChange={(e) => projectForm.setData('project_id', e.target.value)}
                                     >
-                                        {s3_connections.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.name} ({c.bucket})
+                                        {projects.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.name}
                                             </option>
                                         ))}
                                     </select>
                                 </label>
-                                <Button type="submit" disabled={backupForm.processing}>
-                                    {backupForm.processing ? t.common.working : 'Back up now'}
-                                </Button>
-                            </form>
-                        )}
-                    </Panel>
-                    <Panel title="Backup history">
-                        {backups.length === 0 ? (
-                            <Empty title="No backups yet" />
-                        ) : (
-                            <ul className="divide-y divide-line">
-                                {backups.map((b) => (
-                                    <li key={b.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                                        <div className="flex items-center gap-2">
-                                            <Badge tone={b.status === 'completed' ? 'accent' : 'muted'}>
-                                                {b.status}
-                                            </Badge>
-                                            <span className="text-xs text-muted">{formatBytes(b.size_bytes)}</span>
-                                        </div>
-                                        <span className="text-xs text-muted">{timeAgo(b.created_at)}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </Panel>
-                </div>
-            )}
-
-            {tab === 'logs' && (
-                <Panel
-                    title={t.databases.logs}
-                    actions={
-                        <Button variant="ghost" onClick={() => router.reload({ only: ['logs'] })}>
-                            Refresh
-                        </Button>
-                    }
-                >
-                    <div className="p-4">
-                        <pre
-                            dir="ltr"
-                            tabIndex={0}
-                            aria-label={t.databases.logs}
-                            className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-all text-xs leading-relaxed"
-                        >
-                            {logs.length ? logs.join('\n') : t.databases.noLogs}
-                        </pre>
-                    </div>
-                </Panel>
-            )}
-
-            {tab === 'metrics' && (
-                <Panel title={t.databases.metrics}>
-                    <p className="p-5 text-xs text-muted">
-                        Container CPU, memory, and disk usage metrics appear here once the container is running.
-                    </p>
-                </Panel>
-            )}
-
-            {tab === 'settings' && (
-                <div className="space-y-6">
-                    {can.admin && (
-                        <Panel title="Public access">
-                            <form onSubmit={submitPublic} className="max-w-lg space-y-4 p-4">
-                                <Field
-                                    label="Public port (0 = disabled)"
-                                    name="port"
-                                    type="number"
-                                    min={0}
-                                    max={65535}
-                                    value={publicForm.data.port}
-                                    onChange={(e) => publicForm.setData('port', e.target.value)}
-                                />
-                                <Field
-                                    label="Allowed CIDRs (optional)"
-                                    name="allow"
-                                    dir="ltr"
-                                    placeholder="203.0.113.10/32"
-                                    value={publicForm.data.allow}
-                                    onChange={(e) => publicForm.setData('allow', e.target.value)}
-                                />
-                                {status === 'db-public-updated' && (
-                                    <p className="text-xs text-accent">{t.common.saved}</p>
+                                <p className="text-xs text-muted">{t.databases.projectMoveHint}</p>
+                                {projectForm.errors.project_id && (
+                                    <ErrorNote>{projectForm.errors.project_id}</ErrorNote>
                                 )}
-                                <Button type="submit">{t.common.save}</Button>
-                            </form>
-                        </Panel>
-                    )}
-
+                                {status === 'db-project-updated' && (
+                                    <p className="text-xs text-accent">{t.databases.projectSaved}</p>
+                                )}
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        isBusy || projectForm.processing || projectForm.data.project_id === d.project_id
+                                    }
+                                >
+                                    {projectForm.processing ? t.common.saving : t.common.save}
+                                </Button>
+                            </fieldset>
+                        </form>
+                    </Panel>
+                    {can.admin && <DatabasePublicAccess d={d} busy={isBusy} ready={ready} />}
                     {can.remove && (
                         <Panel title={t.databases.remove}>
                             <div className="max-w-xl space-y-4 p-4">
                                 <p className="text-sm text-muted">{t.databases.deleteHint}</p>
+                                <code className="block break-all text-xs">{volume}</code>
                                 <form className="space-y-4" onSubmit={remove}>
                                     <Field
                                         name="confirm-name"
@@ -474,4 +519,251 @@ export default function DatabaseShow({
     );
 }
 
+function RestoreForm({ id, backup, onDone }: { id: string; backup: DBBackup; onDone: () => void }) {
+    const t = useT().databases;
+    const instance = backup.scope === 'instance';
+    const form = useForm({ name: '', operation: '' });
+    return (
+        <form
+            className="space-y-4 p-5"
+            onSubmit={(e) => {
+                e.preventDefault();
+                form.post(`/databases/${id}/backups/${backup.id}/restore`, { onSuccess: onDone });
+            }}
+        >
+            <Field
+                required
+                name="name"
+                autoFocus
+                label={instance ? t.newInstanceName : t.newDatabase}
+                maxLength={48}
+                pattern={instance ? '[a-z][a-z0-9\\-]*' : '[a-z][a-z0-9_]*'}
+                value={form.data.name}
+                onChange={(e) => form.setData('name', e.target.value)}
+            />
+            {form.errors.operation && <ErrorNote>{form.errors.operation}</ErrorNote>}
+            <SheetActions>
+                <Button type="submit" disabled={form.processing}>
+                    {instance ? t.restoreInstance : t.restoreBackup}
+                </Button>
+            </SheetActions>
+        </form>
+    );
+}
+
+function Connection({ d }: { d: DBInstance }) {
+    const t = useT().databases;
+    const [details, setDetails] = useState<Record<string, string> | null>(null);
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState('');
+    async function reveal() {
+        if (details) {
+            setDetails(null);
+            return;
+        }
+        setPending(true);
+        setError('');
+        try {
+            const response = await fetch(`/databases/${d.id}/connection`, { headers: { Accept: 'application/json' } });
+            if (!response.ok) throw new Error(response.statusText);
+            setDetails(await response.json());
+        } catch (err) {
+            setError(String(err));
+        } finally {
+            setPending(false);
+        }
+    }
+    return (
+        <div className="space-y-5">
+            <Panel title={t.reference}>
+                <div className="space-y-3 p-4">
+                    <p className="text-xs text-muted">{t.referenceHint}</p>
+                    <CopyValue value={`\${db.${d.name}.URL}`} />
+                    <p className="text-xs text-muted">
+                        {['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD']
+                            .map((key) => `\${db.${d.name}.${key}}`)
+                            .join(' · ')}
+                    </p>
+                </div>
+            </Panel>
+            <Panel title={t.connection}>
+                <div className="space-y-4 p-4">
+                    <p className="text-xs text-muted">{t.revealHint}</p>
+                    <Button variant="ghost" disabled={pending} onClick={reveal}>
+                        {details ? t.hide : t.reveal}
+                    </Button>
+                    {error && <ErrorNote>{error}</ErrorNote>}
+                    {details &&
+                        ['URL', 'HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD'].map((key) => (
+                            <div key={key}>
+                                <p className="mb-1 text-xs text-muted">{key}</p>
+                                <CopyValue value={details[key]} />
+                            </div>
+                        ))}
+                </div>
+            </Panel>
+            {!!d.public_port && <PublicConnection d={d} />}
+        </div>
+    );
+}
+
+function PublicConnection({ d }: { d: DBInstance }) {
+    const t = useT().databases;
+    const { data } = usePolledData<{ host: string }>(`/databases/${d.id}/public`, 5000);
+    if (!data) return null;
+    const host = data.host || 'server';
+    const example =
+        d.engine === 'postgres'
+            ? `psql "host=${host} port=${d.public_port} dbname=${d.database_name} user=${d.username} sslmode=require"`
+            : `mariadb --host=${host} --port=${d.public_port} --ssl --user=${d.username} -p ${d.database_name}`;
+    return (
+        <Panel title={t.publicConnection}>
+            <div className="space-y-4 p-4">
+                <div>
+                    <p className="mb-1 text-xs text-muted">{t.publicExample}</p>
+                    <CopyValue value={example} />
+                </div>
+                <p className="text-xs text-muted">
+                    {t.publicCertificateHint}{' '}
+                    <a className="text-accent hover:underline" href={`/databases/${d.id}/public/certificate`} download>
+                        {t.downloadCertificate} ↓
+                    </a>
+                </p>
+            </div>
+        </Panel>
+    );
+}
+
 DatabaseShow.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+type PublicAccess = {
+    port: number;
+    allow: string;
+    suggested_port: number;
+    host: string;
+    available: boolean;
+    gate: string;
+};
+const address = (host: string, port: number) => `${host || 'server'}:${port}`;
+function DatabasePublicAccess({ d, busy, ready }: { d: DBInstance; busy: boolean; ready: boolean }) {
+    const t = useT().databases;
+    const endpoint = `/databases/${d.id}/public`;
+    const access = usePolledData<PublicAccess>(endpoint, 5000);
+    return (
+        <Panel title={t.publicAccess}>
+            <div className="max-w-xl space-y-4 p-4">
+                <QueryState loading={access.isPending} error={access.error} what={t.publicAccess} />
+                {access.data && (
+                    <PublicForm
+                        key={`${access.data.port}:${access.data.allow}`}
+                        endpoint={endpoint}
+                        busy={busy}
+                        ready={ready}
+                        access={access.data}
+                    />
+                )}
+            </div>
+        </Panel>
+    );
+}
+function PublicForm({
+    endpoint,
+    busy,
+    ready,
+    access,
+}: {
+    endpoint: string;
+    busy: boolean;
+    ready: boolean;
+    access: PublicAccess;
+}) {
+    const t = useT().databases;
+    const [port, setPort] = useState(String(access.port || access.suggested_port || ''));
+    const [allow, setAllow] = useState(access.allow.split(',').filter(Boolean).join('\n'));
+    const open = access.port > 0;
+    const save = useForm({ port: 0, allow: '', operation: '' });
+    const [closing, setClosing] = useState(false);
+    function update(next: number) {
+        setClosing(next === 0);
+        save.transform(() => ({ port: next, allow }));
+        save.put(endpoint, { preserveScroll: true });
+    }
+    const changed =
+        !open || Number(port) !== access.port || allow.split(/\s+/).filter(Boolean).join(',') !== access.allow;
+    const anyone = allow.trim() === '';
+    return (
+        <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+                {open ? (
+                    <>
+                        <span>{t.publicOn(address(access.host, access.port))}</span>
+                        <Badge tone={access.gate === 'running' ? 'muted' : 'danger'}>{access.gate}</Badge>
+                    </>
+                ) : (
+                    <span className="text-muted">{t.publicOff}</span>
+                )}
+            </div>
+            {open && (
+                <p className="text-xs text-muted">
+                    {t.publicAllowedFrom}: {access.allow ? access.allow.split(',').join(', ') : t.publicAnyone}
+                </p>
+            )}
+            {open && access.gate !== 'running' && <ErrorNote>{t.publicGateDown}</ErrorNote>}
+            {!access.available && <p className="text-xs text-muted">{t.publicUnavailable}</p>}
+            {access.available && (
+                <>
+                    <Field
+                        name="public-port"
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        required
+                        label={t.publicPort}
+                        value={port}
+                        onChange={(e) => setPort(e.target.value)}
+                    />
+                    <div className="space-y-1.5">
+                        <label htmlFor="public-allow" className="text-xs text-muted">
+                            {t.publicAllow}
+                        </label>
+                        <textarea
+                            id="public-allow"
+                            dir="ltr"
+                            rows={3}
+                            spellCheck={false}
+                            placeholder={t.publicAllowPlaceholder}
+                            value={allow}
+                            onChange={(e) => setAllow(e.target.value)}
+                            className="w-full border border-line bg-bg px-3 py-2 font-mono text-sm outline-none placeholder:text-muted/70 focus:border-accent"
+                        />
+                    </div>
+                    {save.errors.operation && <ErrorNote>{save.errors.operation}</ErrorNote>}
+                    {!ready && <p className="text-xs text-muted">{t.requiresRunning}</p>}
+                    <div className="flex flex-wrap gap-2">
+                        <ConfirmDialog
+                            tone="primary"
+                            label={open ? t.savePublic : t.openPublic}
+                            title={t.openPublicTitle}
+                            message={anyone ? t.openPublicAnyoneMessage : t.openPublicMessage}
+                            confirm={open ? t.savePublic : t.openPublic}
+                            disabled={busy || save.processing || !ready || !changed || !Number(port)}
+                            pending={save.processing && !closing}
+                            onConfirm={() => update(Number(port))}
+                        />
+                        {open && (
+                            <ConfirmDialog
+                                label={t.closePublic}
+                                title={t.closePublicTitle}
+                                message={t.closePublicMessage}
+                                confirm={t.closePublic}
+                                disabled={busy || save.processing}
+                                pending={save.processing && closing}
+                                onConfirm={() => update(0)}
+                            />
+                        )}
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}

@@ -33,7 +33,7 @@ func (f *Input) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Token, rule.Required),
 		rule.Field(&f.Email, rule.Required, rule.Email),
-		rule.Field(&f.Password, rule.Required, rule.Min(account.MinPassword), rule.Max(account.MaxPassword)),
+		rule.Field(&f.Password, rule.Required, rule.Min(account.MinPassword).Message(account.ErrWeakPassword.Error()), rule.Max(account.MaxPassword)),
 	)
 }
 

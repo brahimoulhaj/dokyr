@@ -19,7 +19,11 @@ function xsrfToken(): string {
     return match ? decodeURIComponent(match[1]) : '';
 }
 
-export async function postJSON<T = void>(url: string, body: unknown = {}): Promise<T> {
+export async function postJSON<T = void>(
+    url: string,
+    body: unknown = {},
+    method: 'POST' | 'DELETE' = 'POST',
+): Promise<T> {
     const headers: Record<string, string> = {
         Accept: 'application/json',
         'Content-Type': 'application/json',
@@ -28,11 +32,12 @@ export async function postJSON<T = void>(url: string, body: unknown = {}): Promi
     if (token) headers['X-XSRF-TOKEN'] = token;
 
     const res = await fetch(url, {
-        method: 'POST',
+        method,
         credentials: 'same-origin',
         headers,
         body: JSON.stringify(body),
     });
+    if (res.redirected) throw new Error(res.statusText);
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

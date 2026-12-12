@@ -89,11 +89,12 @@ export default function Settings({
 
     function saveBuilds(e: FormEvent) {
         e.preventDefault();
-        router.patch('/settings/builds', {
-            cpus: Number(buildsForm.data.cpus) || 0,
-            memory_mb: Number(buildsForm.data.memory_mb) || 0,
-            concurrent: Math.max(1, Number(buildsForm.data.concurrent) || 1),
-        });
+        buildsForm.transform((data) => ({
+            cpus: Number(data.cpus) || 0,
+            memory_mb: Number(data.memory_mb) || 0,
+            concurrent: Number(data.concurrent) || 0,
+        }));
+        buildsForm.patch('/settings/builds');
     }
 
     function submitInvite(e: FormEvent) {
@@ -417,11 +418,15 @@ export default function Settings({
                             label="Concurrent builds"
                             name="concurrent"
                             type="number"
-                            min="1"
                             disabled={!can.remove}
                             value={buildsForm.data.concurrent}
                             onChange={(e) => buildsForm.setData('concurrent', e.target.value)}
                         />
+                        {(buildsForm.errors.cpus ?? buildsForm.errors.memory_mb ?? buildsForm.errors.concurrent) && (
+                            <ErrorNote>
+                                {buildsForm.errors.cpus ?? buildsForm.errors.memory_mb ?? buildsForm.errors.concurrent}
+                            </ErrorNote>
+                        )}
                         {can.remove && <Button type="submit">{t.common.save}</Button>}
                     </form>
                 </Panel>

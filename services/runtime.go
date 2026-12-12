@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/moby/moby/client"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
@@ -19,14 +20,18 @@ import (
 	panelconfig "app/internal/config"
 	"app/internal/database"
 	"app/internal/deploy"
+	"app/internal/dockermetrics"
 	"app/internal/executor"
 	"app/internal/gitsource"
+	"app/internal/hostmetrics"
 	"app/internal/mail"
+	"app/internal/metrics"
 	"app/internal/objectstore"
 	"app/internal/proxy"
 	"app/internal/registry"
 	"app/internal/secret"
 	"app/internal/store"
+	"app/internal/volumebackup"
 )
 
 func bootRuntime(env *config.Env, app *laravel.App) Services {
@@ -40,7 +45,14 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 			cfg.DataDir = filepath.Join(wd, "storage", "panel")
 		}
 	}
-	if !inContainer() {
+	proxyName := brand.Slug + "-proxy"
+	if !inContainer() && env.String("APP_ENV", "local") == "local" {
+		// The original compose stack supervises dokyr-proxy on 8880/8443.
+		proxyName += "-local"
+		cfg.Proxy.HTTPPort = env.Int(brand.EnvPrefix()+"PROXY_HTTP_PORT", 8881)
+		cfg.Proxy.HTTPSPort = env.Int(brand.EnvPrefix()+"PROXY_HTTPS_PORT", 8444)
+		cfg.Proxy.AdminPort = env.Int(brand.EnvPrefix()+"PROXY_ADMIN_PORT", 2020)
+	} else if !inContainer() {
 		if os.Getenv(brand.EnvPrefix()+"PROXY_HTTP_PORT") == "" {
 			cfg.Proxy.HTTPPort = 8880
 		}
@@ -48,28 +60,27 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 			cfg.Proxy.HTTPSPort = 8443
 		}
 	}
-
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		log.Warn("panel data dir unavailable; runtime engines disabled", "dir", cfg.DataDir, "error", err)
 		return Services{}
 	}
 
 	baseCtx, cancel := context.WithCancel(app.Context(context.Background()))
-	st := Store(baseCtx)
+	box, err := secret.LoadOrCreate(cfg.KeyPath())
+	if err != nil {
+		log.Warn("secret key unavailable", "path", cfg.KeyPath(), "error", err)
+	}
+	st := storeWithSecrets(baseCtx, box)
 
 	ex, err := executor.NewDocker(executor.Options{})
 	if err != nil {
 		log.Warn("docker executor unavailable; deploys and databases disabled", "error", err)
 		cancel()
-		return Services{}
+		return Services{secrets: box}
 	}
 
 	go prepareDocker(baseCtx, ex, st, log)
 
-	box, err := secret.LoadOrCreate(cfg.KeyPath())
-	if err != nil {
-		log.Warn("secret key unavailable", "path", cfg.KeyPath(), "error", err)
-	}
 	var git *gitsource.Service
 	if box != nil {
 		git = gitsource.New(st, box)
@@ -79,7 +90,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	px, err := proxy.New(proxy.Options{
 		Executor:      ex,
 		Log:           log,
-		Name:          brand.Slug + "-proxy",
+		Name:          proxyName,
 		Image:         cfg.Proxy.Image,
 		Dir:           cfg.ProxyDir(),
 		Volume:        cfg.DataVolume,
@@ -184,6 +195,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	}()
 
 	databases := database.New(baseCtx, st, ex)
+	databases.ProvisionLogDir = filepath.Join(cfg.DataDir, "database-logs")
 	if !inContainer() {
 		databases.AdminerPort = 18081
 	}
@@ -194,16 +206,44 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		databases.StartBackupScheduler(baseCtx)
 	}()
 
+	hostMetrics := hostmetrics.New(hostmetrics.Options{
+		DataDir: cfg.DataDir, ProcRoot: os.Getenv(brand.EnvPrefix() + "HOST_PROC"), History: metrics.HostHistory(st),
+	})
+	go hostMetrics.Run(baseCtx)
+	sampler := metrics.New(st, ex, log)
+	sampler.Include = func(c executor.Container) bool {
+		return c.Kind != executor.KindDatabase || c.Name == database.ContainerName(c.ResourceID)
+	}
+	sampler.HostSample = metrics.FromHost(hostMetrics.Snapshot)
+	go sampler.Run(baseCtx)
+
+	var dockerStats *dockermetrics.Collector
+	metricsClient, err := client.New(client.FromEnv)
+	if err != nil {
+		log.Warn("Docker metrics unavailable", "error", err)
+	} else {
+		dockerStats = dockermetrics.New(metricsClient)
+		go func() {
+			defer metricsClient.Close()
+			dockerStats.Run(baseCtx)
+		}()
+	}
+
 	return Services{
-		Executor:    ex,
-		Proxy:       px,
-		Deployer:    deployer,
-		Databases:   databases,
-		GitSources:  git,
-		Registry:    reg,
-		ObjectStore: objects,
-		Mail:        mailServer,
-		cancel:      cancel,
+		Executor:      ex,
+		Proxy:         px,
+		RoutePorts:    RoutePorts{HTTP: cfg.Proxy.HTTPPort, HTTPS: cfg.Proxy.HTTPSPort},
+		Deployer:      deployer,
+		Databases:     databases,
+		GitSources:    git,
+		Registry:      reg,
+		ObjectStore:   objects,
+		Mail:          mailServer,
+		HostMetrics:   hostMetrics,
+		DockerStats:   dockerStats,
+		VolumeBackups: volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)),
+		secrets:       box,
+		cancel:        cancel,
 	}
 }
 

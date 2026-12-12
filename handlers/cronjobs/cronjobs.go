@@ -1,6 +1,7 @@
 package cronjobs
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,11 +10,10 @@ import (
 
 	"go.laravel.com/event"
 	"go.laravel.com/inertia"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/events"
+	"app/handlers/passkeys"
 	"app/internal/hostcron"
 	"app/internal/store"
 	"app/models"
@@ -29,13 +29,6 @@ type StoreInput struct {
 	Enabled  *bool  `json:"enabled"`
 }
 
-func (f *StoreInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Schedule, rule.Required),
-		rule.Field(&f.Command, rule.Required),
-	)
-}
-
 type UpdateInput struct {
 	Name     string `json:"name"`
 	Schedule string `json:"schedule"`
@@ -44,12 +37,44 @@ type UpdateInput struct {
 	Enabled  bool   `json:"enabled"`
 }
 
-func (f *UpdateInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Schedule, rule.Required),
-		rule.Field(&f.Command, rule.Required),
-	)
+// gate refuses a change while host access is off or before the password was confirmed:
+// a cron job is a command on the host.
+func gate(r *web.Request) *web.Response {
+	st := services.Store(r)
+	off, _, err := st.GetSetting(r, store.SettingHostTermOff)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if off == "true" {
+		return web.Invalid("command", "host access is switched off in Settings; cron jobs do not run")
+	}
+	if !passkeys.HostUnlocked(r) {
+		return web.Invalid("command", "confirm your password to change or run cron jobs")
+	}
+	return nil
 }
+
+// defaultUser is the run-as user of Settings; a job never runs as root by omission.
+func defaultUser(r *web.Request) (string, error) {
+	user, _, err := services.Store(r).GetSetting(r, store.SettingHostTermUsr)
+	return strings.TrimSpace(user), err
+}
+
+func invalidJob(err error) *web.Response {
+	msg := strings.TrimPrefix(err.Error(), hostcron.ErrInvalid.Error()+": ")
+	field := "schedule"
+	switch {
+	case strings.HasPrefix(msg, "the name"):
+		field = "name"
+	case strings.Contains(msg, "script"):
+		field = "command"
+	case strings.HasPrefix(msg, "run as"):
+		field = "user"
+	}
+	return web.Invalid(field, msg)
+}
+
+const userRequired = "choose the user this job runs as; type root to run it as root"
 
 func isAdmin(r *web.Request) bool {
 	team := teams.FromContext(r)
@@ -105,8 +130,11 @@ func Index(r *web.Request) *web.Response {
 		}
 	}
 
+	passkey, _ := passkeys.HasPasskey(r)
+
 	return inertia.Render("CronJobs", inertia.Props{
-		"jobs": jobs,
+		"jobs":    jobs,
+		"passkey": passkey,
 	})
 }
 
@@ -120,9 +148,16 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	runUser := strings.TrimSpace(form.User)
+	if resp := gate(r); resp != nil {
+		return resp
+	}
+	fallbackUser, err := defaultUser(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	runUser := cmp.Or(strings.TrimSpace(form.User), fallbackUser)
 	if runUser == "" {
-		runUser = "root"
+		return web.Invalid("user", userRequired)
 	}
 	enabled := true
 	if form.Enabled != nil {
@@ -137,7 +172,7 @@ func Store(r *web.Request) *web.Response {
 		Enabled:  enabled,
 	})
 	if err != nil {
-		return web.Invalid("schedule", strings.TrimPrefix(err.Error(), hostcron.ErrInvalid.Error()+": "))
+		return invalidJob(err)
 	}
 
 	st := services.Store(r)
@@ -189,9 +224,13 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	runUser := strings.TrimSpace(form.User)
+	fallbackUser, err := defaultUser(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	runUser := cmp.Or(strings.TrimSpace(form.User), fallbackUser)
 	if runUser == "" {
-		runUser = existing.User
+		return web.Invalid("user", userRequired)
 	}
 
 	checked, err := hostcron.Check(store.CronJob{
@@ -203,7 +242,16 @@ func Update(r *web.Request) *web.Response {
 		Enabled:  form.Enabled,
 	})
 	if err != nil {
-		return web.Invalid("schedule", strings.TrimPrefix(err.Error(), hostcron.ErrInvalid.Error()+": "))
+		return invalidJob(err)
+	}
+
+	// Switching a job off only takes power away: no password, and it works while host access is off.
+	turnedOff := existing.Enabled && !checked.Enabled && checked.Name == existing.Name &&
+		checked.Schedule == existing.Schedule && checked.Command == existing.Command && checked.User == existing.User
+	if !turnedOff {
+		if resp := gate(r); resp != nil {
+			return resp
+		}
 	}
 
 	updated, err := st.UpdateCronJob(r, checked)

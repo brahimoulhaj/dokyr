@@ -21,5 +21,5 @@ func TestStoragePageShowsObjectStoreSettings(t *testing.T) {
 	client.ActingAs(&user).Get("/storage").
 		AssertOK().
 		AssertInertia("Storage").
-		AssertProp("settings.enabled", true)
+		AssertProp("object_store.enabled", true)
 }

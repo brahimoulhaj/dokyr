@@ -18,6 +18,11 @@ import (
 func DeploymentLog(r *web.Request) *web.Response {
 	id := r.PathValue("id")
 	st := services.Store(r)
+	if err := st.InOrg(r, store.KindDeployment, id); errors.Is(err, store.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return web.Fail(err)
+	}
 	dep, err := st.GetDeployment(r, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)

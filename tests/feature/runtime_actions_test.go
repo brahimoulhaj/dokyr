@@ -14,6 +14,7 @@ func TestStorageRegistryAndMailRuntimeActions(t *testing.T) {
 	admin := client.Create(factories.User.State(factories.Admin))
 	maintainer := client.Create(factories.User.State(factories.Maintainer))
 	st := services.Store(client.Context())
+	stubS3Check(t, nil)
 
 	// Storage: built-in object store toggle is admin-only; S3 connections CRUD works.
 	client.ActingAs(&maintainer).PutJSON("/storage/object-store", map[string]any{

@@ -48,7 +48,7 @@ export default function RegistryIndex({ registries, builtin }: Props) {
         });
     }
 
-    const error = form.errors.name ?? form.errors.server;
+    const error = form.errors.server ?? form.errors.username ?? form.errors.password ?? form.errors.name;
 
     return (
         <div className="space-y-6">

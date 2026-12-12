@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, usePage, usePoll } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -18,9 +18,7 @@ import { useCan } from '@/lib/can';
 import { passkeysSupported } from '@/lib/passkeys';
 import type { SharedProps } from '@/types';
 
-// The shell of web/src/components/shell.tsx. The page itself never scrolls: the navbar and
-// the sidebar stay put and only <main> scrolls. Still to port: the command palette, the
-// update check, the host terminal, the queue menu and the deploy toasts.
+// Only the main content scrolls. The navbar and sidebar stay put.
 export default function AppLayout({ children }: { children: ReactNode }) {
     const { name, version, auth, queue, updates, url } = {
         ...usePage<SharedProps>().props,
@@ -34,6 +32,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     const main = useRef<HTMLElement>(null);
     const t = useT();
     const can = useCan();
+    usePoll(5000, { only: ['queue'], showProgress: false });
 
     const openTerminal = useCallback(async () => {
         if (!can.admin) return;
@@ -87,6 +86,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 sm:px-4">
                     <CommandPalette onOpenTerminal={can.admin ? openTerminal : undefined} />
                     <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setPicking(true)}
+                            aria-label={t.shell.chooseTheme}
+                            title={t.shell.theme}
+                            className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
+                        >
+                            <PaletteIcon />
+                        </button>
+                        <WhatsNew version={version} />
                         {can.admin && (
                             <button
                                 type="button"
@@ -98,17 +107,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                                 <TerminalWindow size={16} aria-hidden />
                             </button>
                         )}
-                        <button
-                            type="button"
-                            onClick={() => setPicking(true)}
-                            aria-label={t.shell.chooseTheme}
-                            title={t.shell.theme}
-                            className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
-                        >
-                            <PaletteIcon />
-                        </button>
-                        <QueueMenu deployments={deployments} />
-                        <WhatsNew version={version} />
+                        <QueueMenu deployments={deployments} operations={queue?.database_operations} />
                         <LanguagePicker />
                         {auth.user && auth.team && (
                             <UserMenu
@@ -150,7 +149,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     onClose={() => setUnlocking(null)}
                 />
             )}
-            <DeployToasts deployments={deployments} />
+            <DeployToasts
+                key={auth.team?.id}
+                deployments={queue?.deployments}
+                canCancel={!!auth.team && !auth.team.suspended}
+            />
             {picking && <ThemePicker brand={name} onClose={() => setPicking(false)} />}
         </div>
     );

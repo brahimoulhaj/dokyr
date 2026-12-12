@@ -1,261 +1,363 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 
-import { Badge, Button, cx, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
+import { CompactCombo, type ComboOption } from '@/components/combobox';
+import { NewFromCompose } from '@/components/compose';
+import { FormActions, NameList, NewAppLayout, SummaryRows } from '@/components/new-app-layout';
+import {
+    builderLabel,
+    SourceFields,
+    sourceForm,
+    sourceInput,
+    usesDockerfile,
+    type GitConnection,
+    type OtherSource,
+    type Registry,
+    type SourceForm,
+} from '@/components/source';
+import { NewFromTemplate, type Template } from '@/components/templates';
+import { Button, ErrorNote, Field, HelpTip, PageHeader } from '@/components/ui';
+import { environmentMap, parseEnvironment } from '@/lib/environment';
 import { useT } from '@/lib/i18n';
 
 import AppLayout from '@/layouts/AppLayout';
 
-type TemplateItem = {
-    id: string;
-    name: string;
-    category: string;
-    summary: string;
-    image: string;
-    port: number;
-    has_db: boolean;
-};
-
 type Props = {
     project: { id: string; name: string };
-    registries: { id: string; name: string; host: string }[];
-    git_sources: { id: string; name: string; provider: string }[];
-    templates: TemplateItem[];
+    projects: { id: string; name: string; app_count: number }[];
+    registries: Registry[];
+    git_sources: GitConnection[];
+    builtin_registry: string;
+    templates: Template[];
 };
 
-type SourceTab = 'image' | 'git' | 'template';
-
-export default function AppCreate({ project, registries, git_sources, templates }: Props) {
+export default function AppCreate({ project, projects, registries, git_sources, builtin_registry, templates }: Props) {
     const t = useT();
-    const [tab, setTab] = useState<SourceTab>('image');
-    const [tplSearch, setTplSearch] = useState('');
-    const form = useForm({
-        name: '',
-        source_type: 'image' as SourceTab,
-        template: '',
-        image: '',
-        registry_id: '',
-        git_repo: '',
-        git_branch: 'main',
-        git_source_id: '',
-        port: 80,
-        cpu_limit: 0,
-        memory_mb: 0,
+    const [other, setOther] = useState<OtherSource | null>(null);
+    const [source, setSource] = useState(() => {
+        // Coming from the Git page: a repository picked there fills the form.
+        const params = new URL(window.location.href).searchParams;
+        const connection = git_sources.find((g) => g.id === params.get('git_source_id'));
+        const repo = connection ? (params.get('git_repo') ?? '') : '';
+        return repo
+            ? sourceForm({
+                  source_type: 'git',
+                  git_source_id: connection!.id,
+                  git_repository: repo,
+                  git_branch: params.get('git_branch') || 'main',
+              })
+            : sourceForm();
     });
 
-    const filteredTemplates = useMemo(() => {
-        const needle = tplSearch.trim().toLowerCase();
-        if (!needle) return templates;
-        return templates.filter((tpl) => `${tpl.name} ${tpl.category} ${tpl.summary}`.toLowerCase().includes(needle));
-    }, [templates, tplSearch]);
-
-    function switchTab(next: SourceTab) {
-        setTab(next);
-        form.setData('source_type', next);
-    }
-
-    function pickTemplate(tpl: TemplateItem) {
-        form.setData({
-            ...form.data,
-            source_type: 'template',
-            template: tpl.id,
-            name: form.data.name || tpl.id,
-            port: tpl.port,
-        });
-    }
-
-    function submit(e: FormEvent) {
-        e.preventDefault();
-        form.post(`/projects/${project.id}/apps`);
-    }
-
-    const error =
-        form.errors.name ?? form.errors.image ?? form.errors.git_repo ?? form.errors.template ?? form.errors.port;
+    const leave = () => router.visit(`/projects/${project.id}`);
+    const onSource = (v: SourceForm['source_type'] | OtherSource) => {
+        if (v === 'image' || v === 'git') {
+            setSource({ ...source, source_type: v });
+            setOther(null);
+        } else {
+            setOther(v);
+        }
+    };
+    const projectOptions: ComboOption[] = projects.map((p) => ({
+        value: p.id,
+        label: p.name,
+        note: t.project.appCount(p.app_count),
+    }));
 
     return (
-        <div className="max-w-3xl space-y-6">
+        <div className="space-y-6">
             <Head title={t.project.newApp} />
             <PageHeader
                 crumbs={
-                    <nav className="flex items-center gap-1.5 text-xs text-muted">
-                        <Link href="/projects" className="hover:text-fg">
-                            {t.projects.title}
+                    <nav aria-label={t.shell.projects} className="flex min-w-0 items-center gap-1 text-xs text-muted">
+                        <Link href="/projects" className="shrink-0 hover:text-fg">
+                            {t.shell.projects}
                         </Link>
-                        <span aria-hidden>/</span>
-                        <Link href={`/projects/${project.id}`} className="hover:text-fg">
-                            {project.name}
-                        </Link>
-                        <span aria-hidden>/</span>
-                        <span className="text-fg">{t.project.newApp}</span>
+                        <span aria-hidden className="text-line-strong">
+                            /
+                        </span>
+                        <CompactCombo
+                            label={t.app.project}
+                            options={projectOptions}
+                            value={project.id}
+                            onChange={(id) => router.visit(`/projects/${id}`)}
+                        />
                     </nav>
                 }
                 title={t.project.newApp}
             />
-
-            <div className="flex gap-1 border-b border-line">
-                {(
-                    [
-                        ['image', 'Docker image'],
-                        ['git', 'Git repository'],
-                        ['template', `Templates (${templates.length})`],
-                    ] as const
-                ).map(([id, label]) => (
-                    <button
-                        key={id}
-                        type="button"
-                        onClick={() => switchTab(id)}
-                        className={cx(
-                            'border-b-2 px-3 py-1.5 text-sm',
-                            tab === id ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
-                        )}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
-
-            <Panel>
-                <form onSubmit={submit} className="space-y-4 p-5">
-                    {tab === 'template' && (
-                        <div className="space-y-3">
-                            <Field
-                                label={t.command.search}
-                                name="tpl_search"
-                                value={tplSearch}
-                                onChange={(e) => setTplSearch(e.target.value)}
-                            />
-                            <div className="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
-                                {filteredTemplates.map((tpl) => {
-                                    const active = form.data.template === tpl.id;
-                                    return (
-                                        <button
-                                            key={tpl.id}
-                                            type="button"
-                                            onClick={() => pickTemplate(tpl)}
-                                            className={cx(
-                                                'border p-3 text-start text-xs hover:bg-raised',
-                                                active ? 'border-accent bg-raised' : 'border-line',
-                                            )}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-medium text-fg">{tpl.name}</span>
-                                                <Badge tone="muted">{tpl.category}</Badge>
-                                            </div>
-                                            <p className="mt-1 line-clamp-2 text-muted">{tpl.summary}</p>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-
-                    <Field
-                        label={t.common.name}
-                        name="name"
-                        required
-                        maxLength={64}
-                        value={form.data.name}
-                        onChange={(e) => form.setData('name', e.target.value)}
-                    />
-
-                    {tab === 'image' && (
-                        <>
-                            <Field
-                                label="Image"
-                                name="image"
-                                dir="ltr"
-                                required
-                                placeholder="nginx:alpine"
-                                value={form.data.image}
-                                onChange={(e) => form.setData('image', e.target.value)}
-                            />
-                            {registries.length > 0 && (
-                                <label className="block space-y-1 text-xs text-muted">
-                                    <span>{t.shell.registry}</span>
-                                    <select
-                                        value={form.data.registry_id}
-                                        onChange={(e) => form.setData('registry_id', e.target.value)}
-                                        className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg"
-                                    >
-                                        <option value="">Public</option>
-                                        {registries.map((reg) => (
-                                            <option key={reg.id} value={reg.id}>
-                                                {reg.name} ({reg.host})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                            )}
-                        </>
-                    )}
-
-                    {tab === 'git' && (
-                        <>
-                            <Field
-                                label="Repository URL"
-                                name="git_repo"
-                                dir="ltr"
-                                required
-                                placeholder="https://github.com/org/repo"
-                                value={form.data.git_repo}
-                                onChange={(e) => form.setData('git_repo', e.target.value)}
-                            />
-                            <Field
-                                label="Branch"
-                                name="git_branch"
-                                dir="ltr"
-                                value={form.data.git_branch}
-                                onChange={(e) => form.setData('git_branch', e.target.value)}
-                            />
-                            {git_sources.length > 0 && (
-                                <label className="block space-y-1 text-xs text-muted">
-                                    <span>{t.settingsGit.title}</span>
-                                    <select
-                                        value={form.data.git_source_id}
-                                        onChange={(e) => form.setData('git_source_id', e.target.value)}
-                                        className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg"
-                                    >
-                                        <option value="">Public repository</option>
-                                        {git_sources.map((g) => (
-                                            <option key={g.id} value={g.id}>
-                                                {g.name} ({g.provider})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                            )}
-                        </>
-                    )}
-
-                    {tab !== 'template' && (
-                        <Field
-                            label="Port"
-                            name="port"
-                            dir="ltr"
-                            type="number"
-                            min={0}
-                            max={65535}
-                            value={String(form.data.port)}
-                            onChange={(e) => form.setData('port', Number(e.target.value) || 0)}
-                        />
-                    )}
-
-                    {error && <ErrorNote>{error}</ErrorNote>}
-
-                    <div className="flex gap-2">
-                        <Button type="submit" disabled={form.processing}>
-                            {form.processing ? t.common.creating : t.project.createApp}
-                        </Button>
-                        <Link
-                            href={`/projects/${project.id}`}
-                            className="inline-flex h-9 items-center border border-line px-4 text-sm text-muted hover:text-fg"
-                        >
-                            {t.common.cancel}
-                        </Link>
-                    </div>
-                </form>
-            </Panel>
+            {other === 'template' ? (
+                <NewFromTemplate projectId={project.id} templates={templates} onDone={leave} onSource={onSource} />
+            ) : other === 'compose' ? (
+                <NewFromCompose projectId={project.id} onDone={leave} onSource={onSource} />
+            ) : (
+                <NewApp
+                    project={project}
+                    source={source}
+                    setSource={setSource}
+                    setOther={setOther}
+                    registries={registries}
+                    gitSources={git_sources}
+                    builtinRegistry={builtin_registry}
+                    onDone={leave}
+                />
+            )}
         </div>
+    );
+}
+
+/** The image or Git repository form: the fields on one side, a summary of what it will create on the other. */
+function NewApp({
+    project,
+    source,
+    setSource,
+    setOther,
+    registries,
+    gitSources,
+    builtinRegistry,
+    onDone,
+}: {
+    project: { id: string };
+    source: SourceForm;
+    setSource: (s: SourceForm) => void;
+    setOther: (o: OtherSource) => void;
+    registries: Registry[];
+    gitSources: GitConnection[];
+    builtinRegistry: string;
+    onDone: () => void;
+}) {
+    const t = useT();
+    const [name, setName] = useState(() => {
+        const repo =
+            source.git_repository
+                .split('/')
+                .pop()
+                ?.replace(/\.git$/, '') ?? '';
+        return source.source_type === 'git' ? repo.toLowerCase().slice(0, 40) : '';
+    });
+    const [port, setPort] = useState('80');
+    const [address, setAddress] = useState('');
+    const [envText, setEnvText] = useState('');
+    const [envError, setEnvError] = useState('');
+    const [limits, setLimits] = useState({ cpu: '0', memory: '0' });
+    const form = useForm({});
+
+    function submit(e: FormEvent) {
+        e.preventDefault();
+        let environment: Record<string, string>;
+        try {
+            environment = environmentMap(parseEnvironment(envText));
+        } catch {
+            setEnvError(t.app.environmentInvalid);
+            return;
+        }
+        setEnvError('');
+        form.transform(() => ({
+            name,
+            port: Number(port),
+            ...sourceInput(source),
+            environment,
+            address,
+            cpu_limit: Number(limits.cpu) || 0,
+            memory_mb: Number(limits.memory) || 0,
+        }));
+        form.post(`/projects/${project.id}/apps`);
+    }
+
+    // What the form says so far, for the summary card. Variable values stay out of it.
+    let variables: string[] | null;
+    try {
+        variables = Object.keys(environmentMap(parseEnvironment(envText)));
+    } catch {
+        variables = null;
+    }
+    const image = source.source_type === 'image';
+    const rows = [
+        { label: t.common.name, value: name, ltr: true },
+        { label: t.source.source, value: image ? t.source.image : t.source.gitRepository },
+        ...(image
+            ? [
+                  { label: t.source.image, value: source.image.trim(), ltr: true },
+                  {
+                      label: t.source.registryAccess,
+                      value: registries.find((r) => r.id === source.registry_id)?.name ?? t.source.publicImage,
+                  },
+              ]
+            : [
+                  { label: t.source.repositoryUrl, value: source.git_repository.trim(), ltr: true },
+                  { label: t.source.branch, value: source.git_branch.trim(), ltr: true },
+                  {
+                      label: t.source.repositoryAccess,
+                      value: gitSources.find((g) => g.id === source.git_source_id)?.name ?? t.source.publicByUrl,
+                  },
+                  { label: t.source.builder, value: builderLabel(source.builder, t.source.builderAuto) },
+                  ...(source.build_context.trim()
+                      ? [{ label: t.source.buildContext, value: source.build_context.trim(), ltr: true }]
+                      : []),
+                  ...(usesDockerfile(source.builder)
+                      ? [{ label: 'Dockerfile', value: source.dockerfile_path.trim(), ltr: true }]
+                      : []),
+                  ...((source.builder === 'nixpacks' || source.builder === 'static') && source.build_command.trim()
+                      ? [{ label: t.source.buildCommand, value: source.build_command.trim(), ltr: true }]
+                      : []),
+                  ...(source.builder === 'static'
+                      ? [{ label: t.source.outputDir, value: source.output_dir.trim() || '.', ltr: true }]
+                      : []),
+                  ...(source.builder === 'buildpacks'
+                      ? [
+                            {
+                                label: t.source.builderImage,
+                                value: source.build_image.trim() || 'heroku/builder:24',
+                                ltr: true,
+                            },
+                        ]
+                      : []),
+              ]),
+        { label: t.project.containerPort, value: port, ltr: true },
+        ...(address ? [{ label: t.routing.address, value: address, ltr: true }] : []),
+        {
+            label: t.app.environment,
+            value:
+                variables === null ? (
+                    <span className="text-danger">{t.app.environmentInvalid}</span>
+                ) : variables.length === 0 ? (
+                    t.newApp.none
+                ) : (
+                    <NameList names={variables} />
+                ),
+        },
+        {
+            label: t.app.settingsSections.resources,
+            value: `${Number(limits.cpu) > 0 ? t.app.cpuValue(Number(limits.cpu)) : t.app.cpuUnlimited} · ${Number(limits.memory) > 0 ? t.app.memoryValue(Number(limits.memory)) : t.app.memoryUnlimited}`,
+        },
+    ];
+
+    const error = Object.values(form.errors as Record<string, string>)[0];
+
+    return (
+        <NewAppLayout onSubmit={submit} summary={<SummaryRows rows={rows} />}>
+            <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+                <Field
+                    label={t.common.name}
+                    name="name"
+                    required
+                    autoFocus
+                    dir="ltr"
+                    placeholder="web"
+                    pattern="[a-z0-9]([a-z0-9\-]{0,38}[a-z0-9])?"
+                    title={t.project.nameTitle}
+                    value={name}
+                    onChange={(e) => setName(e.target.value.toLowerCase())}
+                />
+                <Field
+                    label={t.project.containerPort}
+                    name="port"
+                    type="number"
+                    required
+                    min={1}
+                    max={65535}
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                />
+            </div>
+            <SourceFields
+                form={source}
+                onChange={setSource}
+                onOther={setOther}
+                context={{ registries, gitSources, builtinRegistry }}
+            />
+            <Field
+                label={`${t.routing.address} (${t.common.optional})`}
+                name="address"
+                dir="ltr"
+                placeholder="shop.example.com"
+                hint={t.routing.newAppHint}
+                value={address}
+                onChange={(e) => setAddress(e.target.value.trim())}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+            />
+            <Optional title={t.app.environment} open={!!envError}>
+                <div className="space-y-1.5 border-t border-line p-3">
+                    <div className="flex items-center gap-1.5 text-xs text-muted">
+                        <label htmlFor="new-app-env" dir="ltr">
+                            .env
+                        </label>
+                        <HelpTip label={t.app.environment}>{t.app.environmentFormat}</HelpTip>
+                    </div>
+                    <textarea
+                        id="new-app-env"
+                        dir="ltr"
+                        spellCheck={false}
+                        value={envText}
+                        onChange={(e) => {
+                            setEnvText(e.target.value);
+                            setEnvError('');
+                        }}
+                        className="min-h-32 w-full resize-y border border-line bg-bg p-3 font-mono text-xs text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+                        placeholder={'APP_ENV=production\nDATABASE_URL=${db.main.URL}'}
+                    />
+                    {envError && <ErrorNote>{envError}</ErrorNote>}
+                </div>
+            </Optional>
+            <Optional title={t.app.settingsSections.resources}>
+                <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-2">
+                    <Field
+                        label={t.app.cpuLimit}
+                        name="cpu"
+                        dir="ltr"
+                        type="number"
+                        min={0}
+                        max={256}
+                        step="0.05"
+                        hintTooltip
+                        hint={t.app.zeroUnlimited}
+                        value={limits.cpu}
+                        onChange={(e) => setLimits({ ...limits, cpu: e.target.value })}
+                    />
+                    <Field
+                        label={t.app.memoryLimit}
+                        name="memory"
+                        dir="ltr"
+                        type="number"
+                        min={0}
+                        step="1"
+                        hintTooltip
+                        hint={t.app.zeroUnlimited}
+                        value={limits.memory}
+                        onChange={(e) => setLimits({ ...limits, memory: e.target.value })}
+                    />
+                </div>
+            </Optional>
+            {error && <ErrorNote>{error}</ErrorNote>}
+            <FormActions>
+                <Button type="submit" disabled={form.processing}>
+                    {form.processing ? t.common.creating : t.project.createApp}
+                </Button>
+                <Button type="button" variant="ghost" onClick={onDone}>
+                    {t.common.cancel}
+                </Button>
+            </FormActions>
+        </NewAppLayout>
+    );
+}
+
+/** A collapsed section of optional settings. */
+function Optional({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+    const t = useT();
+    return (
+        <details className="group border border-line" open={open || undefined}>
+            <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-sm text-muted hover:text-fg">
+                <span>
+                    {title} <span className="text-xs">({t.common.optional})</span>
+                </span>
+                <span aria-hidden className="text-xs transition-transform group-open:rotate-90">
+                    ›
+                </span>
+            </summary>
+            {children}
+        </details>
     );
 }
 

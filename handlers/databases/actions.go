@@ -14,7 +14,14 @@ import (
 )
 
 func loadDatabase(r *web.Request) (store.DBInstance, *web.Response) {
-	db, err := services.Store(r).GetDBInstance(r, r.PathValue("id"))
+	st := services.Store(r)
+	id := r.PathValue("id")
+	if err := st.InOrg(r, store.KindDatabase, id); errors.Is(err, store.ErrNotFound) {
+		return store.DBInstance{}, web.Abort(http.StatusNotFound)
+	} else if err != nil {
+		return store.DBInstance{}, web.Fail(err)
+	}
+	db, err := st.GetDBInstance(r, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.DBInstance{}, web.Abort(http.StatusNotFound)
 	}
@@ -34,9 +41,18 @@ func runAction(r *web.Request, action string) *web.Response {
 		return fail
 	}
 
+	destination := "/databases/" + db.ID
+	query, err := r.Query[ShowQuery]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	switch query.Tab {
+	case "overview", "access", "connection", "backups", "logs", "metrics", "settings":
+		destination += "?tab=" + query.Tab
+	}
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
 		if _, err := svc.Databases.Enqueue(r, db.ID, action); err != nil {
-			return web.Redirect("/databases/"+db.ID).With("status", "db-error: "+err.Error())
+			return web.Redirect(destination).With("status", "db-error: "+databaseMessage(err))
 		}
 	} else {
 		desired := "running"
@@ -51,7 +67,7 @@ func runAction(r *web.Request, action string) *web.Response {
 	}
 
 	notifyDatabase(r, "database."+action, db, "")
-	return web.Redirect("/databases/" + db.ID)
+	return web.Redirect(destination)
 }
 
 type backupInput struct {
@@ -72,16 +88,21 @@ func RunBackup(r *web.Request) *web.Response {
 		return web.Invalid("s3_connection_id", "choose an S3 backup destination")
 	}
 
+	if err := services.Store(r).InOrg(r, store.KindS3Connection, in.S3ConnectionID); err != nil {
+		return databaseInputError(err)
+	}
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
 		dbName := strings.TrimSpace(in.DatabaseName)
+		scope := "database"
 		if dbName == "" {
-			dbName = db.DatabaseName
+			scope = "instance"
 		}
 		if _, err := svc.Databases.BackupAction(r, db.ID, "backup", map[string]string{
 			"s3_connection_id": in.S3ConnectionID,
-			"database_name":    dbName,
+			"database":         dbName,
+			"scope":            scope,
 		}); err != nil {
-			return web.Redirect("/databases/"+db.ID+"?tab=backups").With("status", "db-error: "+err.Error())
+			return web.Redirect("/databases/"+db.ID+"?tab=backups").With("status", "db-error: "+databaseMessage(err))
 		}
 	}
 
@@ -111,7 +132,7 @@ func UpdatePublicAccess(r *web.Request) *web.Response {
 
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
 		if _, err := svc.Databases.SetPublicAccess(r, db.ID, in.Port, strings.TrimSpace(in.Allow)); err != nil {
-			return web.Redirect("/databases/"+db.ID+"?tab=settings").With("status", "db-error: "+err.Error())
+			return web.Redirect("/databases/"+db.ID+"?tab=settings").With("status", "db-error: "+databaseMessage(err))
 		}
 	} else {
 		if err := services.Store(r).SetDBInstancePublic(r, db.ID, in.Port, strings.TrimSpace(in.Allow)); err != nil {

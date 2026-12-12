@@ -38,11 +38,11 @@ export type UpdatesInfo = {
     auto: boolean;
 };
 
-import type { QueueDeployment } from '@/components/QueueMenu';
+import type { QueueDeployment, DatabaseOperation } from '@/components/QueueMenu';
 
 export type QueueData = {
     deployments: QueueDeployment[];
-    database_operations: unknown[];
+    database_operations: DatabaseOperation[];
     mail_operation: unknown;
 };
 

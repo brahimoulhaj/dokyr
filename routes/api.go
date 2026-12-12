@@ -18,6 +18,8 @@ func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/version", version)
 	route.Get("/meta", cliapi.Meta)
 	route.Get("/health", cliapi.Health)
+	route.Post("/hooks/github", webhooks.GitHubPush)
+	route.Post("/registry/events", webhooks.RegistryPush)
 	route.Post("/hooks/deploy/{token}", webhooks.TriggerDeployHook).Middleware(middleware.ThrottlePerMinute(30))
 	route.Post("/cli/token", cliapi.CLIToken).Middleware(middleware.ThrottlePerMinute(15))
 

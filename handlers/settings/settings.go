@@ -1,10 +1,16 @@
 package settings
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"net/mail"
 	"net/url"
+	"regexp"
+	"runtime"
 	"strings"
 
 	"go.laravel.com/inertia"
@@ -13,6 +19,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/internal/account"
+	"app/internal/notify"
+	"app/internal/proxy"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -28,22 +36,41 @@ type GeneralInput struct {
 	UpdateAuto  bool   `json:"update_auto"`
 }
 
-func (f *GeneralInput) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.PanelDomain, rule.Max(253)),
-		rule.Field(&f.ACMEEmail, rule.Max(254)),
-	)
-}
+const (
+	maxConcurrentBuilds = 16
+	minBuildMemoryMB    = 256
+)
 
 type BuildsInput struct {
 	CPUs       float64 `json:"cpus"`
 	MemoryMB   int64   `json:"memory_mb"`
-	Concurrent int     `json:"concurrent"`
+	Concurrent *int    `json:"concurrent"`
 }
 
 func (f *BuildsInput) Rules() validation.Rules {
+	cores := runtime.NumCPU()
 	return validation.For(f,
-		rule.Field(&f.Concurrent, rule.Min(1)),
+		rule.Field(&f.Concurrent, rule.Func(func(_ context.Context, field validation.Field) error {
+			if f.Concurrent != nil && (*f.Concurrent < 1 || *f.Concurrent > maxConcurrentBuilds) {
+				return field.Fail(fmt.Sprintf("concurrent must be between 1 and %d", maxConcurrentBuilds))
+			}
+			return nil
+		})),
+		rule.Field(&f.CPUs, rule.Func(func(_ context.Context, field validation.Field) error {
+			switch {
+			case math.IsNaN(f.CPUs) || f.CPUs < 0 || f.CPUs > float64(cores):
+				return field.Fail(fmt.Sprintf("cpus must be between 0 (no cap) and %d, the cores of this server", cores))
+			case f.CPUs > 0 && f.CPUs < 0.1:
+				return field.Fail("cpus must be at least 0.1, or 0 for no cap")
+			}
+			return nil
+		})),
+		rule.Field(&f.MemoryMB, rule.Func(func(_ context.Context, field validation.Field) error {
+			if f.MemoryMB < 0 || (f.MemoryMB > 0 && f.MemoryMB < minBuildMemoryMB) {
+				return field.Fail(fmt.Sprintf("memory_mb must be 0 (no cap) or at least %d", minBuildMemoryMB))
+			}
+			return nil
+		})),
 	)
 }
 
@@ -54,8 +81,8 @@ type InviteInput struct {
 
 func (f *InviteInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Email, rule.Required, rule.Email),
-		rule.Field(&f.Role, rule.Required, rule.In(account.RoleAdmin, account.RoleMaintainer)),
+		rule.Field(&f.Email, rule.Required.Message(account.ErrInvalidEmail.Error()), rule.Email.Message(account.ErrInvalidEmail.Error())),
+		rule.Field(&f.Role, rule.Required.Message(account.ErrInvalidRole.Error()), rule.In(account.RoleAdmin, account.RoleMaintainer).Message(account.ErrInvalidRole.Error())),
 	)
 }
 
@@ -66,10 +93,32 @@ type OrgInput struct {
 
 func (f *OrgInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
-		rule.Field(&f.Slug, rule.Required, rule.Max(64)),
+		rule.Field(&f.Name, rule.Required.Message(orgNameMessage), rule.Max(80).Message(orgNameMessage)),
 	)
 }
+
+const orgNameMessage = "the name must have 1 to 80 characters"
+
+var slugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// slugFor turns a name into lower case letters, digits and single hyphens.
+func slugFor(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}
+
+const channelNameMessage = "enter a name of at most 64 characters"
 
 type ChannelInput struct {
 	Name string `json:"name"`
@@ -79,9 +128,8 @@ type ChannelInput struct {
 
 func (f *ChannelInput) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(64)),
-		rule.Field(&f.Kind, rule.Required, rule.In("webhook", "slack", "discord")),
-		rule.Field(&f.URL, rule.Required),
+		rule.Field(&f.Name, rule.Required.Message(channelNameMessage), rule.Max(64).Message(channelNameMessage)),
+		rule.Field(&f.Kind, rule.Required.Message("unknown channel type"), rule.In("webhook", "slack", "discord").Message("unknown channel type")),
 	)
 }
 
@@ -266,11 +314,34 @@ func UpdateGeneral(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	domain := strings.ToLower(strings.TrimSpace(form.PanelDomain))
+	acmeEmail := strings.TrimSpace(form.ACMEEmail)
+	if domain != "" && proxy.ValidHost(domain) != nil {
+		return web.Invalid("panel_domain", "domain must be a hostname like panel.example.com")
+	}
+	if acmeEmail != "" {
+		if a, err := mail.ParseAddress(acmeEmail); err != nil || a.Address != acmeEmail {
+			return web.Invalid("acme_email", "acme_email must be an email address")
+		}
+	}
+
 	st := services.Store(r)
-	if err := st.SetSetting(r, store.SettingPanelDomain, strings.TrimSpace(form.PanelDomain)); err != nil {
+	if domain != "" {
+		if taken, err := st.HostRouted(r, domain); err != nil {
+			return web.Fail(err)
+		} else if taken {
+			return web.Invalid("panel_domain", "this hostname is already used by an app")
+		}
+		if registry, err := st.GetRegistrySettings(r); err != nil {
+			return web.Fail(err)
+		} else if domain == registry.Domain {
+			return web.Invalid("panel_domain", "this hostname is the built-in registry's domain")
+		}
+	}
+	if err := st.SetSetting(r, store.SettingPanelDomain, domain); err != nil {
 		return web.Fail(err)
 	}
-	if err := st.SetSetting(r, store.SettingACMEEmail, strings.TrimSpace(form.ACMEEmail)); err != nil {
+	if err := st.SetSetting(r, store.SettingACMEEmail, acmeEmail); err != nil {
 		return web.Fail(err)
 	}
 	autoVal := "false"
@@ -297,12 +368,18 @@ func UpdateBuilds(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if err := services.Store(r).SetBuildLimits(r, store.BuildLimits{
-		CPUs:       form.CPUs,
-		MemoryMB:   form.MemoryMB,
-		Concurrent: form.Concurrent,
-	}); err != nil {
+	limits := store.BuildLimits{CPUs: math.Round(form.CPUs*100) / 100, MemoryMB: form.MemoryMB}
+	if form.Concurrent != nil {
+		limits.Concurrent = *form.Concurrent
+	}
+	st := services.Store(r)
+	if err := st.SetBuildLimits(r, limits); err != nil {
 		return web.Fail(err)
+	}
+	if svc := services.From(r); svc != nil && svc.Deployer != nil {
+		if saved, err := st.GetBuildLimits(r, store.BuildLimits{Concurrent: 1}); err == nil {
+			svc.Deployer.SetMaxBuilds(saved.Concurrent)
+		}
 	}
 
 	return web.Redirect("/settings?tab=builds")
@@ -370,10 +447,21 @@ func CreateOrg(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	name := strings.TrimSpace(form.Name)
+	if name == "" {
+		return web.Invalid("name", orgNameMessage)
+	}
+	slug := strings.TrimSpace(form.Slug)
+	if slug == "" {
+		slug = slugFor(name)
+	}
+	if !slugPattern.MatchString(slug) {
+		return web.Invalid("slug", "the slug must be 1 to 40 lower case letters, digits and hyphens")
+	}
+
 	user := models.CurrentUser(r)
-	slug := strings.ToLower(strings.TrimSpace(form.Slug))
-	if _, err := services.Store(r).CreateOrganization(r, strings.TrimSpace(form.Name), slug, user.ID); errors.Is(err, store.ErrConflict) {
-		return web.Invalid("slug", "a team with this slug already exists")
+	if _, err := services.Store(r).CreateOrganization(r, name, slug, user.ID); errors.Is(err, store.ErrConflict) {
+		return web.Invalid("slug", "a team already uses this slug")
 	} else if err != nil {
 		return web.Fail(err)
 	}
@@ -402,9 +490,24 @@ func StoreNotificationChannel(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := services.Store(r).CreateNotificationChannel(r, strings.TrimSpace(form.Name), form.Kind, map[string]string{
-		"url": strings.TrimSpace(form.URL),
-	}); err != nil {
+	name := strings.TrimSpace(form.Name)
+	if name == "" {
+		return web.Invalid("name", channelNameMessage)
+	}
+	field := "url"
+	if form.Kind != "webhook" {
+		field = "webhook_url"
+	}
+	cfg, err := notify.Merge(form.Kind, nil, map[string]string{field: form.URL})
+	if errors.Is(err, notify.ErrInvalid) {
+		return web.Invalid("url", strings.TrimPrefix(err.Error(), notify.ErrInvalid.Error()+": "))
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := services.Store(r).CreateNotificationChannel(r, name, form.Kind, cfg); errors.Is(err, store.ErrConflict) {
+		return web.Invalid("name", "a channel with this name already exists")
+	} else if err != nil {
 		return web.Fail(err)
 	}
 

@@ -2,10 +2,7 @@ package databases
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"strings"
 
 	"go.laravel.com/event"
@@ -42,6 +39,10 @@ func (f *StoreInput) Rules() validation.Rules {
 	)
 }
 
+type destroyInput struct {
+	Name string `json:"name"`
+}
+
 type ShowQuery struct {
 	Tab string `json:"tab"`
 }
@@ -61,16 +62,55 @@ func Index(r *web.Request) *web.Response {
 		projects[i] = inertia.Props{"id": p.ID, "name": p.Name}
 	}
 
+	summaries, err := st.DBInstanceSummaries(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	type databaseRow struct {
+		store.DBInstance
+		store.DBInstanceSummary
+		Runtime string `json:"runtime"`
+	}
+	rows := make([]databaseRow, 0, len(dbs))
+	for _, d := range dbs {
+		row := databaseRow{DBInstance: d, DBInstanceSummary: summaries[d.ID]}
+		if svc := services.From(r).Databases; svc != nil && d.Status == "running" {
+			row.Runtime = svc.Runtime(r, d.ID)
+		}
+		rows = append(rows, row)
+	}
+
+	deleted, err := st.ListOrphanDBBackups(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	visible := make([]store.OrphanDBBackup, 0, len(deleted))
+	for _, backup := range deleted {
+		if err := st.InOrg(r, store.KindS3Connection, backup.S3ConnectionID); errors.Is(err, store.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return web.Fail(err)
+		}
+		visible = append(visible, backup)
+	}
+
 	return inertia.Render("databases/Index", inertia.Props{
-		"databases": dbs,
-		"projects":  projects,
-		"engines":   database.Engines(),
+		"databases":       rows,
+		"deleted_backups": visible,
+		"projects":        projects,
+		"engines":         database.Engines(),
 	})
 }
 
 func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[StoreInput]()
 	if err != nil {
+		return web.Fail(err)
+	}
+
+	if err := services.Store(r).InOrg(r, store.KindProject, form.ProjectID); errors.Is(err, store.ErrNotFound) {
+		return web.Invalid("project_id", "project not found")
+	} else if err != nil {
 		return web.Fail(err)
 	}
 
@@ -116,28 +156,29 @@ func Store(r *web.Request) *web.Response {
 	if errors.Is(err, store.ErrNotFound) {
 		return web.Invalid("project_id", "project not found")
 	}
+	if errors.Is(err, database.ErrInvalid) {
+		return web.Invalid("name", err.Error())
+	}
 	if errors.Is(err, store.ErrConflict) {
-		return web.Invalid("name", "a database with this name already exists")
+		return web.Invalid("name", "a database instance with this name already exists in the project")
+	}
+	if errors.Is(err, database.ErrBusy) {
+		return web.Invalid("name", err.Error())
 	}
 	if err != nil {
-		return web.Fail(err)
+		return databaseInputError(err)
 	}
 
 	notifyDatabase(r, "database.create", created, created.Engine+" "+created.Version)
-	return web.Redirect("/databases/" + created.ID)
+	return web.Redirect("/databases/" + created.ID + "")
 }
 
 func Show(r *web.Request) *web.Response {
-	id := r.PathValue("id")
+	db, fail := loadDatabase(r)
+	if fail != nil {
+		return fail
+	}
 	st := services.Store(r)
-
-	db, err := st.GetDBInstance(r, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return web.Abort(http.StatusNotFound)
-	}
-	if err != nil {
-		return web.Fail(err)
-	}
 
 	q, err := r.Query[ShowQuery]()
 	if err != nil {
@@ -167,72 +208,86 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	creds, _ := st.DBInstanceCredentials(r, db.ID)
-	password := creds["password"]
-	host := database.ContainerName(db.ID)
-	port := 5432
-	scheme := "postgres"
-	if db.Engine == "mariadb" {
-		port = 3306
-		scheme = "mysql"
+	storage := make([]inertia.Props, 0, len(s3Conns))
+	for _, c := range s3Conns {
+		storage = append(storage, inertia.Props{"id": c.ID, "name": c.Name, "bucket": c.Bucket})
 	}
-	uri := fmt.Sprintf("%s://%s:%s@%s:%d/%s",
-		scheme,
-		url.QueryEscape(db.Username),
-		url.QueryEscape(password),
-		host,
-		port,
-		url.PathEscape(db.DatabaseName),
-	)
 
 	runtimeState := ""
-	logs := []string{}
-	if svc := services.From(r); svc != nil && svc.Databases != nil {
-		runtimeState = svc.Databases.Runtime(r, db.ID)
-		if tab == "logs" {
-			if lines, lerr := svc.Databases.Logs(r, db.ID); lerr == nil {
-				for _, l := range lines {
-					logs = append(logs, l.Text)
-				}
-			}
+	if svc := services.From(r).Databases; svc != nil {
+		runtimeState = svc.Runtime(r, db.ID)
+	}
+	projectList, err := st.ListProjects(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	projects := make([]inertia.Props, 0, len(projectList))
+	for _, p := range projectList {
+		projects = append(projects, inertia.Props{"id": p.ID, "name": p.Name})
+	}
+
+	catalog := store.DatabaseCatalog{}
+	if tab == "access" && db.Status == "running" && runtimeState == "running" {
+		if svc := services.From(r).Databases; svc != nil {
+			catalog, err = svc.Catalog(r, db.ID)
+		} else {
+			catalog, err = st.DatabaseCatalog(r, db.ID)
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+	policies, err := st.BackupPolicies(r, db.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	operations, err := st.ActiveDBOperations(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	busy := false
+	for _, op := range operations {
+		if op.InstanceID == db.ID {
+			busy = true
+			break
 		}
 	}
 
 	return inertia.Render("databases/Show", inertia.Props{
-		"tab":            tab,
-		"database":       db,
-		"project_name":   projectName,
-		"runtime_state":  runtimeState,
-		"database_names": names,
-		"connection": inertia.Props{
-			"host":     host,
-			"port":     port,
-			"database": db.DatabaseName,
-			"username": db.Username,
-			"password": password,
-			"uri":      uri,
-		},
-		"backups":        backups,
-		"s3_connections": s3Conns,
-		"logs":           logs,
+		"tab":               tab,
+		"database":          db,
+		"project_name":      projectName,
+		"runtime_state":     runtimeState,
+		"database_names":    names,
+		"catalog":           catalog,
+		"operation_pending": busy,
+		"policies":          policies,
+		"host":              database.ContainerName(db.ID),
+		"volume":            database.VolumeName(db.ID),
+		"projects":          projects,
+		"backups":           backups,
+		"s3_connections":    storage,
 	})
 }
 
 func Destroy(r *web.Request) *web.Response {
-	id := r.PathValue("id")
+	db, fail := loadDatabase(r)
+	if fail != nil {
+		return fail
+	}
 	st := services.Store(r)
 
-	db, err := st.GetDBInstance(r, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return web.Abort(http.StatusNotFound)
-	}
+	in, err := r.Bind[destroyInput]()
 	if err != nil {
 		return web.Fail(err)
+	}
+	if in.Name != "" && in.Name != db.Name {
+		return web.Invalid("operation", "confirm deletion with the instance name")
 	}
 
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
 		if err := svc.Databases.Delete(r, db.ID); err != nil {
-			return web.Fail(err)
+			return databaseInputError(err)
 		}
 	} else {
 		if err := st.DeleteDBInstance(r, db.ID); err != nil {

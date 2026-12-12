@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -76,9 +77,19 @@ func (s *Sampler) Run(ctx context.Context) {
 // sample per resource (containers of the same app, such as the old and new one
 // during a rolling deploy, are added together).
 func (s *Sampler) Sample(ctx context.Context) error {
+	at := s.now()
+	ts := at.Unix()
+	ts -= ts % int64(Interval/time.Second)
+	var samples []store.MetricSample
+	if s.HostSample != nil {
+		if m, ok := s.HostSample(); ok {
+			m.Kind, m.ResourceID = store.MetricHost, store.MetricHost
+			samples = append(samples, m)
+		}
+	}
 	list, err := s.host.ListContainers(ctx)
 	if err != nil {
-		return err
+		return errors.Join(err, s.st.AddMetricSamples(ctx, ts, samples))
 	}
 	type reading struct {
 		c     executor.Container
@@ -114,7 +125,6 @@ func (s *Sampler) Sample(ctx context.Context) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	at := s.now()
 	seen := map[string]bool{}
 	byResource := map[string]*store.MetricSample{}
 	rated := map[string]bool{} // resources with at least one container that has rates
@@ -157,7 +167,6 @@ func (s *Sampler) Sample(ctx context.Context) error {
 			delete(s.prev, id) // stopped or removed
 		}
 	}
-	samples := make([]store.MetricSample, 0, len(order))
 	for _, k := range order {
 		// A resource seen for the first time (new container, panel restart) waits
 		// for its second reading, so its rates never show a false drop to zero.
@@ -165,14 +174,7 @@ func (s *Sampler) Sample(ctx context.Context) error {
 			samples = append(samples, *byResource[k])
 		}
 	}
-	if s.HostSample != nil {
-		if m, ok := s.HostSample(); ok {
-			m.Kind, m.ResourceID = store.MetricHost, store.MetricHost
-			samples = append(samples, m)
-		}
-	}
-	ts := at.Unix()
-	return s.st.AddMetricSamples(ctx, ts-ts%int64(Interval/time.Second), samples)
+	return s.st.AddMetricSamples(ctx, ts, samples)
 }
 
 func read(s container.StatsResponse, fallback time.Time) counters {

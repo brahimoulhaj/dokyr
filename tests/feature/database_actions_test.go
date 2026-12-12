@@ -36,12 +36,15 @@ func TestDatabaseLifecycleAndPublicAccess(t *testing.T) {
 	}
 	dbID := dbs[0].ID
 
-	// Show page includes connection details & URI.
+	// Connection details are revealed through a separate request.
 	client.ActingAs(&maintainer).Get("/databases/"+dbID).
 		AssertOK().
 		AssertInertia("databases/Show").
-		AssertProp("connection.port", 5432).
-		AssertProp("connection.username", "app")
+		AssertProp("projects.0.name", "db-proj")
+	client.ActingAs(&maintainer).GetJSON("/databases/"+dbID+"/connection").
+		AssertOK().
+		AssertJSONPath("PORT", "5432").
+		AssertJSONPath("USERNAME", "app")
 
 	// Stop and start database.
 	client.ActingAs(&maintainer).PostJSON("/databases/"+dbID+"/stop", nil).AssertRedirect("/databases/" + dbID)

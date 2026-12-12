@@ -5,6 +5,7 @@ import { Badge, Button, ConfirmButton, Empty, ErrorNote, Field, PageHeader, Pane
 import { timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 
+import { HostUnlockDialog } from '@/components/HostTerminalDock';
 import AppLayout from '@/layouts/AppLayout';
 
 type LastRun = {
@@ -31,12 +32,16 @@ type CronJobItem = {
 
 type Props = {
     jobs: CronJobItem[];
+    passkey: boolean;
 };
 
-export default function CronJobs({ jobs }: Props) {
+const needsUnlock = (message?: string) => !!message?.startsWith('confirm your password');
+
+export default function CronJobs({ jobs, passkey }: Props) {
     const t = useT();
     const [showForm, setShowForm] = useState(false);
     const [deleting, setDeleting] = useState<string | null>(null);
+    const [retry, setRetry] = useState<(() => void) | null>(null);
 
     const form = useForm({
         name: '',
@@ -46,24 +51,34 @@ export default function CronJobs({ jobs }: Props) {
         enabled: true,
     });
 
-    function submit(e: FormEvent) {
-        e.preventDefault();
+    function submit(e?: FormEvent) {
+        e?.preventDefault();
         form.post('/cron', {
             onSuccess: () => {
                 form.reset();
                 setShowForm(false);
             },
+            onError: (errors) => {
+                if (needsUnlock(errors.command)) {
+                    form.clearErrors();
+                    setRetry(() => submit);
+                }
+            },
         });
     }
 
     function toggleEnabled(job: CronJobItem) {
-        router.patch(`/cron/${job.id}`, {
-            name: job.name,
-            schedule: job.schedule,
-            command: job.command,
-            user: job.user,
-            enabled: !job.enabled,
-        });
+        router.patch(
+            `/cron/${job.id}`,
+            {
+                name: job.name,
+                schedule: job.schedule,
+                command: job.command,
+                user: job.user,
+                enabled: !job.enabled,
+            },
+            { onError: (errors) => needsUnlock(errors.command) && setRetry(() => () => toggleEnabled(job)) },
+        );
     }
 
     function remove(id: string) {
@@ -137,6 +152,19 @@ export default function CronJobs({ jobs }: Props) {
                         </div>
                     </form>
                 </Panel>
+            )}
+
+            {retry && (
+                <HostUnlockDialog
+                    user=""
+                    passkey={passkey}
+                    onClose={() => setRetry(null)}
+                    onUnlocked={() => {
+                        const again = retry;
+                        setRetry(null);
+                        again();
+                    }}
+                />
             )}
 
             <Panel title="Scheduled jobs">

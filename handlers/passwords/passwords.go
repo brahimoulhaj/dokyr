@@ -26,7 +26,7 @@ type UpdateInput struct {
 func (f *UpdateInput) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.CurrentPassword, rule.Required),
-		rule.Field(&f.Password, rule.Required, rule.Min(account.MinPassword), rule.Max(account.MaxPassword), rule.Confirmed),
+		rule.Field(&f.Password, rule.Required, rule.Min(account.MinPassword).Message(account.ErrWeakPassword.Error()), rule.Max(account.MaxPassword), rule.Confirmed),
 	)
 }
 

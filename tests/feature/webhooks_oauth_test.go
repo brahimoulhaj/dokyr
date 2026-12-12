@@ -140,3 +140,39 @@ func TestOAuthServerRegistrationTokenAndRevocation(t *testing.T) {
 		"token":     {rotated.AccessToken},
 	}).AssertNoContent()
 }
+
+func TestAppDeployHookFiltersBranchAndWatchedPaths(t *testing.T) {
+	client := tests.New(t)
+	st := services.Store(client.Context())
+	project, err := st.CreateProject(client.Context(), "hooks-filter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := st.CreateApp(client.Context(), project.ID, store.AppInput{
+		Name: "web", SourceType: store.SourceGit, Port: 80, WatchPaths: []string{"services/web/**"},
+		Git: store.GitSource{Repository: "https://github.com/example/web", Branch: "main"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := panelauth.NewToken()
+	if err := st.SetAppDeployHook(client.Context(), app.ID, token); err != nil {
+		t.Fatal(err)
+	}
+
+	push := func(branch, file string) map[string]any {
+		return map[string]any{
+			"ref": "refs/heads/" + branch, "after": "1234567890abcdef",
+			"commits": []map[string]any{{"modified": []string{file}}},
+		}
+	}
+	hook := "/api/hooks/deploy/" + token
+	client.PostJSON(hook, push("other", "services/web/main.go")).AssertOK().AssertJSONPath("status", "ignored")
+	client.PostJSON(hook, push("main", "docs/readme.md")).AssertOK().AssertJSONPath("status", "ignored")
+	client.PostJSON(hook, push("main", "services/web/main.go")).AssertStatus(http.StatusAccepted)
+	client.PostJSON(hook, push("main", "services/web/main.go")).AssertOK().AssertJSONPath("status", "ignored")
+	deployments, err := st.ListDeployments(client.Context(), app.ID, 10)
+	if err != nil || len(deployments) != 1 || deployments[0].Trigger != "push" {
+		t.Fatalf("expected one push deployment, got %d: %v", len(deployments), err)
+	}
+}

@@ -41,13 +41,25 @@ func TestDatabasesListCreateShowAndRoleCheckedDelete(t *testing.T) {
 	if !strings.HasPrefix(loc, "http://example.com/databases/") && !strings.HasPrefix(loc, "/databases/") {
 		t.Fatalf("unexpected redirect: %q", loc)
 	}
-	id := loc[strings.LastIndex(loc, "/")+1:]
+	detail, err := url.Parse(loc)
+	if err != nil || detail.Query().Get("tab") != "" {
+		t.Fatalf("expected to open the overview, got %q (%v)", loc, err)
+	}
+	id := detail.Path[strings.LastIndex(detail.Path, "/")+1:]
 
 	client.Get("/databases/"+id).
 		AssertOK().
 		AssertInertia("databases/Show").
 		AssertProp("database.name", "main-pg").
 		AssertProp("database.engine", "postgres")
+
+	for _, tab := range []string{"overview", "access", "connection", "backups", "logs", "metrics", "settings"} {
+		client.Get(detail.Path+"?tab="+tab).AssertOK().AssertInertia("databases/Show").AssertProp("tab", tab).AssertProp("database.id", id).AssertProp("database_names.0", "app")
+	}
+	client.Get(detail.Path+"?tab=unknown").AssertProp("tab", "overview")
+	client.PostJSON(detail.Path+"/stop?tab=logs", nil).AssertRedirect(detail.Path + "?tab=logs")
+	client.Get(detail.Path+"?tab=logs").AssertProp("database.status", "stopped")
+	client.GetJSON(detail.Path + "/metrics?range=1h").AssertOK()
 
 	// Maintainers cannot delete databases.
 	client.ActingAs(&maintainer).Delete("/databases/" + id).AssertForbidden()

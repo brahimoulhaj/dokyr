@@ -258,7 +258,7 @@ func (s *Service) repoToken(ctx context.Context, connID string, c creds, fullNam
 	return s.installToken(ctx, connID, c, inst.ID)
 }
 
-// githubRepos lists the repositories of every installation, up to 1000 per installation.
+// githubRepos lists the repositories of every installation.
 func (s *Service) githubRepos(ctx context.Context, connID string, c creds) ([]Repo, error) {
 	ids, err := s.installations(ctx, c)
 	if err != nil {
@@ -270,8 +270,9 @@ func (s *Service) githubRepos(ctx context.Context, connID string, c creds) ([]Re
 		if err != nil {
 			return nil, err
 		}
-		for page := 1; page <= 10; page++ {
+		for page := 1; ; page++ {
 			var res struct {
+				TotalCount   int `json:"total_count"`
 				Repositories []struct {
 					FullName      string `json:"full_name"`
 					CloneURL      string `json:"clone_url"`
@@ -286,7 +287,7 @@ func (s *Service) githubRepos(ctx context.Context, connID string, c creds) ([]Re
 			for _, r := range res.Repositories {
 				out = append(out, Repo{FullName: r.FullName, CloneURL: r.CloneURL, DefaultBranch: r.DefaultBranch, Private: r.Private})
 			}
-			if len(res.Repositories) < 100 {
+			if len(res.Repositories) < 100 || page*100 >= res.TotalCount {
 				break
 			}
 		}
