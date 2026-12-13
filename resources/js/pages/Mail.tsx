@@ -1,4 +1,5 @@
-import { Head, Link, usePage, usePoll } from '@inertiajs/react';
+import { useLiveReload } from '@/lib/live';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 
 import { Button, cx, Empty, ErrorNote, PageHeader, Panel } from '@/components/ui';
@@ -33,8 +34,8 @@ export default function Mail(props: Props) {
     const [installing, setInstalling] = useState(false);
 
     const turningOff = !!operation?.running && operation.action === 'disable';
-    const waiting =
-        server.enabled && (server.status !== 'ready' || (server.webmail && server.webmail_state !== 'running'));
+    useLiveReload('mail settings', 'server operation');
+    useLiveReload('mail', 'queue queue_error', server.enabled && server.status === 'ready' && tab === 'queue');
     const tabs: MailTab[] = can.admin ? ['domains', 'queue', 'server'] : ['domains', 'server'];
     const tabLabel: Record<MailTab, string> = { domains: tm.tabDomains, queue: tm.tabQueue, server: tm.tabServer };
     const ready = server.enabled && server.status === 'ready';
@@ -42,13 +43,6 @@ export default function Mail(props: Props) {
     return (
         <div className="space-y-6">
             <Head title={tm.title} />
-            {operation?.running ? (
-                <Poll ms={1500} only={['server', 'operation']} />
-            ) : waiting ? (
-                <Poll ms={3000} only={['server']} />
-            ) : null}
-            {ready && tab === 'queue' && <Poll ms={10_000} only={['queue', 'queue_error']} />}
-
             <PageHeader
                 title={tm.title}
                 subtitle={tm.intro}
@@ -126,11 +120,6 @@ export default function Mail(props: Props) {
             <InstallSheet open={installing} onOpenChange={setInstalling} server={server} />
         </div>
     );
-}
-
-function Poll({ ms, only }: { ms: number; only: string[] }) {
-    usePoll(ms, { only, showProgress: false });
-    return null;
 }
 
 /** Tabs that live in the address (?tab=), underlined like Settings. */

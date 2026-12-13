@@ -4,3 +4,9 @@ bin
 web/node_modules
 internal/webui/dist
 tmp
+.env
+.env.*
+node_modules
+storage
+public/build
+public/hot

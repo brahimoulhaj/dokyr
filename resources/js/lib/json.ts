@@ -1,3 +1,4 @@
+import { listen } from './live';
 function xsrf(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     return match ? decodeURIComponent(match[1]) : '';
@@ -22,11 +23,21 @@ export async function requestJson<T>(url: string, body?: unknown, signal?: Abort
 // A dialog may need the result. The job itself survives navigation.
 export async function requestJob<T>(url: string, body: unknown): Promise<T> {
     const { id } = await requestJson<{ id: string }>(url, body);
-    for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        const job = (await requestJson<import('@/types').QueueData>('/queue')).jobs.find((j) => j.id === id);
-        if (!job) throw new Error('Job unavailable');
-        if (job.status === 'failed') throw new Error(job.step);
-        if (job.status === 'succeeded') return job.result as T;
-    }
+    return new Promise<T>((resolve, reject) => {
+        const stop = listen('queue connected', check);
+        async function check() {
+            try {
+                const job = (await requestJson<import('@/types').QueueData>('/queue')).jobs.find((j) => j.id === id);
+                if (!job) throw new Error('Job unavailable');
+                if (job.status === 'failed') throw new Error(job.step);
+                if (job.status !== 'succeeded') return;
+                stop();
+                resolve(job.result as T);
+            } catch (error) {
+                stop();
+                reject(error);
+            }
+        }
+        void check();
+    });
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { usePolledData } from '@/lib/overview-metrics';
+import { useLiveData } from '@/lib/overview-metrics';
 import { formatBytes } from '../lib/format';
 import { locale, useT } from '../lib/i18n';
 import type { MetricSeries } from './metric-chart';
@@ -13,7 +13,7 @@ export function ResourceMetrics({ endpoint }: { endpoint: string }) {
     const t = useT().metrics.usage;
     const host = endpoint === '/overview/metrics/history';
     const [range, setRange] = useState<Range>('1h');
-    const q = usePolledData<MetricSeries>(`${endpoint}?range=${range}`, range === '1h' ? 10_000 : 60_000);
+    const q = useLiveData<MetricSeries>(`${endpoint}?range=${range}`, 'metrics_samples');
     const number = (n: number, digits: number) =>
         new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(n);
     const cores = (n: number) => t.cores(number(n, n < 0.1 ? 3 : 2));

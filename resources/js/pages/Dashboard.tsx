@@ -6,7 +6,7 @@ import { HostHistory, HostMetrics } from '@/components/host-metrics';
 import { Badge, cx, Empty, PageHeader, Panel } from '@/components/ui';
 import { duration, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { type AppProblem, useOverviewMetric } from '@/lib/overview-metrics';
+import { type AppProblem, useLiveData } from '@/lib/overview-metrics';
 
 import { EventList, type PanelEvent } from '@/components/EventList';
 import AppLayout from '@/layouts/AppLayout';
@@ -156,7 +156,7 @@ export default function Dashboard({ projects, active_deployments, events, host_m
 
 function AppProblems() {
     const t = useT().overview;
-    const { data, error } = useOverviewMetric<AppProblem[]>('apps', 5_000);
+    const { data, error } = useLiveData<AppProblem[]>('/overview/metrics/apps', 'apps');
 
     if (error) {
         return (

@@ -13,6 +13,7 @@ import (
 
 	"app/internal/auth"
 	"app/internal/brand"
+	"app/internal/mcpapi"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -82,6 +83,7 @@ func Index(r *web.Request) *web.Response {
 
 	return inertia.Render("Tokens", inertia.Props{
 		"tokens":        items,
+		"mcp":           mcpapi.ConnectionInfo(st, services.From(r).MCPPublicURL, r.Request),
 		"grants":        grants,
 		"created_token": createdToken,
 	})

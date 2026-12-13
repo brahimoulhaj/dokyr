@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"os"
 	"sync"
 
 	laravel "go.laravel.com"
@@ -35,6 +37,8 @@ type Updater interface {
 }
 
 type Services struct {
+	MCP           http.Handler
+	MCPPublicURL  string
 	RoutePorts    RoutePorts
 	Executor      *executor.Docker
 	Proxy         *proxy.Manager
@@ -59,11 +63,17 @@ type Services struct {
 
 func New(env *config.Env, app *laravel.App) Services {
 	multiTenant := env.String("DOKYR_MULTI_TENANT", "") == "1"
-	if env.String("APP_ENV", "") == "testing" {
+	// Installer commands must not start a second proxy supervisor or run
+	// recovery against a database whose schema is still being created.
+	if env.String("APP_ENV", "") == "testing" || (len(os.Args) > 1 && (os.Args[1] == "migrate" || os.Args[1] == "setup:token")) {
 		return Services{MultiTenant: multiTenant}
 	}
 	svc := bootRuntime(env, app)
 	svc.MultiTenant = multiTenant
+	cfg := PanelConfig(env)
+	st := storeWithSecrets(app.Context(context.Background()), svc.secrets)
+	svc.MCPPublicURL = env.String("APP_URL", "")
+	svc.MCP = svc.MCPHandler(st, svc.MCPPublicURL, store.BuildLimits{CPUs: cfg.BuildCPUs, MemoryMB: cfg.BuildMemoryMB, Concurrent: cfg.MaxBuilds})
 	return svc
 }
 

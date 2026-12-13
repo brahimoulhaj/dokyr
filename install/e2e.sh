@@ -23,12 +23,11 @@ fail() { echo "FAIL: $*" >&2; sudo docker logs --tail 80 "$SLUG" 2>&1 || true; e
 ok() { echo "ok: $*"; }
 
 run_installer() {
-  sudo env "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" sh bin/install.sh
+  sudo env "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" "${PREFIX}PUBLIC_URL=http://127.0.0.1" sh bin/install.sh
 }
 
 echo "== fresh install"
 OUT=$(run_installer) || { echo "$OUT"; fail "the installer exited with an error"; }
-echo "$OUT"
 echo "$OUT" | grep -q "is running" || fail "the installer did not say the panel is running"
 echo "$OUT" | grep -Eq 'https?://[^ ]+' || fail "no setup link was printed"
 ok "installer finished and printed a setup link"
@@ -47,16 +46,22 @@ until curl -fsS -o /dev/null http://127.0.0.1/api/health; do
 done
 ok "proxy serves the panel on port 80"
 
-"$SLUG" version >/dev/null || fail "the host command $SLUG does not work"
-ok "host command works: $("$SLUG" version)"
+"$SLUG" panel:version >/dev/null || fail "the host command $SLUG does not work"
+ok "host command works: $("$SLUG" panel:version)"
 [ -f "/var/lib/$SLUG/compose.yaml" ] || sudo test -f "/var/lib/$SLUG/compose.yaml" || fail "no compose file in the data directory"
 
 # The owner, made with the token the installer gives out.
-TOKEN=$(sudo "$SLUG" setup-token | grep -Eo 'token=[A-Za-z0-9_-]+' | head -n1 | cut -d= -f2)
-[ -n "$TOKEN" ] || fail "setup-token printed no token"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:8080' \
-  -d "{\"token\":\"$TOKEN\",\"email\":\"owner@example.test\",\"password\":\"e2e-Passw0rd-$$\"}" http://127.0.0.1:8080/api/setup)
-case "$CODE" in 2*) ok "owner created with the setup token" ;; *) fail "setup answered $CODE" ;; esac
+TOKEN=$(printf '%s' "$OUT" | grep -Eo 'token=[A-Za-z0-9_-]+' | head -n1 | cut -d= -f2)
+[ -n "$TOKEN" ] || fail "setup:token printed no token"
+cookies=$(mktemp)
+trap 'rm -f "$cookies"' EXIT
+curl -fsS -c "$cookies" -o /dev/null http://127.0.0.1/setup
+csrf=$(awk '$6=="XSRF-TOKEN"{print $7}' "$cookies" | python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.stdin.read().strip()))')
+[ -n "$csrf" ] || fail "missing setup CSRF cookie"
+CODE=$(curl -sS -b "$cookies" -o /dev/null -w '%{http_code}' -H 'Origin: http://127.0.0.1' \
+  -H 'Content-Type: application/json' -H "X-XSRF-TOKEN: $csrf" \
+  -d "{\"token\":\"$TOKEN\",\"email\":\"owner@example.test\",\"password\":\"e2e-Passw0rd-$$\"}" http://127.0.0.1/setup)
+case "$CODE" in 302|303) ok "owner created with the setup token" ;; *) fail "setup answered $CODE" ;; esac
 curl -fsS http://127.0.0.1:8080/api/meta | grep -q '"setup_required":false' || fail "setup did not complete"
 
 echo "== second run (an update in place)"

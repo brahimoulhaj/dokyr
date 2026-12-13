@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"testing"
 	"time"
@@ -98,4 +99,23 @@ func TestChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet()
+}
+
+func TestPanelChangesForFrameworkConnections(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TABLE panel_jobs (status TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	sub, stop := PanelChanges.Subscribe()
+	defer stop()
+	if _, err = db.Exec("INSERT INTO panel_jobs VALUES ('running')"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(sub.Drain(), "panel_jobs") {
+		t.Fatal("missing queue notification")
+	}
 }

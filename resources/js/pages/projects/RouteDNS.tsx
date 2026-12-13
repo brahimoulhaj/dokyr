@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { usePolledData } from '@/lib/overview-metrics';
+import { useLiveData } from '@/lib/overview-metrics';
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise';
 import { useT } from '@/lib/i18n';
 import { cx, HelpTip } from '@/components/ui';
@@ -13,7 +13,7 @@ type DnsHint = {
 };
 export function useDNS(endpoint: string) {
     const [attempt, setAttempt] = useState(0);
-    const result = usePolledData<DnsHint>(endpoint + '?attempt=' + attempt, 60000);
+    const result = useLiveData<DnsHint>(endpoint + '?attempt=' + attempt, 'routes');
     return { ...result, isFetching: result.isPending, refetch: () => setAttempt((n) => n + 1) };
 }
 export type DnsState = 'checking' | 'failed' | 'unresolved' | 'verified' | 'elsewhere' | 'cloudflare' | 'unconfirmed';

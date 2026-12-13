@@ -1,5 +1,6 @@
+import { useLiveReload } from '@/lib/live';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { ConfirmModal } from '@/components/confirm-dialog';
 import { Sheet, SheetActions } from '@/components/sheet';
@@ -31,14 +32,7 @@ export default function Storage({ tab, object_store: data, connections }: Props)
     const [confirmOff, setConfirmOff] = useState(false);
     const [turningOff, setTurningOff] = useState(false);
 
-    // The container's state comes from Docker, not the database: poll until it settles.
-    const settling = data.enabled && data.state !== 'running';
-    useEffect(() => {
-        if (!settling) return;
-        const timer = window.setInterval(() => router.reload({ only: ['object_store'] }), 3000);
-        return () => window.clearInterval(timer);
-    }, [settling]);
-
+    useLiveReload('settings queue', 'object_store');
     const newKey = (bucket = '') => {
         setKeyBucket(bucket);
         setCreatedKey(null);

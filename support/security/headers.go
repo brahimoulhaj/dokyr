@@ -1,7 +1,12 @@
 package security
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
+
+	"app/internal/proxy"
+	"app/services"
 
 	"go.laravel.com/web"
 )
@@ -12,7 +17,18 @@ import (
 type Headers struct{}
 
 func (Headers) Handle(r *web.Request, next web.Next) *web.Response {
+	viaHTTPS := r.Header.Get(proxy.PanelSchemeHeader) == "https" && services.From(r).Proxy.Authenticates(r.Header.Get(proxy.PanelTokenHeader))
+	r.Header.Del(proxy.PanelTokenHeader)
+	r.Header.Del(proxy.PanelSchemeHeader)
+	if viaHTTPS {
+		r.Header.Set("X-Forwarded-Proto", "https")
+	}
 	res := next(r)
+	if viaHTTPS {
+		// Named routes are resolved lazily. Keep redirects on the outside origin
+		// without trusting the other containers on Caddy's Docker network.
+		secureRedirects(res.Header, r.Host)
+	}
 	res.WithHeader("X-Content-Type-Options", "nosniff")
 	res.WithHeader("X-Frame-Options", "DENY")
 	res.WithHeader("Referrer-Policy", "same-origin")
@@ -25,4 +41,18 @@ func (Headers) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 
 	return res
+}
+
+func secureRedirects(headers http.Header, host string) {
+	for _, name := range []string{"Location", "X-Inertia-Location", "X-Inertia-Redirect"} {
+		raw := headers.Get(name)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err == nil && u.Scheme == "http" && u.User == nil && strings.EqualFold(u.Host, host) {
+			u.Scheme = "https"
+			headers.Set(name, u.String())
+		}
+	}
 }

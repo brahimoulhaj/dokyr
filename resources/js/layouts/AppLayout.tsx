@@ -1,3 +1,4 @@
+import { listen, usePanelStream } from '@/lib/live';
 import { Link, usePage, router } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -32,6 +33,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         ...usePage<SharedProps>().props,
         url: usePage().url,
     };
+    usePanelStream(auth.team?.id, url.split('?')[0] === '/');
     const [snapshot, setSnapshot] = useState<{ initial: typeof initial; data: QueueData }>();
     const queue = snapshot && snapshot.initial === initial ? snapshot.data : initial;
     const deployments = queue?.deployments ?? [];
@@ -51,14 +53,15 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (!auth.team) return;
         const ctrl = new AbortController();
-        let timer: number;
+        let sequence = 0;
         const completed = new Set(
             initial?.jobs?.filter((j) => j.status === 'failed' || j.status === 'succeeded').map((j) => j.id),
         );
         async function refresh() {
+            const current = ++sequence;
             try {
                 const data = await requestJson<QueueData>('/queue', undefined, ctrl.signal);
-                if (ctrl.signal.aborted || !data.jobs) return;
+                if (ctrl.signal.aborted || current !== sequence || !data.jobs) return;
                 setSnapshot({ initial, data });
                 let reload = false;
                 for (const j of data.jobs) {
@@ -74,15 +77,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 }
                 if (reload) router.reload({ showProgress: false });
             } catch {
-                /* Retry on the next poll after a network interruption. */
-            } finally {
-                if (!ctrl.signal.aborted) timer = window.setTimeout(refresh, 2500);
+                // A reconnect will resynchronize the snapshot.
             }
         }
-        timer = window.setTimeout(refresh, 1000);
+        const stop = listen('queue connected', refresh);
         return () => {
+            stop();
             ctrl.abort();
-            clearTimeout(timer);
         };
     }, [auth.team?.id, initial]);
 

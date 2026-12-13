@@ -23,6 +23,21 @@ func Logs(r *web.Request) *web.Response {
 	if svc == nil {
 		return web.Abortf(http.StatusServiceUnavailable, "Database logs are unavailable.")
 	}
+	if r.Header.Get("Accept") == "text/event-stream" {
+		return (web.EventStream{KeepAlive: 15 * time.Second, WithoutEndEvent: true, Stream: func(send func(web.Event) error) error {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+			defer cancel()
+			err := svc.FollowLogs(ctx, db.ID, func(line executor.LogLine) {
+				if send(web.Event{Name: "log", Data: line}) != nil {
+					cancel()
+				}
+			})
+			if err != nil && ctx.Err() == nil {
+				return send(web.Event{Name: "stopped", Data: "closed"})
+			}
+			return nil
+		}}).Response()
+	}
 	ctx, cancel := context.WithTimeout(r, 10*time.Second)
 	defer cancel()
 	provision, err := svc.ProvisionLogs(db.ID)

@@ -1,4 +1,5 @@
-import { Head, Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
+import { useLiveReload } from '@/lib/live';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
 import { ActionsMenu } from '@/components/actions-menu';
@@ -26,7 +27,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { useCan } from '@/lib/can';
 
 import { useT } from '@/lib/i18n';
-import { usePolledData } from '@/lib/overview-metrics';
+import { useLiveData } from '@/lib/overview-metrics';
 import { DatabaseStatus } from '@/pages/databases/Index';
 import type { SharedProps } from '@/types';
 
@@ -123,10 +124,7 @@ export default function DatabaseShow({
         database_name: '',
     });
 
-    usePoll(3000, {
-        only: ['database', 'runtime_state', 'database_names', 'backups', 'catalog', 'operation_pending', 'policies'],
-        showProgress: false,
-    });
+    useLiveReload('database', 'database runtime_state database_names backups catalog operation_pending policies');
     const projectForm = useForm({ project_id: d.project_id });
 
     const [creating, setCreating] = useState(false);
@@ -609,7 +607,7 @@ function Connection({ d }: { d: DBInstance }) {
 
 function PublicConnection({ d }: { d: DBInstance }) {
     const t = useT().databases;
-    const { data } = usePolledData<{ host: string }>(`/databases/${d.id}/public`, 5000);
+    const { data } = useLiveData<{ host: string }>(`/databases/${d.id}/public`, 'database');
     if (!data) return null;
     const host = data.host || 'server';
     const example =
@@ -648,7 +646,7 @@ const address = (host: string, port: number) => `${host || 'server'}:${port}`;
 function DatabasePublicAccess({ d, busy, ready }: { d: DBInstance; busy: boolean; ready: boolean }) {
     const t = useT().databases;
     const endpoint = `/databases/${d.id}/public`;
-    const access = usePolledData<PublicAccess>(endpoint, 5000);
+    const access = useLiveData<PublicAccess>(endpoint, 'database');
     return (
         <Panel title={t.publicAccess}>
             <div className="max-w-xl space-y-4 p-4">

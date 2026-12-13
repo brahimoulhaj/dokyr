@@ -1,3 +1,4 @@
+import { listen } from '@/lib/live';
 import { useEffect, useState } from 'react';
 
 export type HostMemory = { total: number; used: number; available: number; percent: number };
@@ -75,17 +76,24 @@ export type AppProblem = {
     runtime_state: string;
 };
 
-export function useOverviewMetric<T>(kind: string, interval: number) {
-    return usePolledData<T>(`/overview/metrics/${kind}`, interval);
+export function useOverviewMetric<T>(kind: string) {
+    const [data, setData] = useState<T>();
+    useEffect(() => {
+        const receive = (event: Event) => setData((event as CustomEvent<T>).detail);
+        window.addEventListener('metric-' + kind, receive);
+        return () => window.removeEventListener('metric-' + kind, receive);
+    }, [kind]);
+    return { data, error: null, isPending: data === undefined };
 }
 
-export function usePolledData<T>(kind: string, interval: number) {
+export function useLiveData<T>(kind: string, topics: string) {
     const [result, setResult] = useState<{ kind: string; data?: T; error: Error | null }>();
 
     useEffect(() => {
         const controller = new AbortController();
-        let timer: number;
+        let sequence = 0;
         const load = async () => {
+            const current = ++sequence;
             try {
                 const response = await fetch(kind, {
                     headers: { Accept: 'application/json' },
@@ -93,25 +101,24 @@ export function usePolledData<T>(kind: string, interval: number) {
                 });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = (await response.json()) as T;
-                if (!controller.signal.aborted) setResult({ kind, data, error: null });
+                if (!controller.signal.aborted && sequence === current) setResult({ kind, data, error: null });
             } catch (error) {
-                if (!controller.signal.aborted) {
+                if (!controller.signal.aborted && sequence === current) {
                     setResult((previous) => ({
                         kind,
                         data: previous?.kind === kind ? previous.data : undefined,
                         error: error instanceof Error ? error : new Error(String(error)),
                     }));
                 }
-            } finally {
-                if (!controller.signal.aborted) timer = window.setTimeout(load, interval);
             }
         };
         void load();
+        const stop = listen(topics, load);
         return () => {
             controller.abort();
-            window.clearTimeout(timer);
+            stop();
         };
-    }, [kind, interval]);
+    }, [kind, topics]);
 
     const current = result?.kind === kind ? result : undefined;
     return { data: current?.data, error: current?.error ?? null, isPending: current == null };

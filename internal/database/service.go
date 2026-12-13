@@ -312,6 +312,7 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 			defer file.Close()
 			encoder := json.NewEncoder(file)
 			logLine = func(stream, message string) {
+				defer store.PanelChanges.Notify("provision")
 				if err := encoder.Encode(executor.LogLine{Stream: stream, Text: message, Time: time.Now().UTC()}); err != nil {
 					slog.WarnContext(ctx, "write database provisioning log", "database", id, "error", err)
 				}
@@ -533,6 +534,13 @@ func (s *Service) Runtime(ctx context.Context, id string) string {
 		return "unavailable"
 	}
 	return c.State
+}
+
+func (s *Service) FollowLogs(ctx context.Context, id string, emit func(executor.LogLine)) error {
+	if _, err := s.st.GetDBInstance(ctx, id); err != nil {
+		return err
+	}
+	return s.ex.Logs(ctx, ContainerName(id), executor.LogOptions{Tail: 200, Follow: true}, emit)
 }
 
 func (s *Service) Logs(ctx context.Context, id string) ([]executor.LogLine, error) {

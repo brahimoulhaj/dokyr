@@ -69,7 +69,7 @@ function Metric({ label, value, children }: { label: string; value: ReactNode; c
 
 export function HostMetrics() {
     const t = useT().metrics;
-    const query = useOverviewMetric<Metrics>('host', 5_000);
+    const query = useOverviewMetric<Metrics>('host');
     const m = query.data;
     const [now, setNow] = useState(Date.now());
     useEffect(() => {

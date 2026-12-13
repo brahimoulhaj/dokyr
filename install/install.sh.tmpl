@@ -83,8 +83,19 @@ fi
 step "Docker"
 if ! command -v docker >/dev/null 2>&1; then
   command -v curl >/dev/null 2>&1 || die "curl is needed to install Docker"
+  # Cloud images often refresh package indexes on first boot.
+  if command -v fuser >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    waited=0
+    while fuser /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1; do
+      [ "$waited" -gt 0 ] || say "waiting for the system package manager"
+      [ "$waited" -lt 300 ] || die "package manager still busy; retry after system updates finish"
+      sleep 2
+      waited=$((waited + 2))
+    done
+  fi
   say "installing Docker Engine from get.docker.com"
-  curl -fsSL https://get.docker.com | sh
+  docker_install=$(curl -fsSL --retry 3 https://get.docker.com) || die "could not download Docker installer"
+  sh -c "$docker_install" </dev/null
 fi
 if ! docker info >/dev/null 2>&1; then
   if command -v systemctl >/dev/null 2>&1; then
@@ -117,12 +128,13 @@ fi
 
 # panel.env is kept across runs, so a hand edit survives a re-install; only the public
 # URL is refreshed when the caller sets it.
-if [ ! -f "$ENV_FILE" ] || [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
+umask 077
+if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<EOF
 APP_ENV=production
 APP_URL=$PUBLIC_URL
 SESSION_TABLE=web_sessions
-DATABASE_URL=sqlite://$DATA_DIR/panel.db
+DATABASE_URL=sqlite:$DATA_DIR/panel.db
 @@PREFIX@@PUBLIC_URL=$PUBLIC_URL
 EOF
   chmod 600 "$ENV_FILE"
@@ -135,6 +147,18 @@ set_env() {
     printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
   fi
 }
+if [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
+  set_env APP_URL "$PUBLIC_URL" ""
+  set_env @@PREFIX@@PUBLIC_URL "$PUBLIC_URL" ""
+fi
+if [ -z "$(env_value APP_KEY)" ]; then
+  key=$(head -c 32 /dev/urandom | base64)
+  [ "${#key}" -eq 44 ] || die "could not generate an application key"
+  set_env APP_KEY "base64:$key" ""
+fi
+chmod 600 "$ENV_FILE"
+PUBLIC_URL=$(env_value APP_URL)
+PANEL_HOST=$(printf '%s' "$PUBLIC_URL" | sed 's|^https*://||;s|/.*||')
 set_env @@PREFIX@@PROXY_HTTP_PORT "$HTTP_PORT" 80
 set_env @@PREFIX@@PROXY_HTTPS_PORT "$HTTPS_PORT" 443
 [ "$HTTP_PORT" = 80 ] && [ "$HTTPS_PORT" = 443 ] || say "proxy on ports $HTTP_PORT (HTTP) and $HTTPS_PORT (HTTPS)"
@@ -170,17 +194,35 @@ networks:
 EOF
 
 step "Starting $NAME"
+# A self-hosted release can bundle a pinned docker save archive alongside
+# install.sh. Standard releases pull from the registry as before.
+archive_url='@@ARCHIVE_URL@@'
+archive_sha='@@ARCHIVE_SHA256@@'
+if [ -n "$archive_url" ] && [ "$PULL" != never ] && [ "$IMAGE" = "@@IMAGE@@:@@VERSION@@" ]; then
+  [ -n "$archive_sha" ] || die "missing image checksum"
+  say "downloading $IMAGE for $ARCH"
+  archive=$(mktemp)
+  trap 'rm -f "$archive"' EXIT
+  curl -fsSL --retry 3 "$archive_url" -o "$archive"
+  printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c - || die "image checksum mismatch"
+  docker load -i "$archive"
+  rm -f "$archive"
+  trap - EXIT
+  PULL=never
+fi
 if [ "$PULL" = "never" ]; then
   docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE is not on this host (and @@PREFIX@@PULL=never)"
   say "using the local image $IMAGE"
 else
   docker compose -f "$COMPOSE_FILE" pull --quiet
 fi
+say "applying database migrations"
+docker compose -f "$COMPOSE_FILE" run --rm -T --no-deps --pull never "$SLUG" migrate --force
 docker compose -f "$COMPOSE_FILE" up -d --pull never --remove-orphans
 
 say "waiting for the panel"
 i=0
-until docker exec "$SLUG" wget -qO /dev/null http://127.0.0.1:8080/api/health 2>/dev/null; do
+until docker exec "$SLUG" wget --header="Host: $PANEL_HOST" -qO /dev/null http://127.0.0.1:8080/api/health 2>/dev/null; do
   i=$((i + 1))
   [ "$i" -lt 60 ] || die "the panel did not become healthy; see: docker logs $SLUG"
   sleep 1
@@ -195,12 +237,19 @@ exec docker exec -i $SLUG panel "\$@"
 EOF
 chmod 755 /usr/local/bin/"$SLUG"
 
+say "waiting for the proxy on port $HTTP_PORT"
+i=0
+until docker exec "$SLUG" wget -T 3 --header="Host: $PANEL_HOST" -qO /dev/null "http://$SLUG-proxy/api/health" 2>/dev/null; do
+  i=$((i + 1))
+  [ "$i" -lt 90 ] || die "the proxy did not become ready; see: docker logs $SLUG and docker logs $SLUG-proxy"
+  sleep 1
+done
+
 ELAPSED=$(($(date +%s) - START))
 step "$NAME is running (${ELAPSED}s)"
-if docker exec "$SLUG" wget -qO- http://127.0.0.1:8080/api/meta 2>/dev/null | grep -q '"setup_required":true'; then
-  docker exec "$SLUG" panel setup:token
+if docker exec "$SLUG" wget --header="Host: $PANEL_HOST" -qO- http://127.0.0.1:8080/api/meta 2>/dev/null | grep -q '"setup_required":true'; then
+  docker exec "$SLUG" panel setup:token 2>&1
   say "Lost the link or let it expire? Run: $SLUG setup:token"
 else
   say "Already set up. Open $PUBLIC_URL and sign in."
-  say "Forgot the password? Run: $SLUG user:reset-password"
 fi

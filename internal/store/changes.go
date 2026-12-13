@@ -17,8 +17,17 @@ type Changes struct {
 	subs map[*Subscription]struct{}
 }
 
+// PanelChanges receives commits from Laravel's SQLite connections, which
+// are opened by the framework rather than store.Open.
+var PanelChanges Changes
+
+func (c *Changes) Notify(topic string) {
+	c.publish(map[string]struct{}{topic: {}})
+}
+
 // watchedTables are the tables whose changes are announced.
 var watchedTables = map[string]bool{
+	"panel_jobs": true, "volume_backups": true, "metrics_samples": true, "mail_domains": true, "mail_accounts": true,
 	"projects": true, "apps": true, "app_health_checks": true, "deployments": true,
 	"routes": true, "events": true,
 	"db_instances": true, "db_operations": true, "db_backups": true, "backup_policies": true,
@@ -52,6 +61,9 @@ func (s *Subscription) Drain() []string {
 func (c *Changes) Subscribe() (*Subscription, func()) {
 	sub := &Subscription{Ready: make(chan struct{}, 1), pending: map[string]struct{}{}}
 	c.mu.Lock()
+	if c.subs == nil {
+		c.subs = make(map[*Subscription]struct{})
+	}
 	c.subs[sub] = struct{}{}
 	c.mu.Unlock()
 	return sub, func() {
@@ -85,7 +97,7 @@ func init() {
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		value, ok := changeHubs.Load(dsn)
 		if !ok {
-			return nil
+			value = &PanelChanges
 		}
 		hooks, ok := conn.(sqlite.HookRegisterer)
 		if !ok {

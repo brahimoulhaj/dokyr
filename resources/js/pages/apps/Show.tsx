@@ -1,3 +1,4 @@
+import { useLiveReload } from '@/lib/live';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { lazy, Suspense, type ReactNode, useEffect, useState } from 'react';
 
@@ -50,21 +51,7 @@ function AppDetail(props: AppDetails) {
         if (tab === 'terminal') setTerminalLoaded(true);
     }, [tab]);
 
-    useEffect(() => {
-        const timer = window.setInterval(
-            () => {
-                if (document.visibilityState === 'visible' && !pending) {
-                    router.reload({
-                        only: ['app', 'deployments', 'latest_deployment', 'current_deployment', 'deployment_pages'],
-                        showProgress: false,
-                    });
-                }
-            },
-            isDeploying ? 1_500 : 10_000,
-        );
-        return () => window.clearInterval(timer);
-    }, [base, isDeploying, pending]);
-
+    useLiveReload('apps', 'app deployments latest_deployment current_deployment deployment_pages');
     function action(name: 'deploy' | 'start' | 'stop' | 'restart') {
         setPending(name);
         router.post(

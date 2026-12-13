@@ -226,6 +226,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/settings/notifications/channels", settings.StoreNotificationChannel).Name("settings.notifications.store")
 		route.Delete("/settings/notifications/channels/{id}", settings.DestroyNotificationChannel).Name("settings.notifications.destroy")
 		route.Get("/search", search.Index).Name("search")
+		route.Get("/live", streams.Live).Name("panel.live")
 		route.Get("/queue", queue.Index).Name("queue.index")
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
 		route.Get("/deployments/{id}/log/stream", streams.DeploymentLog).Name("deployments.log.stream")

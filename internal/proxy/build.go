@@ -142,13 +142,14 @@ func httpRouteKey(id string) string { return "route-" + id + "-http" }
 // "https" server only, so HTTP-only hostnames never get one.
 // PanelTokenHeader is the request header that carries Config.PanelToken to the panel.
 const PanelTokenHeader = "X-Panel-Proxy-Token"
+const PanelSchemeHeader = "X-Panel-Proxy-Scheme"
 
 // toPanel is the handler that passes a request on to the panel. It replaces whatever
 // token header the client sent with the real one, so only the proxy can present it.
 func (c Config) toPanel() object {
 	h := object{"handler": "reverse_proxy", "upstreams": []object{{"dial": c.PanelUpstream}}}
 	if c.PanelToken != "" {
-		h["headers"] = object{"request": object{"set": object{PanelTokenHeader: []string{c.PanelToken}}}}
+		h["headers"] = object{"request": object{"set": object{PanelTokenHeader: []string{c.PanelToken}, PanelSchemeHeader: []string{"{http.request.scheme}"}}}}
 	}
 	return h
 }

@@ -26,9 +26,7 @@ export default function DnsRecords({ domain }: { domain: MailDomain }) {
         () => sendJson('POST', `/mail/domains/${domain.id}/verify`),
         () => reloadDomains(),
     );
-    // The server makes the domain's second DKIM key a moment after the domain: read again.
-    const fresh = !domain.pending && Date.now() - new Date(domain.verified_at || domain.created_at).getTime() < 30_000;
-    const detail = useJson<Detail>(`/mail/domains/${domain.id}${checked ? '?check=1' : ''}`, fresh ? 3000 : undefined);
+    const detail = useJson<Detail>(`/mail/domains/${domain.id}${checked ? '?check=1' : ''}`);
 
     const records = [...(detail.data?.records ?? [])].sort((a, b) => recordRank(a) - recordRank(b));
     const optional = records.filter((r) => !r.required).length;

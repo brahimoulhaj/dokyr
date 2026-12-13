@@ -425,6 +425,9 @@ func TestBuildPanelToken(t *testing.T) {
 			if v["handler"] == "reverse_proxy" {
 				panel := strings.Contains(fmt.Sprint(v["upstreams"]), "dokyr:8080")
 				token := strings.Contains(fmt.Sprint(v["headers"]), "s3cret")
+				if panel != strings.Contains(fmt.Sprint(v["headers"]), "{http.request.scheme}") {
+					t.Errorf("unexpected scheme forwarding to %v", v["upstreams"])
+				}
 				if panel != token {
 					t.Errorf("proxy to %v: token sent = %v", v["upstreams"], token)
 				}

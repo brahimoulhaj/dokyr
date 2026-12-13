@@ -94,6 +94,7 @@ type reading struct {
 }
 
 type Collector struct {
+	OnSample func()
 	mu       sync.RWMutex
 	options  Options
 	read     func(context.Context, Options) reading
@@ -133,6 +134,9 @@ func (c *Collector) Snapshot() Snapshot {
 }
 
 func (c *Collector) collect(ctx context.Context) {
+	if c.OnSample != nil {
+		defer c.OnSample()
+	}
 	r := c.read(ctx, c.options)
 	if ctx.Err() != nil {
 		return

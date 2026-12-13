@@ -2,7 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"net"
 	"slices"
+	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -10,6 +12,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -45,17 +48,18 @@ func Options() laravel.Options {
 			// X-Forwarded-Proto keeps redirects on https:// without trusting Docker
 			// bridge networks that app containers share.
 			m.Proxies = []string{"127.0.0.1", "::1"}
+			for i, handler := range m.Global {
+				if hosts, ok := handler.(middleware.TrustHosts); ok {
+					m.Global[i] = panelHosts{hosts}
+				}
+			}
 			m.Global.Append(security.Headers{})
 
 			m.Web.Append(auth.Session[models.User]{})
 			m.Web.Append(setup.RequireOwner{})
 			m.Web.Append(teams.Resolve{})
 
-			m.Web.Append(inertia.Middleware{
-				Share:          share,
-				ErrorPage:      "Error",
-				EncryptHistory: true,
-			})
+			m.Web.Append(panelInertia{})
 		},
 		Views: resources.Views,
 
@@ -71,6 +75,40 @@ func Options() laravel.Options {
 
 		Services: laravel.BuildServices(services.New),
 	}
+}
+
+// Caddy applies panel domain changes immediately, while APP_URL stays at the
+// installation address. Allow only the exact saved name in addition to Laravel's defaults.
+type panelHosts struct{ middleware.TrustHosts }
+
+func (m panelHosts) Handle(r *web.Request, next web.Next) *web.Response {
+	cfg := config.From(r)
+	if cfg.App.Env != config.Local && cfg.App.Env != config.Testing {
+		domain, ok, err := services.Store(r).GetSetting(r, store.SettingPanelDomain)
+		if err == nil && ok && domain != "" && strings.EqualFold(r.Hostname(), domain) {
+			return next(r)
+		}
+	}
+	return m.TrustHosts.Handle(r, next)
+}
+
+type panelInertia struct{}
+
+func (panelInertia) Handle(r *web.Request, next web.Next) *web.Response {
+	// Without Web Crypto, Inertia cannot finish writing the history entry.
+	return (inertia.Middleware{Share: share, ErrorPage: "Error", EncryptHistory: supportsHistoryEncryption(r)}).Handle(r, next)
+}
+
+func supportsHistoryEncryption(r *web.Request) bool {
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		return true
+	}
+	host := r.Host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(strings.Trim(host, "[]")).IsLoopback()
 }
 
 func share(r *web.Request) (inertia.Props, error) {

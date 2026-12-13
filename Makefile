@@ -73,6 +73,7 @@ installer:
 	@mkdir -p bin
 	sed -e 's|@@NAME@@|$(NAME)|g' -e 's|@@SLUG@@|$(SLUG)|g' -e 's|@@PREFIX@@|$(PREFIX)|g' \
 	    -e 's|@@DATA_DIR@@|/var/lib/$(SLUG)|g' -e 's|@@IMAGE@@|$(IMAGE)|g' -e 's|@@VERSION@@|$(VERSION)|g' \
+	    -e 's|@@ARCHIVE_URL@@|$(ARCHIVE_URL)|g' -e 's|@@ARCHIVE_SHA256@@|$(ARCHIVE_SHA256)|g' \
 	    install/install.sh.tmpl > bin/install.sh
 	chmod 755 bin/install.sh
 	@! grep -n '@@' bin/install.sh || { echo "unfilled placeholder in bin/install.sh"; exit 1; }

@@ -23,7 +23,7 @@ export type QueuedMessage = {
     recipients: QueuedRecipient[];
 };
 
-/** Messages the server has yet to deliver; the page polls the list every 10 seconds. */
+/** Messages the server has yet to deliver. */
 export default function QueueTab({ queue, error }: { queue: QueuedMessage[]; error: string }) {
     const tm = useT().mail;
     const [pending, setPending] = useState<string | null>(null);

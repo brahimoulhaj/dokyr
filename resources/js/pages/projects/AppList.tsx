@@ -1,5 +1,6 @@
+import { useLiveReload } from '@/lib/live';
 import { useState } from 'react';
-import { Link, router, usePoll } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { X } from '@phosphor-icons/react/dist/csr/X';
 import { ConfirmModal } from '@/components/confirm-dialog';
 import { Badge, Field, cx } from '@/components/ui';
@@ -25,7 +26,8 @@ export function AppList({
 }) {
     const t = useT();
     const can = useCan();
-    usePoll(10000, { only: ['apps'], showProgress: false });
+    useLiveReload('apps', 'apps');
+
     const [asking, setAsking] = useState<BulkAction | null>(null);
     const [busy, setBusy] = useState(false);
     const [password, setPassword] = useState('');

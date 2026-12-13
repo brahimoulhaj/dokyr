@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -66,6 +67,11 @@ type Manager struct {
 
 	mu   sync.Mutex // serialises every change to the container and its configuration
 	last Config     // the configuration Caddy is running
+}
+
+// Authenticates reports whether the request carries this panel's Caddy token.
+func (m *Manager) Authenticates(token string) bool {
+	return m != nil && m.opts.PanelToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(m.opts.PanelToken)) == 1
 }
 
 func New(opts Options) (*Manager, error) {

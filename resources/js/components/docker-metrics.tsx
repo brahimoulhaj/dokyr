@@ -31,7 +31,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 export function DockerMetrics() {
     const t = useT().dockerMetrics;
-    const query = useOverviewMetric<Metrics>('docker', 15_000);
+    const query = useOverviewMetric<Metrics>('docker');
     const m = query.data;
     const engine = m?.engine;
     const storage = m?.storage;

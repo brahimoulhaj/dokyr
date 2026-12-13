@@ -1,5 +1,6 @@
+import { useLiveReload } from '@/lib/live';
 import { router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { ActionsMenu } from '@/components/actions-menu';
 import { ConfirmModal } from '@/components/confirm-dialog';
@@ -33,12 +34,7 @@ export function VolumeBackupsPanel({ base, data }: { base: string; data: VolumeB
     const [error, setError] = useState('');
     const chosenVolume = volume || volumes[0] || '';
     const chosenConnection = connection || storage[0]?.id || '';
-    const running = backups.some((b) => b.status === 'running');
-    useEffect(() => {
-        if (!running) return;
-        const timer = window.setInterval(() => router.reload({ only: ['volume_backups'], showProgress: false }), 3000);
-        return () => window.clearInterval(timer);
-    }, [running]);
+    useLiveReload('volume_backups', 'volume_backups');
     function action(method: 'post' | 'delete', path: string, body: Record<string, string> = {}) {
         setPending(true);
         setError('');

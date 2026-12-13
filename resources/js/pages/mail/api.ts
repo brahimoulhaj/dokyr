@@ -70,8 +70,8 @@ export async function sendJson<T = unknown>(
 /** Reads the domains again, for the counts in the list. */
 export const reloadDomains = () => router.reload({ only: ['domains'] });
 
-/** A JSON read that can be read again; `poll` re-reads every so many milliseconds. */
-export function useJson<T>(url: string, poll?: number) {
+/** A JSON read that can be read again. */
+export function useJson<T>(url: string) {
     const [state, setState] = useState<{ url: string; data?: T; error?: Error }>({ url });
     const [attempt, setAttempt] = useState(0);
 
@@ -85,12 +85,6 @@ export function useJson<T>(url: string, poll?: number) {
             });
         return () => controller.abort();
     }, [url, attempt]);
-
-    useEffect(() => {
-        if (!poll) return;
-        const timer = window.setInterval(() => setAttempt((n) => n + 1), poll);
-        return () => window.clearInterval(timer);
-    }, [poll]);
 
     const current = state.url === url ? state : { url };
     return {

@@ -23,6 +23,7 @@ import (
 
 // Request is one call to the panel's HTTP API. Path starts with /api/.
 type Request struct {
+	Tool   string // registered tool name, never supplied by the caller
 	Method string
 	Path   string
 	Query  url.Values

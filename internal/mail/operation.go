@@ -2,6 +2,8 @@ package mail
 
 import (
 	"context"
+
+	"app/internal/store"
 	"fmt"
 	"strconv"
 	"strings"
@@ -119,6 +121,7 @@ func (s *Server) step(format string, args ...any) {
 }
 
 func (o *operations) appendLocked(text string) {
+	store.PanelChanges.Notify("mail")
 	o.log = append(o.log, LogLine{At: time.Now().UTC(), Text: text})
 	if len(o.log) > maxLogLines {
 		o.log = o.log[len(o.log)-maxLogLines:]

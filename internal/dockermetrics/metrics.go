@@ -73,6 +73,7 @@ type Snapshot struct {
 }
 
 type Collector struct {
+	OnSample      func()
 	client        Client
 	mu            sync.RWMutex
 	latest        Snapshot
@@ -106,6 +107,9 @@ func (c *Collector) Snapshot() Snapshot {
 }
 
 func (c *Collector) collect(ctx context.Context) {
+	if c.OnSample != nil {
+		defer c.OnSample()
+	}
 	s := c.Snapshot()
 	checked := c.now().UTC()
 	s.CheckedAt = checked

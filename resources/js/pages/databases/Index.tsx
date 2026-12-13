@@ -1,4 +1,5 @@
-import { Head, Link, useForm, usePoll } from '@inertiajs/react';
+import { useLiveReload } from '@/lib/live';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 
 import { fold, ListToolbar, Pager, SearchBox, ToolbarSelect, usePages } from '@/components/list-controls';
@@ -149,7 +150,7 @@ export default function DatabasesIndex({ databases, deleted_backups, projects, e
     const [projectFilter, setProjectFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
     const [sort, setSort] = useState('name');
-    usePoll(5000, { only: ['databases', 'deleted_backups'], showProgress: false });
+    useLiveReload('database', 'databases deleted_backups');
 
     const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
 

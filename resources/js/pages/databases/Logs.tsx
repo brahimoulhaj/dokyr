@@ -1,15 +1,31 @@
+import { useEffect, useState } from 'react';
 import { ErrorNote, Panel, QueryState } from '@/components/ui';
 import { useT } from '@/lib/i18n';
-import { usePolledData } from '@/lib/overview-metrics';
+import { useLiveData } from '@/lib/overview-metrics';
 
 type Line = { Text: string; Time: string };
 type Logs = { provision: Line[]; runtime: Line[] | null; runtime_unavailable: boolean };
 
 export function DatabaseLogs({ id }: { id: string }) {
     const t = useT().databases;
-    const { data, error, isPending } = usePolledData<Logs>(`/databases/${id}/logs`, 3000);
+    const { data, error, isPending } = useLiveData<Logs>(`/databases/${id}/logs`, 'provision database');
+    const [tail, setTail] = useState<Line[]>([]);
+    const available = data && !data.runtime_unavailable;
+    useEffect(() => {
+        if (!available) return;
+        const stream = new EventSource(`/databases/${id}/logs`);
+        stream.onopen = () => setTail([]);
+        stream.addEventListener('log', (event) => {
+            const line = JSON.parse(event.data) as Line;
+            setTail((prev) => [...prev.slice(-199), line]);
+        });
+        stream.addEventListener('stopped', () => stream.close());
+        return () => stream.close();
+    }, [id, available]);
     const lines = data
-        ? [...data.provision, ...(data.runtime ?? [])].sort((a, b) => Date.parse(a.Time) - Date.parse(b.Time))
+        ? [...data.provision, ...(available && tail.length ? tail : (data.runtime ?? []))].sort(
+              (a, b) => Date.parse(a.Time) - Date.parse(b.Time),
+          )
         : [];
 
     return (

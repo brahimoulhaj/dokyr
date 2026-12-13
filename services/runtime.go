@@ -260,6 +260,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	hostMetrics := hostmetrics.New(hostmetrics.Options{
 		DataDir: cfg.DataDir, ProcRoot: os.Getenv(brand.EnvPrefix() + "HOST_PROC"), History: metrics.HostHistory(st),
 	})
+	hostMetrics.OnSample = func() { store.PanelChanges.Notify("host") }
 	go hostMetrics.Run(baseCtx)
 	sampler := metrics.New(st, ex, log)
 	sampler.Include = func(c executor.Container) bool {
@@ -274,6 +275,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		log.Warn("Docker metrics unavailable", "error", err)
 	} else {
 		dockerStats = dockermetrics.New(metricsClient)
+		dockerStats.OnSample = func() { store.PanelChanges.Notify("docker") }
 		go func() {
 			defer metricsClient.Close()
 			dockerStats.Run(baseCtx)

@@ -81,6 +81,7 @@ func (t tool[In]) register(srv *mcp.Server, c Caller, a Access) {
 			if call.Extra != nil {
 				who = call.Extra.TokenInfo
 			}
+			req.Tool = t.name
 			res := c.Call(ctx, who, req)
 			if res.Status >= 400 {
 				return apiFailure(res), nil, nil

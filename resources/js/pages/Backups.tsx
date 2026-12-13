@@ -1,4 +1,5 @@
-import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
+import { useLiveReload } from '@/lib/live';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ActionsMenu } from '@/components/actions-menu';
 import { ConfirmDialog, ConfirmModal } from '@/components/confirm-dialog';
@@ -53,11 +54,7 @@ export default function Backups({ backup: data, connections, files, list_error, 
     const tb = t.settingsBackup;
     const run = useForm({});
 
-    useEffect(() => {
-        if (!data.running) return;
-        const timer = setInterval(() => router.reload({ only: ['backup', 'files', 'list_error'] }), 2000);
-        return () => clearInterval(timer);
-    }, [data.running]);
+    useLiveReload('settings queue', 'backup files list_error', data.running);
     const [editing, setEditing] = useState(false);
     const [restoring, setRestoring] = useState(false);
     const [restoreTarget, setRestoreTarget] = useState<BackupObject | null>(null);

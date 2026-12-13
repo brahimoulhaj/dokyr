@@ -1,3 +1,4 @@
+import { listen } from '@/lib/live';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button, Panel } from '@/components/ui';
@@ -39,10 +40,10 @@ export default function InstallLog({
                 .then((next) => alive && setLines(next))
                 .catch(() => undefined);
         void load();
-        const timer = running ? setInterval(() => void load(), 1500) : undefined;
+        const stop = listen('mail', load);
         return () => {
             alive = false;
-            clearInterval(timer);
+            stop();
         };
     }, [open, id, running]);
 
