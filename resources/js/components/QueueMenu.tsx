@@ -42,19 +42,47 @@ export type DatabaseOperation = {
     instance_id: string;
     instance_name: string;
     action: keyof ReturnType<typeof useT>['databases']['operationRunning'];
-    status: string;
+    status: PanelJob['status'];
+    finished_at?: string | null;
+    error?: string;
     created_at: string;
     started_at?: string | null;
     engine: string;
     version: string;
 };
+export function databaseJob(op: DatabaseOperation, t: ReturnType<typeof useT>): PanelJob {
+    const tab = ['backup', 'restore'].includes(op.action)
+        ? 'backups'
+        : ['start', 'stop', 'create', 'restart'].includes(op.action)
+          ? 'logs'
+          : 'access';
+    const labels = op.status === 'succeeded' ? t.databases.operationSucceeded : t.databases.operationRunning;
+    const label =
+        op.status === 'failed'
+            ? t.databases.operationFailed + ' · ' + op.instance_name
+            : (labels[op.action]?.(op.instance_name) ?? op.instance_name);
+    const step =
+        op.status === 'failed'
+            ? op.error || t.databases.operationFailed
+            : op.status === 'succeeded'
+              ? duration(op.started_at ?? null, op.finished_at ?? null)
+              : op.engine + ' ' + op.version;
+    return {
+        ...op,
+        kind: 'database.' + op.action,
+        label,
+        step,
+        started_at: op.started_at ?? undefined,
+        href: op.action === 'delete' ? '/databases' : `/databases/${op.instance_id}?tab=${tab}`,
+    };
+}
 export function QueueMenu({
     deployments,
-    operations = [],
+
     jobs = [],
 }: {
     deployments: QueueDeployment[];
-    operations?: DatabaseOperation[];
+
     jobs?: PanelJob[];
 }) {
     const t = useT();
@@ -89,19 +117,6 @@ export function QueueMenu({
             ref: d.commit_sha ? d.commit_sha.slice(0, 7) : d.image || '',
             href: `/projects/${d.project_id}/apps/${d.app_id}?tab=deployments`,
         })),
-        ...operations.map((op) => {
-            const tab = ['backup', 'restore'].includes(op.action)
-                ? 'backups'
-                : ['start', 'stop', 'create', 'restart'].includes(op.action)
-                  ? 'logs'
-                  : 'access';
-            return {
-                ...op,
-                label: t.databases.operationRunning[op.action]?.(op.instance_name) ?? op.instance_name,
-                ref: `${op.engine} ${op.version}`,
-                href: op.action === 'delete' ? '/databases' : `/databases/${op.instance_id}?tab=${tab}`,
-            };
-        }),
     ];
     const count = entries.length;
     const running = entries.some((d) => d.status === 'running');

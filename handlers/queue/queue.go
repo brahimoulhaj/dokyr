@@ -28,10 +28,11 @@ type DeploymentItem struct {
 }
 
 type SnapshotData struct {
-	Jobs               []store.PanelJob    `json:"jobs"`
-	Deployments        []DeploymentItem    `json:"deployments"`
-	DatabaseOperations []store.DBOperation `json:"database_operations"`
-	MailOperation      any                 `json:"mail_operation"`
+	RecentDatabaseOperations []store.DBOperation `json:"recent_database_operations"`
+	Jobs                     []store.PanelJob    `json:"jobs"`
+	Deployments              []DeploymentItem    `json:"deployments"`
+	DatabaseOperations       []store.DBOperation `json:"database_operations"`
+	MailOperation            any                 `json:"mail_operation"`
 }
 
 func Snapshot(ctx context.Context) (SnapshotData, error) {
@@ -65,9 +66,18 @@ func Snapshot(ctx context.Context) (SnapshotData, error) {
 		})
 	}
 
-	ops, err := st.ActiveDBOperations(ctx)
+	allOps, err := st.QueueDBOperations(ctx)
 	if err != nil {
 		return SnapshotData{}, err
+	}
+	ops, recent := []store.DBOperation{}, []store.DBOperation{}
+	for _, op := range allOps {
+		op.Detail = ""
+		if op.FinishedAt == nil {
+			ops = append(ops, op)
+		} else {
+			recent = append(recent, op)
+		}
 	}
 	jobs := []store.PanelJob{}
 	if u := models.CurrentUser(ctx); u != nil {
@@ -107,8 +117,8 @@ func Snapshot(ctx context.Context) (SnapshotData, error) {
 	}
 	return SnapshotData{Jobs: jobs,
 		Deployments:        deployments,
-		DatabaseOperations: ops,
-		MailOperation:      nil,
+		DatabaseOperations: ops, RecentDatabaseOperations: recent,
+		MailOperation: nil,
 	}, nil
 }
 

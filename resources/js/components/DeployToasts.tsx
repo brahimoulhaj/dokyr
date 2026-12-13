@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import { chime } from '@yusufceng1z/ding';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { PanelJob } from '@/types';
 import type { QueueDeployment } from '@/components/QueueMenu';
 import { Button } from '@/components/ui';
 import { deploymentVersion, duration } from '@/lib/format';
@@ -15,7 +16,15 @@ const endedMs: Partial<Record<QueueDeployment['status'], number>> = {
     cancelled: 5000,
 };
 
-export function DeployToasts({ deployments, canCancel }: { deployments?: QueueDeployment[]; canCancel: boolean }) {
+export function DeployToasts({
+    deployments,
+    canCancel,
+    databaseJobs,
+}: {
+    databaseJobs?: PanelJob[];
+    deployments?: QueueDeployment[];
+    canCancel: boolean;
+}) {
     const t = useT();
     const seen = useRef(new Map<string, QueueDeployment>());
     const [ended, setEnded] = useState<Ended[]>([]);
@@ -40,12 +49,13 @@ export function DeployToasts({ deployments, canCancel }: { deployments?: QueueDe
         }
     }, [deployments]);
 
+    const databaseCards = useDatabaseCards(databaseJobs);
     const active = deployments ?? [];
     const cards = [
         ...active.map((d) => ({ d, done: null })),
         ...ended.filter(({ d }) => !active.some((item) => item.id === d.id)),
     ].sort((a, b) => a.d.created_at.localeCompare(b.d.created_at));
-    if (cards.length === 0) return null;
+    if (cards.length === 0 && !databaseCards.length) return null;
 
     let place = 0;
     return (
@@ -64,6 +74,7 @@ export function DeployToasts({ deployments, canCancel }: { deployments?: QueueDe
                     onDismiss={dismiss}
                 />
             ))}
+            {databaseCards}
         </ol>
     );
 }
@@ -102,20 +113,81 @@ function DeployToast({
           ? duration(done.started_at ?? null, done.finished_at ?? null)
           : done.error || version;
 
+    return (
+        <OperationToast
+            id={d.id}
+            status={done?.status ?? d.status}
+            title={title}
+            sub={sub}
+            place={place}
+            href={`/projects/${d.project_id}/apps/${d.app_id}?tab=deployments`}
+            cancel={canCancel ? <CancelConfirm d={d} /> : null}
+            onDismiss={onDismiss}
+        />
+    );
+}
+
+function useDatabaseCards(jobs?: PanelJob[]) {
+    const [dismissed, setDismissed] = useState<Set<string> | null>(null);
+    const dismiss = useCallback((id: string) => setDismissed((prev) => new Set(prev).add(id)), []);
+    // On first load, keep earlier results in the menu without replaying their sounds.
     useEffect(() => {
-        if (!done) return;
-        chime(done.status === 'succeeded' ? 'success' : done.status === 'cancelled' ? 'info' : 'error', 0.5);
-        const ms = endedMs[done.status];
+        if (!jobs || dismissed) return;
+        setDismissed(new Set(jobs.filter((j) => j.status === 'succeeded' || j.status === 'failed').map((j) => j.id)));
+    }, [jobs, dismissed]);
+    let place = 0;
+    return (jobs ?? [])
+        .filter((j) => j.status === 'queued' || j.status === 'running' || (dismissed && !dismissed.has(j.id)))
+        .map((j) => (
+            <OperationToast
+                key={j.id}
+                id={j.id}
+                status={j.status}
+                title={j.label}
+                sub={j.step}
+                href={j.href}
+                place={j.status === 'queued' ? ++place : 0}
+                onDismiss={dismiss}
+            />
+        ));
+}
+
+function OperationToast({
+    id,
+    status,
+    title,
+    sub,
+    href,
+    place,
+    onDismiss,
+    cancel,
+}: {
+    id: string;
+    status: QueueDeployment['status'];
+    title: string;
+    sub?: string;
+    href: string;
+    place: number;
+    onDismiss: (id: string) => void;
+    cancel?: React.ReactNode;
+}) {
+    const t = useT();
+    const running = status === 'running';
+    const finished = !running && status !== 'queued';
+    useEffect(() => {
+        if (!finished) return;
+        chime(status === 'succeeded' ? 'success' : status === 'cancelled' ? 'info' : 'error', 0.5);
+        const ms = endedMs[status];
         if (!ms) return;
-        const timer = window.setTimeout(() => onDismiss(d.id), ms);
+        const timer = window.setTimeout(() => onDismiss(id), ms);
         return () => window.clearTimeout(timer);
-    }, [d.id, done, onDismiss]);
+    }, [id, status, finished, onDismiss]);
 
     return (
         <li className="pointer-events-auto flex animate-[stack-in_220ms_cubic-bezier(.2,.8,.3,1)] items-center gap-3 bg-fg py-2.5 ps-4 pe-2.5 text-bg shadow-lg shadow-black/40 motion-reduce:animate-none">
             <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-                {done ? (
-                    <EndIcon status={done.status} />
+                {finished ? (
+                    <EndIcon status={status} />
                 ) : running ? (
                     <span className="size-4 animate-spin rounded-full border-2 border-bg/25 border-t-bg motion-reduce:animate-none" />
                 ) : (
@@ -126,17 +198,14 @@ function DeployToast({
                 <span className="block truncate text-sm font-medium">{title}</span>
                 {sub && <span className="line-clamp-2 text-xs break-words text-bg/60">{sub}</span>}
             </span>
-            {!done && canCancel && <CancelConfirm d={d} />}
-            <Link
-                href={`/projects/${d.project_id}/apps/${d.app_id}?tab=deployments`}
-                className="shrink-0 bg-bg px-3 py-1 text-xs font-medium text-fg hover:opacity-85"
-            >
+            {!finished && cancel}
+            <Link href={href} className="shrink-0 bg-bg px-3 py-1 text-xs font-medium text-fg hover:opacity-85">
                 {t.overview.viewDeployment}
             </Link>
-            {done && (
+            {finished && (
                 <button
                     type="button"
-                    onClick={() => onDismiss(d.id)}
+                    onClick={() => onDismiss(id)}
                     aria-label={t.overview.dismiss}
                     title={t.overview.dismiss}
                     className="flex size-6 shrink-0 items-center justify-center text-bg/60 hover:bg-bg/10 hover:text-bg"

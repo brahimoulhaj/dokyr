@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/internal/store"
+	"app/models"
 	"app/services"
 )
 
@@ -60,7 +61,7 @@ func DestroyBackup(r *web.Request) *web.Response {
 	if svc == nil {
 		return unavailable()
 	}
-	if _, err := svc.DeleteBackup(r, db.ID, r.PathValue("backup")); err != nil {
+	if _, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "database.delete_backup", Resource: db.ID, Argument: r.PathValue("backup"), Label: "Delete backup · " + db.Name, Href: "/databases/" + db.ID + "?tab=backups"}); err != nil {
 		return databaseInputError(err)
 	}
 	return web.Redirect("/databases/" + db.ID + "?tab=backups")
@@ -120,7 +121,7 @@ func DestroyDeletedBackup(r *web.Request) *web.Response {
 	if svc == nil {
 		return unavailable()
 	}
-	if _, err := svc.DeleteOrphanBackup(r, backup.ID); err != nil {
+	if _, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "database.delete_archive", Resource: backup.ID, Label: "Delete archived backup · " + backup.InstanceName, Href: "/backups"}); err != nil {
 		return databaseInputError(err)
 	}
 	return web.Redirect("/databases")

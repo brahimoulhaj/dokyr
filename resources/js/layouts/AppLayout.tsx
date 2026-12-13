@@ -10,7 +10,7 @@ import { useT } from '@/lib/i18n';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DeployToasts } from '@/components/DeployToasts';
 import { HostTerminalDock, type HostTerminalInfo, HostUnlockDialog } from '@/components/HostTerminalDock';
-import { QueueMenu } from '@/components/QueueMenu';
+import { QueueMenu, databaseJob } from '@/components/QueueMenu';
 import { Sidebar } from '@/components/Sidebar';
 import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
@@ -42,6 +42,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     const main = useRef<HTMLElement>(null);
     const t = useT();
     const can = useCan();
+    const databaseJobs = queue
+        ? [...(queue.database_operations ?? []), ...(queue.recent_database_operations ?? [])].map((op) =>
+              databaseJob(op, t),
+          )
+        : undefined;
+    const jobs = [...(queue?.jobs ?? []), ...(databaseJobs ?? [])];
     useEffect(() => {
         if (!auth.team) return;
         const ctrl = new AbortController();
@@ -153,11 +159,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                                 <TerminalWindow size={16} aria-hidden />
                             </button>
                         )}
-                        <QueueMenu
-                            jobs={queue?.jobs}
-                            deployments={deployments}
-                            operations={queue?.database_operations}
-                        />
+                        <QueueMenu jobs={jobs} deployments={deployments} />
                         <LanguagePicker />
                         {auth.user && auth.team && (
                             <UserMenu
@@ -202,6 +204,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <DeployToasts
                 key={auth.team?.id}
                 deployments={queue?.deployments}
+                databaseJobs={queue ? jobs.filter((j) => j.kind.startsWith('database.')) : undefined}
                 canCancel={!!auth.team && !auth.team.suspended}
             />
             {picking && <ThemePicker brand={name} onClose={() => setPicking(false)} />}

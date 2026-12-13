@@ -55,6 +55,7 @@ export type QueueData = {
     jobs: PanelJob[];
     deployments: QueueDeployment[];
     database_operations: DatabaseOperation[];
+    recent_database_operations: DatabaseOperation[];
     mail_operation: unknown;
 };
 

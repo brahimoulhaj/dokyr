@@ -11,6 +11,7 @@ import (
 	"app/handlers/cliapi"
 	"app/handlers/mcpendpoint"
 	"app/handlers/registries"
+	"app/handlers/routesview"
 	"app/handlers/streams"
 	"app/handlers/webhooks"
 )
@@ -19,6 +20,7 @@ func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/version", version)
 	route.Get("/meta", cliapi.Meta)
 	route.Get("/health", cliapi.Health)
+	route.Get("/proxy/ask", routesview.CertificatePermission)
 	route.Post("/hooks/github", webhooks.GitHubPush)
 	route.Get("/registry/token", registries.Token).Middleware(middleware.ThrottlePerMinute(120))
 	route.Post("/registry/token", registries.Token).Middleware(middleware.ThrottlePerMinute(120))

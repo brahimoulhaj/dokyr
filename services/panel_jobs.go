@@ -6,11 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"app/internal/account"
+	"app/internal/database"
 	"app/internal/deploy"
 	"app/internal/executor"
 	"app/internal/selfbackup"
@@ -80,7 +82,7 @@ func (s Services) runPanelJob(parent context.Context, st *store.Store, j store.P
 	progress := func(text string) { _ = st.UpdatePanelJob(ctx, j.ID, "running", text) }
 	if err := s.executePanelJob(ctx, st, j, progress); err != nil {
 		slog.Error("panel job", "id", j.ID, "kind", j.Kind, "error", err)
-		if errors.Is(err, deploy.ErrBusy) || errors.Is(err, deploy.ErrNotDeployed) || errors.Is(err, executor.ErrNotOrphan) || errors.Is(err, selfbackup.ErrPassphrase) || errors.Is(err, selfbackup.ErrNewer) || errors.Is(err, selfbackup.ErrForeign) {
+		if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrBusy) || errors.Is(err, deploy.ErrBusy) || errors.Is(err, deploy.ErrNotDeployed) || errors.Is(err, executor.ErrNotOrphan) || errors.Is(err, selfbackup.ErrPassphrase) || errors.Is(err, selfbackup.ErrNewer) || errors.Is(err, selfbackup.ErrForeign) {
 			step = err.Error()
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -109,6 +111,41 @@ func (s Services) executePanelJob(ctx context.Context, st *store.Store, j store.
 	}
 	audit := store.Event{Actor: u.Email, UserID: u.ID, Action: j.Kind, TargetID: j.Resource}
 	switch j.Kind {
+	case "database.public_access", "database.delete_backup", "database.delete_archive":
+		if !admin {
+			return errors.New("administrator required")
+		}
+		if j.Kind == "database.delete_archive" {
+			b, err := st.GetOrphanDBBackup(ctx, j.Resource)
+			if err != nil {
+				return err
+			}
+			if err := st.InOrg(ctx, store.KindS3Connection, b.S3ConnectionID); err != nil {
+				return err
+			}
+			progress("Removing archive from storage")
+			_, err = s.Databases.DeleteOrphanBackup(ctx, b.ID)
+			return err
+		}
+		if err := st.InOrg(ctx, store.KindDatabase, j.Resource); err != nil {
+			return err
+		}
+		if j.Kind == "database.delete_backup" {
+			progress("Removing backup from storage")
+			_, err := s.Databases.DeleteBackup(ctx, j.Resource, j.Argument)
+			return err
+		}
+		raw, allow, _ := strings.Cut(j.Argument, ":")
+		port, err := strconv.Atoi(raw)
+		if err != nil {
+			return err
+		}
+		progress("Applying database network settings")
+		instance, err := s.Databases.SetPublicAccess(ctx, j.Resource, port, allow)
+		if err != nil {
+			return err
+		}
+		audit.TargetType, audit.TargetName = "database", instance.Name
 	case "mail.apply":
 		progress("Applying mail configuration")
 		mail, stop := context.WithTimeout(ctx, 10*time.Minute)

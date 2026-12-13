@@ -3,6 +3,7 @@ package databases
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/web"
@@ -131,9 +132,10 @@ func UpdatePublicAccess(r *web.Request) *web.Response {
 	}
 
 	if svc := services.From(r); svc != nil && svc.Databases != nil {
-		if _, err := svc.Databases.SetPublicAccess(r, db.ID, in.Port, strings.TrimSpace(in.Allow)); err != nil {
+		if _, err := services.Store(r).QueuePanelJob(r, store.PanelJob{UserID: models.CurrentUser(r).ID, Kind: "database.public_access", Resource: db.ID, Argument: strconv.Itoa(in.Port) + ":" + strings.TrimSpace(in.Allow), Label: "Update public access · " + db.Name, Href: "/databases/" + db.ID + "?tab=settings"}); err != nil {
 			return web.Redirect("/databases/"+db.ID+"?tab=settings").With("status", "db-error: "+databaseMessage(err))
 		}
+		return web.Redirect("/databases/" + db.ID + "?tab=settings")
 	} else {
 		if err := services.Store(r).SetDBInstancePublic(r, db.ID, in.Port, strings.TrimSpace(in.Allow)); err != nil {
 			return web.Fail(err)

@@ -114,8 +114,16 @@ func (s *Store) GetDBOperation(ctx context.Context, oid string) (DBOperation, er
 }
 
 func (s *Store) ActiveDBOperations(ctx context.Context) ([]DBOperation, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+dbOperationCols+` FROM db_operations WHERE status IN ('queued', 'running')
-		AND `+fmt.Sprintf(projectInOrg, "project_id")+` ORDER BY id`, inOrg(ctx)...)
+	return s.listOperations(ctx, "status IN ('queued','running')", nil)
+}
+
+// Include short operations that can complete between two queue polls.
+func (s *Store) QueueDBOperations(ctx context.Context) ([]DBOperation, error) {
+	return s.listOperations(ctx, "(status IN ('queued','running') OR finished_at >= ?)", []any{fmtTime(time.Now().Add(-10 * time.Minute))})
+}
+
+func (s *Store) listOperations(ctx context.Context, filter string, args []any) ([]DBOperation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+dbOperationCols+` FROM db_operations WHERE `+filter+` AND `+fmt.Sprintf(projectInOrg, "project_id")+` ORDER BY id`, append(args, inOrg(ctx)...)...)
 	if err != nil {
 		return nil, err
 	}
