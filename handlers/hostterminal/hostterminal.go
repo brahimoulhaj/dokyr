@@ -1,8 +1,10 @@
 package hostterminal
 
 import (
+	"context"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"go.laravel.com/web"
 
@@ -25,34 +27,20 @@ func Show(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
-	st := services.Store(r)
-	off, _, err := st.GetSetting(r, store.SettingHostTermOff)
+	cfg, err := Load(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	user, _, err := st.GetSetting(r, store.SettingHostTermUsr)
-	if err != nil {
-		return web.Fail(err)
-	}
-	idle := defaultIdleMinutes
-	if raw, ok, err := st.GetSetting(r, store.SettingHostTermIdle); err != nil {
-		return web.Fail(err)
-	} else if ok {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
-			idle = n
-		}
-	}
-
 	hasPasskey, err := passkeys.HasPasskey(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	return web.JSON(map[string]any{
-		"enabled":      off != "true",
-		"user":         user,
-		"idle_minutes": idle,
-		"available":    false,
+		"enabled":      cfg.Enabled,
+		"user":         cfg.User,
+		"idle_minutes": cfg.IdleMinutes,
+		"available":    services.From(r).HostTerminalImage != "",
 		"unlocked":     passkeys.HostUnlocked(r),
 		"passkey":      hasPasskey,
 	}).WithHeader("Cache-Control", "no-store")
@@ -84,5 +72,57 @@ func Unlock(r *web.Request) *web.Response {
 func isAdmin(r *web.Request) bool {
 	team := teams.FromContext(r)
 
-	return team != nil && (team.Role == models.Owner || team.Role == models.Admin)
+	return team != nil && !team.Suspended && (team.Role == models.Owner || team.Role == models.Admin)
+}
+
+type Settings struct {
+	Enabled     bool
+	User        string
+	IdleMinutes int
+}
+
+func Load(r context.Context) (Settings, error) {
+	st := services.Store(r)
+	off, _, err := st.GetSetting(r, store.SettingHostTermOff)
+	if err != nil {
+		return Settings{}, err
+	}
+	user, _, err := st.GetSetting(r, store.SettingHostTermUsr)
+	if err != nil {
+		return Settings{}, err
+	}
+	idle := defaultIdleMinutes
+	if raw, ok, err := st.GetSetting(r, store.SettingHostTermIdle); err != nil {
+		return Settings{}, err
+	} else if ok {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= 480 {
+			idle = n
+		}
+	}
+
+	return Settings{Enabled: off != "true", User: user, IdleMinutes: idle}, nil
+}
+
+// Sign-out must close every tab, including when sessions are cookie-backed.
+var connections sync.Map
+
+type connection struct {
+	session string
+	cancel  context.CancelFunc
+}
+
+func Track(session string, cancel context.CancelFunc) func() {
+	c := &connection{session, cancel}
+	connections.Store(c, true)
+	return func() { connections.Delete(c) }
+}
+
+func Disconnect(session string) {
+	connections.Range(func(key, value any) bool {
+		c := key.(*connection)
+		if c.session == session {
+			c.cancel()
+		}
+		return true
+	})
 }

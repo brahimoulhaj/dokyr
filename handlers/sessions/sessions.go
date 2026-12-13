@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/handlers/hostterminal"
 	"app/internal/auth"
 	"app/models"
 	"app/services"
@@ -90,6 +91,7 @@ func Store(r *web.Request) *web.Response {
 }
 
 func Destroy(r *web.Request) *web.Response {
+	hostterminal.Disconnect(r.Session().ID())
 	if err := laravelauth.Logout(r); err != nil {
 		return web.Fail(err)
 	}

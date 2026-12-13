@@ -37,23 +37,24 @@ type Updater interface {
 }
 
 type Services struct {
-	MCP           http.Handler
-	MCPPublicURL  string
-	RoutePorts    RoutePorts
-	Executor      *executor.Docker
-	Proxy         *proxy.Manager
-	Deployer      *deploy.Service
-	Databases     *database.Service
-	GitSources    *gitsource.Service
-	Registry      *registry.Service
-	ObjectStore   *objectstore.Service
-	Mail          *mail.Server
-	Updater       Updater
-	HostMetrics   *hostmetrics.Collector
-	DockerStats   *dockermetrics.Collector
-	MultiTenant   bool
-	PanelBackups  *selfbackup.Service
-	VolumeBackups *volumebackup.Service
+	MCP               http.Handler
+	MCPPublicURL      string
+	HostTerminalImage string
+	RoutePorts        RoutePorts
+	Executor          *executor.Docker
+	Proxy             *proxy.Manager
+	Deployer          *deploy.Service
+	Databases         *database.Service
+	GitSources        *gitsource.Service
+	Registry          *registry.Service
+	ObjectStore       *objectstore.Service
+	Mail              *mail.Server
+	Updater           Updater
+	HostMetrics       *hostmetrics.Collector
+	DockerStats       *dockermetrics.Collector
+	MultiTenant       bool
+	PanelBackups      *selfbackup.Service
+	VolumeBackups     *volumebackup.Service
 
 	backupInputs *sync.Map
 	jobsDone     chan struct{}
@@ -72,6 +73,9 @@ func New(env *config.Env, app *laravel.App) Services {
 	svc.MultiTenant = multiTenant
 	cfg := PanelConfig(env)
 	st := storeWithSecrets(app.Context(context.Background()), svc.secrets)
+	if !multiTenant && svc.Executor != nil {
+		svc.HostTerminalImage = cfg.Proxy.Image
+	}
 	svc.MCPPublicURL = env.String("APP_URL", "")
 	svc.MCP = svc.MCPHandler(st, svc.MCPPublicURL, store.BuildLimits{CPUs: cfg.BuildCPUs, MemoryMB: cfg.BuildMemoryMB, Concurrent: cfg.MaxBuilds})
 	return svc

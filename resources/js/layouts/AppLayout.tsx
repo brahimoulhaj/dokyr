@@ -1,7 +1,7 @@
 import { listen, usePanelStream } from '@/lib/live';
 import { Link, usePage, router } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { LanguagePicker } from '@/components/langpicker';
 import { ThemePicker } from '@/components/themepicker';
@@ -10,13 +10,14 @@ import { useT } from '@/lib/i18n';
 
 import { CommandPalette } from '@/components/CommandPalette';
 import { DeployToasts } from '@/components/DeployToasts';
-import { HostTerminalDock, type HostTerminalInfo, HostUnlockDialog } from '@/components/HostTerminalDock';
+import { PasswordConfirmDialog, type PasswordAction } from '@/components/password-confirm-dialog';
+import { lazy, Suspense } from 'react';
 import { QueueMenu, databaseJob } from '@/components/QueueMenu';
 import { Sidebar } from '@/components/Sidebar';
 import { UpdateCheck } from '@/components/UpdateCheck';
 import { UserMenu } from '@/components/UserMenu';
 import { useCan } from '@/lib/can';
-import { passkeysSupported } from '@/lib/passkeys';
+import { passkeysSupported, postJSON, unlockHostWithPasskey } from '@/lib/passkeys';
 import { requestJson } from '@/lib/json';
 import type { QueueData, SharedProps } from '@/types';
 
@@ -39,8 +40,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     const deployments = queue?.deployments ?? [];
     const [picking, setPicking] = useState(false);
     const [terminal, setTerminal] = useState<'closed' | 'open' | 'hidden'>('closed');
-    const [terminalInfo, setTerminalInfo] = useState<HostTerminalInfo | null>(null);
-    const [unlocking, setUnlocking] = useState<{ user: string; passkey: boolean } | null>(null);
+    const [unlocking, setUnlocking] = useState<{ action: PasswordAction; run: () => void } | null>(null);
+    const [terminalError, setTerminalError] = useState('');
+
     const main = useRef<HTMLElement>(null);
     const t = useT();
     const can = useCan();
@@ -87,34 +89,43 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         };
     }, [auth.team?.id, initial]);
 
-    const openTerminal = useCallback(async () => {
+    async function guard(run: () => void) {
         if (!can.admin) return;
-        if (terminal !== 'closed') {
-            setTerminal('open');
-            return;
-        }
+        setTerminalError('');
         try {
-            const res = await fetch('/host-terminal', {
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
-            });
-            if (!res.ok) return;
-            const info = (await res.json()) as HostTerminalInfo;
-            setTerminalInfo(info);
-            if (!info.enabled) return;
+            const info = await requestJson<{
+                enabled: boolean;
+                available: boolean;
+                user: string;
+                passkey: boolean;
+                unlocked: boolean;
+            }>('/host-terminal');
+            if (!info.enabled || !info.available) {
+                setTerminalError(t.terminal.hostFailed);
+                return;
+            }
             if (!info.unlocked) {
                 setUnlocking({
-                    user: info.user || 'root',
-                    passkey: info.passkey && passkeysSupported(),
+                    run,
+                    action: {
+                        title: t.shell.hostTerminal,
+                        confirm: t.shell.openTerminal,
+                        detail: t.shell.hostTerminalAs(info.user || 'root'),
+                        onConfirm: (password) => postJSON('/host-terminal/unlock', { password }),
+                        onPasskey: info.passkey && passkeysSupported() ? unlockHostWithPasskey : undefined,
+                    },
                 });
                 return;
             }
-            setTerminal('open');
+            run();
         } catch {
-            // Ignore network errors.
+            setTerminalError(t.terminal.hostFailed);
         }
-    }, [can.admin, terminal]);
-
+    }
+    function openTerminal() {
+        if (terminal === 'closed') void guard(() => setTerminal('open'));
+        else setTerminal('open');
+    }
     useEffect(() => {
         if (!can.admin) {
             setTerminal('closed');
@@ -182,24 +193,33 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     {children}
                 </main>
             </div>
+            {terminalError && (
+                <div
+                    role="alert"
+                    className="flex justify-between border-t border-line bg-surface p-3 text-sm text-danger"
+                >
+                    {terminalError}
+                    <button onClick={() => setTerminalError('')}>{t.common.close}</button>
+                </div>
+            )}
             {terminal !== 'closed' && (
-                <HostTerminalDock
-                    user={terminalInfo?.user || 'root'}
-                    available={!!terminalInfo?.available}
-                    hidden={terminal === 'hidden'}
-                    onHide={() => setTerminal('hidden')}
-                    onClose={() => setTerminal('closed')}
-                />
+                <Suspense fallback={null}>
+                    <HostTerminalDock
+                        guard={guard}
+                        hidden={terminal === 'hidden'}
+                        onHide={() => setTerminal('hidden')}
+                        onClose={() => setTerminal('closed')}
+                    />
+                </Suspense>
             )}
             {unlocking && (
-                <HostUnlockDialog
-                    user={unlocking.user}
-                    passkey={unlocking.passkey}
-                    onUnlocked={() => {
-                        setUnlocking(null);
-                        setTerminal('open');
-                    }}
+                <PasswordConfirmDialog
+                    action={unlocking.action}
                     onClose={() => setUnlocking(null)}
+                    onComplete={() => {
+                        unlocking.run();
+                        setUnlocking(null);
+                    }}
                 />
             )}
             <DeployToasts
@@ -220,3 +240,5 @@ function PaletteIcon() {
         </svg>
     );
 }
+
+const HostTerminalDock = lazy(() => import('@/components/HostTerminalDock'));

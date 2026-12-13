@@ -111,7 +111,7 @@ func AppTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	audit("open")
 	defer audit("close")
-	bridgeAppTerminal(ctx, ws, pty)
+	bridgeTerminal(ctx, ws, pty, 0)
 }
 
 func terminalOrigin(r *http.Request) bool {
@@ -130,7 +130,7 @@ func (w hijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
-func bridgeAppTerminal(ctx context.Context, ws *websocket.Conn, pty executor.Terminal) {
+func bridgeTerminal(ctx context.Context, ws *websocket.Conn, pty executor.Terminal, idle time.Duration) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = ws.Close(); _ = pty.Close() })
@@ -139,6 +139,14 @@ func bridgeAppTerminal(ctx context.Context, ws *websocket.Conn, pty executor.Ter
 		return
 	}
 
+	var timer *time.Timer
+	if idle > 0 {
+		timer = time.AfterFunc(idle, func() {
+			_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4001, "idle"), time.Now().Add(time.Second))
+			cancel()
+		})
+		defer timer.Stop()
+	}
 	// Wait for the client to render output before sending more.
 	credits := make(chan struct{}, 8)
 	for i := 0; i < cap(credits); i++ {
@@ -173,6 +181,9 @@ func bridgeAppTerminal(ctx context.Context, ws *websocket.Conn, pty executor.Ter
 			return
 		}
 		if kind == websocket.BinaryMessage {
+			if timer != nil && len(payload) > 0 {
+				timer.Reset(idle)
+			}
 			if _, err := pty.Write(payload); err != nil {
 				return
 			}

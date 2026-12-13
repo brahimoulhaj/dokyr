@@ -5,7 +5,8 @@ import { Badge, Button, ConfirmButton, Empty, ErrorNote, Field, PageHeader, Pane
 import { timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 
-import { HostUnlockDialog } from '@/components/HostTerminalDock';
+import { PasswordConfirmDialog } from '@/components/password-confirm-dialog';
+import { postJSON, unlockHostWithPasskey } from '@/lib/passkeys';
 import AppLayout from '@/layouts/AppLayout';
 
 type LastRun = {
@@ -155,11 +156,15 @@ export default function CronJobs({ jobs, passkey }: Props) {
             )}
 
             {retry && (
-                <HostUnlockDialog
-                    user=""
-                    passkey={passkey}
+                <PasswordConfirmDialog
+                    action={{
+                        title: t.shell.hostTerminal,
+                        confirm: t.shell.openTerminal,
+                        onConfirm: (password) => postJSON('/host-terminal/unlock', { password }),
+                        onPasskey: passkey ? unlockHostWithPasskey : undefined,
+                    }}
                     onClose={() => setRetry(null)}
-                    onUnlocked={() => {
+                    onComplete={() => {
                         const again = retry;
                         setRetry(null);
                         again();
