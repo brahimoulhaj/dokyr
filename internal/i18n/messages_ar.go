@@ -434,5 +434,10 @@ func init() {
 		"from_name must be at most 100 characters, without < > or quotes":                                                               "يجب ألا يتجاوز from_name مئة حرف، بلا < > أو علامات اقتباس",
 		"this address is an alias of %s: send as that mailbox":                                                                          "هذا العنوان اسم بديل لـ %s: أرسل من ذلك الصندوق",
 		"name the device or app, in at most 64 characters":                                                                              "سمِّ الجهاز أو التطبيق، في 64 حرفًا على الأكثر",
+		"PowerDNS is not configured":                                                                                                    "لم يتم إعداد PowerDNS",
+		"enabled is required":                                                                                                           "الحقل enabled مطلوب",
+		"PowerDNS is busy":                                                                                                              "PowerDNS مشغول",
+		"PowerDNS is not running":                                                                                                       "PowerDNS لا يعمل",
+		"enter a valid domain":                                                                                                          "أدخل اسم نطاق صالحًا",
 	}
 }
