@@ -19,6 +19,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/hostmetrics"
 	"app/internal/mail"
+	"app/internal/mcpapi"
 	"app/internal/objectstore"
 	"app/internal/proxy"
 	"app/internal/registry"
@@ -37,6 +38,7 @@ type Updater interface {
 }
 
 type Services struct {
+	SettingsAPI       *mcpapi.Server
 	MCP               http.Handler
 	MCPPublicURL      string
 	HostTerminalImage string
@@ -77,7 +79,8 @@ func New(env *config.Env, app *laravel.App) Services {
 		svc.HostTerminalImage = cfg.Proxy.Image
 	}
 	svc.MCPPublicURL = env.String("APP_URL", "")
-	svc.MCP = svc.MCPHandler(st, svc.MCPPublicURL, store.BuildLimits{CPUs: cfg.BuildCPUs, MemoryMB: cfg.BuildMemoryMB, Concurrent: cfg.MaxBuilds})
+	svc.SettingsAPI = svc.PanelAPI(st, svc.MCPPublicURL, store.BuildLimits{CPUs: cfg.BuildCPUs, MemoryMB: cfg.BuildMemoryMB, Concurrent: cfg.MaxBuilds})
+	svc.MCP = svc.SettingsAPI.Handler()
 	return svc
 }
 

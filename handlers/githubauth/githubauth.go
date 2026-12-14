@@ -105,9 +105,15 @@ func Start(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if cfg.ClientID == "" || cfg.ClientSecret == "" {
+		if in.Link && canSetup(r) {
+			return startSetup(r, origin, userID)
+		}
 		return web.JSON(map[string]string{"message": "GitHub sign-in is not configured"}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
+	return web.JSON(map[string]string{"url": authorizeURL(r, origin, userID, cfg)}).WithHeader("Cache-Control", "no-store")
+}
+func authorizeURL(r *web.Request, origin, userID string, cfg store.GitHubLoginConfig) string {
 	state := auth.NewToken()
 	verifier := auth.NewToken()
 	r.Session().Put(sessionKey, loginFlow{
@@ -128,9 +134,8 @@ func Start(r *web.Request) *web.Response {
 		"code_challenge_method": {"S256"},
 	}
 
-	return web.JSON(map[string]string{
-		"url": "https://github.com/login/oauth/authorize?" + q.Encode(),
-	}).WithHeader("Cache-Control", "no-store")
+	return "https://github.com/login/oauth/authorize?" + q.Encode()
+
 }
 
 func Callback(r *web.Request) *web.Response {

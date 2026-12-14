@@ -133,6 +133,7 @@ if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<EOF
 APP_ENV=production
 APP_URL=$PUBLIC_URL
+SESSION_DRIVER=database
 SESSION_TABLE=web_sessions
 DATABASE_URL=sqlite:$DATA_DIR/panel.db
 @@PREFIX@@PUBLIC_URL=$PUBLIC_URL

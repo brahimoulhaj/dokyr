@@ -1,5 +1,5 @@
 import { EnvironmentEditor } from '../apps/Environment';
-import { DatabaseStatus, NewDatabaseSheet, type EngineOption } from '../databases/Index';
+import { DatabaseStatus, NewDatabaseSheet, type EngineOption } from '@/components/database-controls';
 import { AppList } from './AppList';
 import { RoutingBoard, type Route, type Group } from './RoutingBoard';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';

@@ -8,7 +8,7 @@ import { Button, CheckOption, Empty, ErrorNote, Field, Panel, PageHeader } from 
 import { dateTime, formatBytes, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { requestJob } from '@/lib/json';
-import { DatabaseSelect } from './databases/Index';
+import { DatabaseSelect } from '@/components/database-controls';
 import AppLayout from '@/layouts/AppLayout';
 type Props = {
     backup: PanelBackup;

@@ -3,7 +3,7 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
 import { ActionsMenu } from '@/components/actions-menu';
-import { DatabaseSelect } from './Index';
+import { DatabaseSelect, DatabaseStatus } from '@/components/database-controls';
 import { ConfirmDialog, ConfirmModal } from '@/components/confirm-dialog';
 import { Sheet, SheetActions } from '@/components/sheet';
 import {
@@ -28,7 +28,6 @@ import { useCan } from '@/lib/can';
 
 import { useT } from '@/lib/i18n';
 import { useLiveData } from '@/lib/overview-metrics';
-import { DatabaseStatus } from '@/pages/databases/Index';
 import type { SharedProps } from '@/types';
 
 const databaseTabs = ['overview', 'access', 'connection', 'backups', 'logs', 'metrics', 'settings'] as const;

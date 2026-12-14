@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"go.laravel.com/inertia"
+	"go.laravel.com/str"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -24,7 +25,6 @@ import (
 	"app/internal/store"
 	"app/models"
 	"app/services"
-	"app/support/authflow"
 	"app/teams"
 )
 
@@ -101,23 +101,6 @@ const orgNameMessage = "the name must have 1 to 80 characters"
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`)
 
-// slugFor turns a name into lower case letters, digits and single hyphens.
-func slugFor(name string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(name) {
-		switch {
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		case !dash && b.Len() > 0:
-			b.WriteByte('-')
-			dash = true
-		}
-	}
-	return strings.TrimSuffix(b.String(), "-")
-}
-
 const channelNameMessage = "enter a name of at most 64 characters"
 
 type ChannelInput struct {
@@ -144,10 +127,6 @@ func isOwner(r *web.Request) bool {
 }
 
 func Show(r *web.Request) *web.Response {
-	st := services.Store(r)
-	user := models.CurrentUser(r)
-	team := teams.FromContext(r)
-
 	tab := strings.TrimSpace(r.URL.Query().Get("tab"))
 	if tab == "" {
 		tab = "general"
@@ -156,152 +135,7 @@ func Show(r *web.Request) *web.Response {
 		tab = "general"
 	}
 
-	panelDomain, _, err := st.GetSetting(r, store.SettingPanelDomain)
-	if err != nil {
-		return web.Fail(err)
-	}
-	acmeEmail, _, err := st.GetSetting(r, store.SettingACMEEmail)
-	if err != nil {
-		return web.Fail(err)
-	}
-	updateAutoRaw, _, err := st.GetSetting(r, store.SettingUpdateAuto)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	buildLimits, err := st.GetBuildLimits(r, store.BuildLimits{Concurrent: 1})
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	var rpID string
-	if origin, err := authflow.Origin(r); err == nil {
-		if parsed, perr := url.Parse(origin); perr == nil {
-			rpID = parsed.Hostname()
-		}
-	}
-	rawPasskeys, err := st.Passkeys(r, user.ID, rpID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	passkeys := make([]inertia.Props, len(rawPasskeys))
-	for i, pk := range rawPasskeys {
-		passkeys[i] = inertia.Props{
-			"id":           pk.ID,
-			"name":         pk.Name,
-			"last_used_at": pk.LastUsedAt,
-			"created_at":   pk.CreatedAt,
-		}
-	}
-
-	ghIdentity, err := st.GitHubIdentity(r, user.ID)
-	if err != nil {
-		return web.Fail(err)
-	}
-	var githubLogin any
-	if ghIdentity != nil {
-		githubLogin = inertia.Props{
-			"login":      ghIdentity.Login,
-			"created_at": ghIdentity.CreatedAt,
-		}
-	}
-
-	users := []inertia.Props{}
-	invites := []inertia.Props{}
-	if isOwner(r) {
-		rawUsers, err := st.ListUsers(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		for _, u := range rawUsers {
-			users = append(users, inertia.Props{
-				"id":         u.ID,
-				"email":      u.Email,
-				"role":       u.Role,
-				"created_at": u.CreatedAt,
-			})
-		}
-		rawInvites, err := st.ListInvites(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		for _, inv := range rawInvites {
-			invites = append(invites, inertia.Props{
-				"id":         inv.ID,
-				"email":      inv.Email,
-				"role":       inv.Role,
-				"expires_at": inv.ExpiresAt,
-				"created_at": inv.CreatedAt,
-			})
-		}
-	}
-
-	orgs := []inertia.Props{}
-	if team != nil {
-		for _, o := range team.Orgs {
-			orgs = append(orgs, inertia.Props{
-				"id":     o.ID,
-				"name":   o.Name,
-				"slug":   o.Slug,
-				"status": o.Status,
-			})
-		}
-	}
-
-	s3Conns, err := st.ListS3Connections(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	rawChannels, err := st.ListNotificationChannels(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	channels := make([]inertia.Props, len(rawChannels))
-	for i, ch := range rawChannels {
-		channels[i] = inertia.Props{
-			"id":         ch.ID,
-			"name":       ch.Name,
-			"kind":       ch.Kind,
-			"last_error": ch.LastError,
-			"created_at": ch.CreatedAt,
-		}
-	}
-
-	rawRules, err := st.ListAlertRules(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	rules := make([]inertia.Props, len(rawRules))
-	for i, rl := range rawRules {
-		rules[i] = inertia.Props{
-			"id":         rl.ID,
-			"event":      rl.Event,
-			"channel_id": rl.ChannelID,
-			"enabled":    rl.Enabled,
-		}
-	}
-
-	createdInvite, _ := r.Session().Pull[string](createdInviteSessionKey)
-
-	return inertia.Render("Settings", inertia.Props{
-		"tab": tab,
-		"general": inertia.Props{
-			"panel_domain": panelDomain,
-			"acme_email":   acmeEmail,
-			"update_auto":  updateAutoRaw == "true",
-		},
-		"builds":         buildLimits,
-		"passkeys":       passkeys,
-		"github":         githubLogin,
-		"users":          users,
-		"invites":        invites,
-		"created_invite": createdInvite,
-		"orgs":           orgs,
-		"s3_connections": s3Conns,
-		"channels":       channels,
-		"alert_rules":    rules,
-	})
+	return inertia.Render("Settings", inertia.Props{"tab": tab})
 }
 
 func UpdateGeneral(r *web.Request) *web.Response {
@@ -451,22 +285,41 @@ func CreateOrg(r *web.Request) *web.Response {
 	if name == "" {
 		return web.Invalid("name", orgNameMessage)
 	}
-	slug := strings.TrimSpace(form.Slug)
-	if slug == "" {
-		slug = slugFor(name)
-	}
-	if !slugPattern.MatchString(slug) {
+	base := strings.TrimSpace(form.Slug)
+	auto := base == ""
+	if auto {
+		base = str.Slug(str.ASCII(name))
+		if base == "" {
+			base = "team"
+		}
+	} else if !slugPattern.MatchString(base) {
 		return web.Invalid("slug", "the slug must be 1 to 40 lower case letters, digits and hyphens")
 	}
-
+	st := services.Store(r)
 	user := models.CurrentUser(r)
-	if _, err := services.Store(r).CreateOrganization(r, name, slug, user.ID); errors.Is(err, store.ErrConflict) {
-		return web.Invalid("slug", "a team already uses this slug")
-	} else if err != nil {
-		return web.Fail(err)
+	// Let the unique index arbitrate simultaneous creations.
+	for attempt := 1; attempt <= 100; attempt++ {
+		suffix := ""
+		if attempt > 1 {
+			suffix = fmt.Sprintf("-%d", attempt)
+		}
+		slug := strings.TrimRight(base[:min(len(base), 40-len(suffix))], "-") + suffix
+		org, err := st.CreateOrganization(r, name, slug, user.ID)
+		if errors.Is(err, store.ErrConflict) {
+			if !auto {
+				return web.Invalid("slug", "a team already uses this slug")
+			}
+			continue
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+		if r.URL.Path == "/settings/data/orgs" {
+			return web.JSON(map[string]string{"id": org.ID, "name": org.Name, "slug": org.Slug}).WithStatus(http.StatusCreated)
+		}
+		return web.Redirect("/settings?tab=teams")
 	}
-
-	return web.Redirect("/settings?tab=teams")
+	return web.Invalid("name", "Please choose a more distinctive team name.")
 }
 
 func DestroyPasskey(r *web.Request) *web.Response {

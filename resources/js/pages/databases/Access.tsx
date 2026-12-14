@@ -6,7 +6,7 @@ import { Sheet, SheetActions } from '@/components/sheet';
 import { Badge, Button, Empty, ErrorNote, Field, Panel } from '@/components/ui';
 import { useCan } from '@/lib/can';
 import { useT } from '@/lib/i18n';
-import { DatabaseSelect } from './Index';
+import { DatabaseSelect } from '@/components/database-controls';
 import type { DBInstance as DatabaseInstance } from './Show';
 type DatabaseAccessLevel = 'none' | 'read_only' | 'read_write' | 'full';
 type DatabaseUser = { id: string; name: string; initial: boolean; external: boolean };

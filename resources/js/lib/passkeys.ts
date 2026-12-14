@@ -96,3 +96,52 @@ export async function confirmWithPasskey(): Promise<void> {
     const payload = await assertPasskey('/auth/passkeys/confirm/begin', 'Passkey confirmation was cancelled.');
     await postJSON('/auth/passkeys/confirm/finish', payload);
 }
+
+type CreationJSON = Omit<PublicKeyCredentialCreationOptions, 'challenge' | 'user' | 'excludeCredentials'> & {
+    challenge: string;
+    user: Omit<PublicKeyCredentialUserEntity, 'id'> & { id: string };
+    excludeCredentials?: DescriptorJSON[];
+};
+function credentialJSON(credential: PublicKeyCredential) {
+    const response = credential.response;
+    const shared = { clientDataJSON: encode(response.clientDataJSON) };
+    return {
+        id: credential.id,
+        rawId: encode(credential.rawId),
+        type: credential.type,
+        authenticatorAttachment: credential.authenticatorAttachment,
+        clientExtensionResults: credential.getClientExtensionResults(),
+        response:
+            response instanceof AuthenticatorAttestationResponse
+                ? {
+                      ...shared,
+                      attestationObject: encode(response.attestationObject),
+                      transports: response.getTransports?.() ?? [],
+                  }
+                : {
+                      ...shared,
+                      authenticatorData: encode((response as AuthenticatorAssertionResponse).authenticatorData),
+                      signature: encode((response as AuthenticatorAssertionResponse).signature),
+                      userHandle: (response as AuthenticatorAssertionResponse).userHandle
+                          ? encode((response as AuthenticatorAssertionResponse).userHandle!)
+                          : null,
+                  },
+    };
+}
+
+export async function registerPasskey(name: string, password: string) {
+    const { publicKey: options } = await postJSON<{ publicKey: CreationJSON }>(
+        '/settings/data/auth/passkeys/register/begin',
+        { name, password },
+    );
+    const credential = (await navigator.credentials.create({
+        publicKey: {
+            ...options,
+            challenge: decode(options.challenge),
+            user: { ...options.user, id: decode(options.user.id) },
+            excludeCredentials: options.excludeCredentials?.map((c) => ({ ...c, id: decode(c.id) })),
+        },
+    })) as PublicKeyCredential | null;
+    if (!credential) throw new Error('Passkey creation was cancelled.');
+    await postJSON('/settings/data/auth/passkeys/register/finish', credentialJSON(credential));
+}

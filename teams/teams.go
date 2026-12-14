@@ -126,7 +126,7 @@ func allowed(r *web.Request, team *Team) *web.Response {
 // which maintainers may always revoke for themselves.
 func selfOwned(r *web.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/tokens/") ||
-		strings.HasPrefix(r.URL.Path, "/settings/passkeys/") ||
+		strings.HasPrefix(r.URL.Path, "/settings/data/auth/") || strings.HasPrefix(r.URL.Path, "/settings/passkeys/") ||
 		strings.HasSuffix(r.URL.Path, "/deploy-hook")
 }
 

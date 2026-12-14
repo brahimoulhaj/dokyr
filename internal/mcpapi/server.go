@@ -9,6 +9,7 @@ import (
 	"app/internal/database"
 	"app/internal/gitsource"
 	"app/internal/mail"
+	"app/internal/notify"
 	"app/internal/storage"
 	"app/internal/store"
 	"context"
@@ -19,6 +20,9 @@ import (
 )
 
 type Server struct {
+	loginFlows    loginFlows
+	notifier      *notify.Service
+	hostAvailable bool
 	weakPasswords bool
 	// multiTenant: the panel is shared by organisations that must not reach the server
 	// itself (see scope.go). Off, everything works as for one company.

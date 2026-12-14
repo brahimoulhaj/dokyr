@@ -1,6 +1,8 @@
 package services
 
 import (
+	"app/internal/notify"
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -13,6 +15,9 @@ import (
 // MCPHandler wires the v0.44 tool API to the same runtime as the Laravel handlers.
 // Its private mux is only reachable through bearer-authenticated MCP requests.
 func (s *Services) MCPHandler(st *store.Store, publicURL string, limits store.BuildLimits) http.Handler {
+	return s.PanelAPI(st, publicURL, limits).Handler()
+}
+func (s *Services) PanelAPI(st *store.Store, publicURL string, limits store.BuildLimits) *mcpapi.Server {
 	server := mcpapi.New(st, account.New(st), slog.Default(), brand.Version)
 	server.SetMultiTenant(s.MultiTenant)
 	server.SetAuthPublicURL(publicURL)
@@ -50,5 +55,6 @@ func (s *Services) MCPHandler(st *store.Store, publicURL string, limits store.Bu
 		server.SetRegistryChecker(s.Executor)
 	}
 	server.SetUpdater(s.Updater)
-	return server.Handler()
+	server.ConfigureSettings(notify.New(context.Background(), st, slog.Default(), nil), s.HostTerminalImage != "")
+	return server
 }

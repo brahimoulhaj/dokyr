@@ -170,3 +170,40 @@ func TestGitHubLinkingRequiresCurrentPassword(t *testing.T) {
 		t.Fatalf("expected linked GitHub identity, got %+v err=%v", identity, err)
 	}
 }
+
+func TestSettingsGitHubSetup(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	st := services.Store(client.Context())
+	if err := st.SetSetting(client.Context(), store.SettingPanelDomain, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	logIn(client, user.Email)
+	start := client.PostJSON("/api/auth/github/start", map[string]any{"link": true, "password": "password"}).AssertOK()
+	var info struct {
+		Action   string `json:"action_url"`
+		Manifest string `json:"manifest"`
+	}
+	if err := json.Unmarshal([]byte(start.Body), &info); err != nil {
+		t.Fatal(err)
+	}
+	action, err := url.Parse(info.Action)
+	if err != nil || action.Host != "github.com" || action.Query().Get("state") == "" || !strings.Contains(info.Manifest, "https://example.com"+githubauth.SetupCallbackPath) {
+		t.Fatal("missing GitHub setup redirect or state")
+	}
+	prev := githubauth.HTTPClient
+	t.Cleanup(func() { githubauth.HTTPClient = prev })
+	githubauth.HTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.github.com/app-manifests/test-code/conversions" || r.Method != "POST" {
+			t.Fatal("unexpected manifest exchange")
+		}
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(`{"id":42,"client_id":"app-id","client_secret":"test-secret"}`))}, nil
+	})}
+	callback := githubauth.SetupCallbackPath + "?code=test-code&state=" + url.QueryEscape(action.Query().Get("state"))
+	client.WithoutRedirects().Get(callback).AssertStatus(302)
+	cfg, err := st.GitHubLoginConfig(client.Context())
+	if err != nil || cfg.ClientID != "app-id" {
+		t.Fatal("GitHub setup did not persist credentials")
+	}
+	client.WithoutRedirects().Get(callback).AssertRedirect("/settings?tab=security&auth_error=github")
+}

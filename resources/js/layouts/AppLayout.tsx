@@ -1,3 +1,4 @@
+import { Toaster } from '@yusufceng1z/ding-react';
 import { listen, usePanelStream } from '@/lib/live';
 import { Link, usePage, router } from '@inertiajs/react';
 import { TerminalWindow } from '@phosphor-icons/react/dist/csr/TerminalWindow';
@@ -222,6 +223,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     }}
                 />
             )}
+            <Toaster position="bottom-center" />
             <DeployToasts
                 key={auth.team?.id}
                 deployments={queue?.deployments}
