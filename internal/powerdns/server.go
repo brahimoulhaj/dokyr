@@ -23,7 +23,8 @@ const Image = "powerdns/pdns-auth-50:latest"
 const Resource = "powerdns"
 
 type Status struct {
-	Enabled bool   `json:"enabled"`
+	Enabled bool   `json:"enabled"` // API ready for zone management
+	Running bool   `json:"running"`
 	Step    string `json:"step,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
@@ -61,8 +62,14 @@ func (s *Server) Status(ctx context.Context) Status {
 	c, err := s.inspect(ctx)
 	if err != nil {
 		st.Error = err.Error()
-	} else {
-		st.Enabled = c.Running
+	} else if c.Running {
+		st.Running = true
+		if _, err := s.Zones(ctx); err != nil {
+			st.Error = err.Error()
+		} else {
+			st.Enabled = true
+			st.Error = ""
+		}
 	}
 	return st
 }
@@ -107,7 +114,7 @@ func (s *Server) apply(ctx context.Context, enable bool) error {
 		return nil
 	}
 	if c.Running {
-		return nil
+		return s.waitReady(ctx)
 	}
 	if err = s.ex.PullImage(ctx, Image, nil, nil); err != nil {
 		return err
@@ -137,15 +144,22 @@ func (s *Server) apply(ctx context.Context, enable bool) error {
 	if err = s.ex.StartContainer(ctx, id); err != nil {
 		return err
 	}
+	return s.waitReady(ctx)
+}
+
+func (s *Server) waitReady(ctx context.Context) error {
+	s.mu.Lock()
+	s.step = "Checking the PowerDNS API"
+	s.mu.Unlock()
 	ready, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	for {
-		if _, err = s.Zones(ready); err == nil {
+		if _, err := s.Zones(ready); err == nil {
 			return nil
 		}
 		select {
 		case <-ready.Done():
-			return fmt.Errorf("PowerDNS API did not become ready: %w", err)
+			return fmt.Errorf("PowerDNS API did not become ready: %w", ready.Err())
 		case <-time.After(time.Second):
 		}
 	}

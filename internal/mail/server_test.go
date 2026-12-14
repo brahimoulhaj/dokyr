@@ -295,7 +295,7 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if !ok || op.Action != ActionDisable || op.Running || op.Error != "" || op.FinishedAt == nil {
 		t.Fatalf("operation = %+v", op)
 	}
-	log := fmt.Sprint(s.OperationLog())
+	log := fmt.Sprint(s.OperationLog(op.ID))
 	if !strings.Contains(log, "Removing the container p-mail") || !strings.Contains(log, "The mail server is off") {
 		t.Fatalf("log = %s", log)
 	}
@@ -304,7 +304,7 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if err := s.Apply(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(s.OperationLog()); got != 3 {
+	if got := len(s.OperationLog(op.ID)); got != 3 {
 		t.Fatalf("log has %d lines after a plain Apply", got)
 	}
 
@@ -320,5 +320,37 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	}
 	if op, _ := s.Operation(); op.Action != ActionInstall || op.Running || !strings.Contains(op.Error, "not managed by this panel") {
 		t.Fatalf("operation = %+v", op)
+	}
+}
+
+func TestRunRetryAndSupersededAction(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.Default(), Name: "p-mail", ConfigVolume: "etc", DataVolume: "data"})
+	ctx := t.Context()
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, "mail.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected occupied name")
+	}
+	first, ok := s.Operation()
+	if !ok || first.Action != ActionInstall || first.Error == "" {
+		t.Fatal(first)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected retry failure")
+	}
+	retry, _ := s.Operation()
+	if retry.ID == first.ID || retry.Action != ActionInstall || retry.Error == "" || s.OperationLog(first.ID) != nil {
+		t.Fatal(retry)
+	}
+	if err := s.Run(ctx, ActionDisable); err == nil {
+		t.Fatal("disabled an enabled server")
+	}
+	if op, _ := s.Operation(); op.ID != retry.ID {
+		t.Fatal("stale action replaced operation")
 	}
 }

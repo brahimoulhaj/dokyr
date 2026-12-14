@@ -19,11 +19,12 @@ export function PowerDNSPanel() {
     },
   })
   const failure = change.error?.message ?? error?.message ?? data?.error
-  return <Panel title="PowerDNS" actions={data?.enabled
-    ? <ConfirmDialog label="Disable" title="Stop PowerDNS?" message="Delegated domains may stop resolving. Move them to another provider first. Zone data will be kept." confirm="Disable" pending={change.isPending} onConfirm={() => change.mutate(false)} />
-    : <Button disabled={!data || !!data.step || change.isPending} onClick={() => change.mutate(true)}>Enable PowerDNS</Button>}>
+  return <Panel title="PowerDNS" actions={<div className="flex flex-wrap gap-2">
+    {data?.running && <ConfirmDialog label="Disable" title="Stop PowerDNS?" message="Delegated domains may stop resolving. Move them to another provider first. Zone data will be kept." confirm="Disable" pending={change.isPending} onConfirm={() => change.mutate(false)} />}
+    {!data?.enabled && <Button disabled={!data || !!data.step || change.isPending} onClick={() => change.mutate(true)}>{data?.running ? 'Retry connection' : 'Enable PowerDNS'}</Button>}
+  </div>}>
     <div className="space-y-2 p-4 text-sm text-muted">
-      <p className="text-fg">{data?.step ?? (data?.enabled ? 'Running' : 'Disabled')}</p>
+      <p className="text-fg">{data?.step ?? (data?.enabled ? 'Running' : data?.running ? 'Running · API unavailable' : 'Disabled')}</p>
       <p>Host authoritative DNS on this server. Enabling pulls the image in the background and publishes TCP and UDP port 53. Choose which domains to manage individually.</p>
       {failure && <ErrorNote>{failure}</ErrorNote>}
     </div>
@@ -83,7 +84,7 @@ export function ZonePanel({ name, mail }: { name: string; mail: boolean }) {
       <ul className="divide-y divide-line">{sets.map(set => <li key={set.name + set.type} className="flex flex-wrap items-center gap-3 p-4 text-sm">
         <div className="min-w-0 flex-1 space-y-1 break-all" dir="ltr">
           <p>{set.name} <span className="text-accent">{set.type}</span> <span className="text-xs text-muted">TTL {set.ttl}</span></p>
-          {set.records.map(r => <p className="text-xs text-muted" key={r.content}>{r.content}</p>)}
+          {set.records.map(r => <p className="text-xs text-muted" key={r.content}>{r.disabled && <span className="text-warn">Disabled · </span>}{r.content}</p>)}
         </div>
         {types.includes(set.type) && <>
           <Button variant="ghost" onClick={() => { save.reset(); setDraft(set) }}>Edit</Button>
@@ -104,12 +105,14 @@ function RecordForm({ name, initial, sets, pending, error, submit }: {
   const [type, setType] = useState(initial.type)
   const [ttl, setTTL] = useState(initial.ttl)
   const [values, setValues] = useState(initial.records.map(r => r.content).join('\n'))
+  const [disabled, setDisabled] = useState(() => new Set(initial.records.filter(r => r.disabled).map(r => r.content)))
+  const contents = [...new Set(values.split('\n').map(line => line.trim()).filter(Boolean))]
   const h = host.trim().toLowerCase()
   const fqdn = h === '@' || h === name ? name + '.' : h.endsWith('.') ? h : h.endsWith('.' + name) ? h + '.' : h + '.' + name + '.'
   const duplicate = !initial.name && sets.some(s => s.name === fqdn && s.type === type)
   return <form className="space-y-5 p-5" onSubmit={e => {
     e.preventDefault()
-    const records = values.trim().split('\n').map(content => ({ content: content.trim(), disabled: false }))
+    const records = contents.map(content => ({ content, disabled: disabled.has(content) }))
     submit({ name: fqdn, type, ttl, records })
   }}>
     <Field name="host" label="Name" hint="@ for the domain, or a subdomain such as www" value={host} disabled={!!initial.name} required onChange={e => setHost(e.target.value)} />
@@ -118,6 +121,15 @@ function RecordForm({ name, initial, sets, pending, error, submit }: {
     </select></label>
     <Field name="ttl" label="TTL in seconds" type="number" min={1} required value={ttl} onChange={e => setTTL(Number(e.target.value))} />
     <label className="block text-sm">Values in DNS format, one per line<textarea dir="ltr" className="mt-2 block w-full border border-line bg-bg p-2" rows={5} placeholder={hints[type]} required value={values} onChange={e => setValues(e.target.value)} /></label>
+    {contents.map(content => <label key={content} className="flex items-center gap-2 text-xs">
+      <input type="checkbox" checked={disabled.has(content)} onChange={e => {
+        const next = new Set(disabled)
+        if (e.target.checked) next.add(content)
+        else next.delete(content)
+        setDisabled(next)
+      }} />
+      Disable <span dir="ltr" className="break-all">{content}</span>
+    </label>)}
     {duplicate && <ErrorNote>Edit the existing record set to add another value.</ErrorNote>}
     {error && <ErrorNote>{error.message}</ErrorNote>}
     <SheetActions><Button disabled={pending || duplicate || !values.trim()}>Save records</Button></SheetActions>

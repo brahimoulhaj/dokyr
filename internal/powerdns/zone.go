@@ -117,6 +117,7 @@ func mailChanges(name string, z Zone, records []mail.Record) (Zone, []string) {
 		value := mailValue(r)
 		set := Set{Name: host, Type: r.Type, TTL: 300, Change: "REPLACE"}
 		found, conflict := false, false
+		matches := 0
 		for _, old := range z.Sets {
 			if old.Name != host {
 				continue
@@ -128,13 +129,14 @@ func mailChanges(name string, z Zone, records []mail.Record) (Zone, []string) {
 				continue
 			}
 			set.TTL = old.TTL
-			set.Records = append(set.Records, old.Records...)
 			for _, rec := range old.Records {
-				if rec.Disabled {
+				if rec.Content == value {
+					matches++
+					found = found || !rec.Disabled
 					continue
 				}
-				if rec.Content == value {
-					found = true
+				set.Records = append(set.Records, rec)
+				if rec.Disabled {
 					continue
 				}
 				if r.Type != "TXT" || host != name+"." || strings.HasPrefix(strings.ToLower(rec.Content), `"v=spf1`) {
@@ -142,11 +144,11 @@ func mailChanges(name string, z Zone, records []mail.Record) (Zone, []string) {
 				}
 			}
 		}
-		if found {
-			continue
-		}
 		if conflict {
 			conflicts = append(conflicts, host+" "+r.Type)
+			continue
+		}
+		if found && matches == 1 {
 			continue
 		}
 		set.Records = append(set.Records, Record{Content: value})

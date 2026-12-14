@@ -1,6 +1,6 @@
 # Design: mail for every domain on the server
 
-Status: milestones 1 and 2 built, plus forwards, forward-only domains, the webmail, SMTP for apps, domain proof by MX, a relay, the queue page, a forwarded-mail sender rewrite and a sending limit (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
+Status: milestones 1 and 2 built, plus forwards, forward-only domains, the webmail, SMTP for apps, domain proof by MX and claim-specific TXT, a relay, the queue page, a forwarded-mail sender rewrite and a sending limit (internal/mail, /api/mail, the Mail page, Send mail on an app). Builds on [multi-tenant.md](multi-tenant.md): each mail domain and
 mailbox belongs to one organisation.
 
 ## Goal
@@ -165,7 +165,7 @@ disabled; its mail stays.
   reused) and an app password, with host, port and the `SMTP_*` variables to copy.
 3. **Organisations**: domain ownership proof (built: on a multi-tenant panel a domain
    added by someone other than a platform admin is *pending*, kept in the panel only,
-   until "Verify" finds its MX record on the mail host; then it goes on the server. A
+   until "Verify" finds both the expected MX and the TXT value for this claim; then it goes on the server. A
    name left unproven 7 days can be added by another team). Left: Stalwart tenants,
    limits per plan, suspension.
 4. **Deliverability and extras**. Built:

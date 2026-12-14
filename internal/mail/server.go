@@ -121,6 +121,8 @@ func (s *Server) clientLocked(user, secret string) *Client {
 
 // Install turns the server on with its hostname; Apply then sets it up.
 func (s *Server) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return cfg, err
@@ -140,6 +142,8 @@ func (s *Server) Install(ctx context.Context, hostname string) (store.MailServer
 
 // Disable stops the server; its volumes, and so the mail, stay.
 func (s *Server) Disable(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
@@ -160,11 +164,27 @@ func randomSecret() (string, error) {
 // first start in bootstrap mode, first setup, restart as itself, the submission
 // listener, the certificate. Each step is saved, so a failed Apply goes on from there.
 func (s *Server) Apply(ctx context.Context) error {
+	return s.Run(ctx, "")
+}
+
+// Run chooses and completes the operation under the same lock as the settings
+// writers. Reconciliation without a requested action still exposes setup retries.
+func (s *Server) Run(ctx context.Context, action string) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
+	}
+	if action != "" && (action == ActionDisable) == cfg.Enabled {
+		return errors.New("mail action superseded by newer settings")
+	}
+	if cfg.Enabled && cfg.Status == store.MailInstalling {
+		action = ActionInstall
+	}
+	if action != "" {
+		s.begin(action)
+		defer func() { s.finish(action, err) }()
 	}
 	err = s.apply(ctx, &cfg)
 	if !cfg.Enabled {
@@ -172,7 +192,7 @@ func (s *Server) Apply(ctx context.Context) error {
 	}
 	status, msg := store.MailReady, ""
 	switch {
-	case err != nil && cfg.AdminUser == "":
+	case err != nil && (cfg.AdminUser == "" || cfg.Status == store.MailInstalling):
 		status, msg = store.MailInstalling, err.Error()
 	case err != nil:
 		status, msg = store.MailFailed, err.Error()
@@ -525,15 +545,9 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var lastErr string
-	for first := true; ; first = false {
+	for {
 		applyCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		var err error
-		if first && s.installing(applyCtx) {
-			// The panel restarted during an install: it goes on, in view.
-			err = s.Run(applyCtx, ActionInstall)
-		} else {
-			err = s.Apply(applyCtx)
-		}
+		err := s.Apply(applyCtx)
 		cancel()
 		switch {
 		case ctx.Err() != nil:
@@ -550,11 +564,6 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
-}
-
-func (s *Server) installing(ctx context.Context) bool {
-	cfg, err := s.opts.Store.GetMailServer(ctx)
-	return err == nil && cfg.Enabled && cfg.Status == store.MailInstalling
 }
 
 // SetRelay saves the relay outgoing mail goes through (an empty Host: none); Apply sets

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { useCan } from './roles'
 
-export type DNSStatus = { enabled: boolean; step?: string; error?: string }
+export type DNSStatus = { enabled: boolean; running: boolean; step?: string; error?: string }
 export const dnsPath = '/platform/dns'
 export const statusKey = ['powerdns', 'status'] as const
 export const zoneKey = ['powerdns', 'zones'] as const

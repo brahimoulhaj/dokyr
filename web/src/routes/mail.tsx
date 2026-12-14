@@ -575,7 +575,7 @@ function Domain({ domain }: { domain: MailDomain }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as MailSearch
-  // A domain waiting for its MX record has only that record to show.
+  // A pending domain shows only its proof records.
   const views = domain.pending ? (['dns'] as DomainView[]) : domainViews.filter((v) => !(domain.forward_only && v === 'mailboxes'))
   const fallback: DomainView = domain.pending ? 'dns' : domain.forward_only ? 'forwards' : 'mailboxes'
   const view: DomainView = search.view && views.includes(search.view) ? search.view : fallback

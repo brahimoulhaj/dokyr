@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -44,14 +43,6 @@ type operations struct {
 	held bool // an Apply runs for op
 }
 
-// Run applies the settings as one operation the panel shows with its log.
-func (s *Server) Run(ctx context.Context, action string) error {
-	s.begin(action)
-	err := s.Apply(ctx)
-	s.finish(action, err)
-	return err
-}
-
 // Operation is the last operation, if there was one since the panel started.
 func (s *Server) Operation() (Operation, bool) {
 	s.ops.mu.Lock()
@@ -67,9 +58,12 @@ func (s *Server) Operation() (Operation, bool) {
 }
 
 // OperationLog is the last operation's log.
-func (s *Server) OperationLog() []LogLine {
+func (s *Server) OperationLog(id string) []LogLine {
 	s.ops.mu.Lock()
 	defer s.ops.mu.Unlock()
+	if s.ops.op == nil || s.ops.op.ID != id {
+		return nil
+	}
 	return append([]LogLine(nil), s.ops.log...)
 }
 

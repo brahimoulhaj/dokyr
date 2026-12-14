@@ -24,7 +24,7 @@ export const mailOperationQuery = {
   queryKey: mailOperationKey,
   queryFn: () => api<MailOperation | null>('/mail/server/operation'),
   retry: false,
-  refetchInterval: (q: { state: { data?: MailOperation | null } }) => (q.state.data?.running ? 1500 : false),
+  refetchInterval: (q: { state: { data?: MailOperation | null } }) => (q.state.data?.running ? 1500 : 5000),
 }
 
 /** Shows a just-started operation's toast at once, without waiting for a poll. */
@@ -115,7 +115,8 @@ export function MailOperationLog({ open: openFirst = false }: { open?: boolean }
   const running = !!op?.running
   const log = useQuery({
     queryKey: [...mailOperationKey, 'log', op?.id],
-    queryFn: () => api<LogLine[]>('/mail/server/operation/log'),
+    queryFn: () => api<LogLine[]>('/mail/server/operation/log?id=' + encodeURIComponent(op?.id ?? '')),
+    retry: false,
     enabled: open && !!op,
     refetchInterval: running ? 1500 : false,
   })
@@ -137,7 +138,7 @@ export function MailOperationLog({ open: openFirst = false }: { open?: boolean }
       </p>
       {open && (
         <pre ref={box} dir="ltr" aria-live="polite" className="max-h-80 overflow-auto border-t border-line bg-bg px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-          {log.data?.length
+          {log.error ? log.error.message : log.data?.length
             ? log.data.map((l, i) => (
                 <div key={i}>
                   <span className="text-muted select-none">{time.format(new Date(l.at))}  </span>

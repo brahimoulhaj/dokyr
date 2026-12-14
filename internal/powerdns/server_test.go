@@ -1,6 +1,7 @@
 package powerdns
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -125,5 +126,55 @@ func TestMailSync(t *testing.T) {
 	}
 	if other, _ := mailChanges("elsewhere.test", Zone{}, records); len(other.Sets) != 0 {
 		t.Fatal("cross-zone write")
+	}
+}
+
+func TestMailSPFReplacement(t *testing.T) {
+	const value = `"v=spf1 mx -all"`
+	want := []mail.Record{{Name: "example.org", Type: "TXT", Value: "v=spf1 mx -all", Required: true}}
+	set := Set{Name: "example.org.", Type: "TXT", TTL: 600, Records: []Record{{Content: value, Disabled: true}}}
+	changes, conflicts := mailChanges("example.org", Zone{[]Set{set}}, want)
+	if len(conflicts) != 0 || len(changes.Sets) != 1 || len(changes.Sets[0].Records) != 1 || changes.Sets[0].Records[0] != (Record{Content: value}) {
+		t.Fatal(changes, conflicts)
+	}
+	set.Records = []Record{{Content: value}, {Content: `"v=spf1 -all"`}}
+	s := New(nil, "test", filepath.Join(t.TempDir(), "key"))
+	if err := os.WriteFile(s.keyPath, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("overwrote a competing policy")
+		}
+		_ = json.NewEncoder(w).Encode(Zone{[]Set{set}})
+	}))
+	defer api.Close()
+	s.url = api.URL
+	if err := s.SyncMail(t.Context(), "example.org", want); err == nil || !strings.Contains(err.Error(), "example.org. TXT") {
+		t.Fatal(err)
+	}
+}
+
+func TestReadinessAfterRestart(t *testing.T) {
+	ex := executortest.New()
+	s := New(ex, "test", filepath.Join(t.TempDir(), "key"))
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer api.Close()
+	s.url = api.URL
+	for i := 0; i < 2; i++ {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		err := s.apply(ctx, true)
+		cancel()
+		if err == nil {
+			t.Fatal("unavailable API considered ready")
+		}
+		s = New(ex, s.name, s.keyPath)
+		s.url = api.URL
+		if st := s.Status(t.Context()); !st.Running || st.Enabled || st.Error == "" {
+			t.Fatal(st)
+		}
+	}
+	if len(ex.Specs) != 1 {
+		t.Fatal("retry recreated the running container")
 	}
 }

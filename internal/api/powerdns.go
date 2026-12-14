@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"panel/internal/account"
 	"panel/internal/mail"
 	"panel/internal/powerdns"
 	"panel/internal/store"
@@ -125,9 +126,15 @@ func (s *Server) publishMail(ctx context.Context, name string) error {
 	return s.dnsServer.SyncMail(ctx, name, mail.ParseZone(sd.ZoneFile))
 }
 
+// Match sessionOnly(platformOnly(serverOwnerOnly(...))) on direct DNS writes.
+func canPublishMail(ctx context.Context) bool {
+	u := userFrom(ctx)
+	return tokenFrom(ctx) == nil && u.PlatformAdmin && u.Role == account.RoleOwner
+}
+
 // A tenant adding a domain must never be able to publish its own proof.
 func (s *Server) autoPublishMail(r *http.Request, d store.MailDomain) string {
-	if s.dnsServer == nil || s.needsDomainProof(r.Context()) || d.Pending {
+	if s.dnsServer == nil || d.Pending || !canPublishMail(r.Context()) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)

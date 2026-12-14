@@ -1,9 +1,12 @@
 package api
 
 import (
-	"panel/internal/powerdns"
+	"context"
 	"path/filepath"
 	"testing"
+
+	"panel/internal/powerdns"
+	"panel/internal/store"
 )
 
 func TestPowerDNSOptIn(t *testing.T) {
@@ -19,5 +22,22 @@ func TestPowerDNSOptIn(t *testing.T) {
 	e.must(409, "POST", path+"/zones?name=example.org", map[string]any{"ip": "192.0.2.1"})
 	if len(e.ex.Specs) != 0 {
 		t.Fatal("unexpected container")
+	}
+}
+
+func TestAutoPublishRequiresOwnerSession(t *testing.T) {
+	for _, tc := range []struct {
+		role                     string
+		platform, token, allowed bool
+	}{
+		{"owner", true, false, true}, {"owner", true, true, false}, {"owner", false, false, false}, {"admin", true, false, false}, {"admin", false, false, false},
+	} {
+		ctx := context.WithValue(t.Context(), userKey, store.User{Role: tc.role, PlatformAdmin: tc.platform})
+		if tc.token {
+			ctx = context.WithValue(ctx, tokenKey, &store.APIToken{})
+		}
+		if canPublishMail(ctx) != tc.allowed {
+			t.Errorf("wrong DNS access for %+v", tc)
+		}
 	}
 }

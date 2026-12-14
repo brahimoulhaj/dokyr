@@ -266,7 +266,10 @@ func (m *fakeMail) Operation() (mail.Operation, bool) {
 	}
 	return *m.op, true
 }
-func (m *fakeMail) OperationLog() []mail.LogLine {
+func (m *fakeMail) OperationLog(id string) []mail.LogLine {
+	if op, ok := m.Operation(); !ok || op.ID != id {
+		return nil
+	}
 	return []mail.LogLine{{Text: "Turning the mail server off"}}
 }
 func (m *fakeMail) Disable(context.Context) error { return nil }
@@ -640,7 +643,11 @@ func TestMailDomainProof(t *testing.T) {
 	fm.ready = true
 	e.srv.SetMail(fm)
 	mxHere := false
+	txtHere := ""
 	e.srv.mailDNS = func(_ context.Context, rec mail.Record) (string, []string) {
+		if rec.Purpose == "verification" && rec.Value == txtHere {
+			return "ok", nil
+		}
 		if rec.Purpose == "mx" && rec.Value == "mail.panel.test" && mxHere {
 			return "ok", nil
 		}
@@ -653,7 +660,7 @@ func TestMailDomainProof(t *testing.T) {
 	b := e.inOrg(orgB).join("bob@b.co", "admin")
 	e.srv.SetMultiTenant(true)
 
-	// A team's domain waits for its MX record; the mail server does not know it yet.
+	// A team's domain waits for its MX and claim-specific TXT records; the mail server does not know it yet.
 	d := b.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma"})
 	dID := d["id"].(string)
 	if d["pending"] != true || len(fs.domains) != 0 {
@@ -661,7 +668,7 @@ func TestMailDomainProof(t *testing.T) {
 	}
 	got := b.must(200, "GET", "/api/mail/domains/"+dID+"?check=1", nil)
 	recs := got["records"].([]any)
-	if len(recs) != 1 || recs[0].(map[string]any)["type"] != "MX" || recs[0].(map[string]any)["value"] != "mail.panel.test" ||
+	if len(recs) != 2 || recs[1].(map[string]any)["type"] != "TXT" || recs[0].(map[string]any)["type"] != "MX" || recs[0].(map[string]any)["value"] != "mail.panel.test" ||
 		recs[0].(map[string]any)["status"] != "missing" {
 		t.Fatalf("records = %v", recs)
 	}
@@ -674,6 +681,12 @@ func TestMailDomainProof(t *testing.T) {
 
 	b.must(422, "POST", "/api/mail/domains/"+dID+"/verify", nil)
 	mxHere = true
+	txtHere = "dokyr-mail-verification=previous"
+	b.must(422, "POST", "/api/mail/domains/"+dID+"/verify", nil)
+	txtHere = recs[1].(map[string]any)["value"].(string)
+	if txtHere != "dokyr-mail-verification="+dID {
+		t.Fatal(txtHere)
+	}
 	d = b.must(200, "POST", "/api/mail/domains/"+dID+"/verify", nil)
 	if d["pending"] != false || d["verified_at"] == "" || len(fs.domains) != 1 {
 		t.Fatalf("verified = %v, server = %v", d, fs.domains)
@@ -822,9 +835,29 @@ func TestMailServerOperation(t *testing.T) {
 	if op := e.must(200, "GET", "/api/mail/server/operation", nil); op["action"] != "disable" {
 		t.Fatalf("operation = %v", op)
 	}
-	if lines := e.list("/api/mail/server/operation/log"); len(lines) != 1 || lines[0]["text"] != "Turning the mail server off" {
+	e.must(404, "GET", "/api/mail/server/operation/log?id=old", nil)
+	if lines := e.list("/api/mail/server/operation/log?id=disable"); len(lines) != 1 || lines[0]["text"] != "Turning the mail server off" {
 		t.Fatalf("log = %v", lines)
 	}
 	// Maintainers do not see it.
 	e.join("max@a.co", "maintainer").must(403, "GET", "/api/mail/server/operation", nil)
+}
+
+func TestRetryMailInstall(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	e.srv.SetMail(fm)
+	if err := e.srv.store.SetMailServer(t.Context(), store.MailServerSettings{Enabled: true, Hostname: "mail.example.org", Status: store.MailInstalling}); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.mailChange.Lock()
+	e.must(409, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	e.srv.mailChange.Unlock()
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true})
+	e.srv.mailChange.Lock()
+	defer e.srv.mailChange.Unlock()
+	if op, ok := fm.Operation(); !ok || op.Action != mail.ActionInstall {
+		t.Fatal(op)
+	}
 }
