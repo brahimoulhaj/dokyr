@@ -6,6 +6,7 @@
 const ltr = (s: string) => `⁦${s}⁩`
 
 export const en = {
+  domains: 'Domains',
   title: 'Routing',
   what: 'routes',
   intro: 'What the proxy sends where. A route gives a hostname, or one path of it, to an app. The DNS record stays with your DNS provider: point it at this server and the certificate is issued on its own.',
@@ -77,6 +78,7 @@ export const en = {
 }
 
 export const fr: typeof en = {
+  domains: 'Domaines',
   title: 'Routage',
   what: 'routes',
   intro: 'Ce que le proxy envoie, et où. Une route donne un nom d’hôte, ou l’un de ses chemins, à une app. L’enregistrement DNS reste chez votre fournisseur DNS : pointez-le vers ce serveur et le certificat est émis tout seul.',
@@ -148,6 +150,7 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
+  domains: 'النطاقات',
   title: 'التوجيه',
   what: 'المسارات',
   intro: 'ما يرسله الوكيل وإلى أين. المسار يعطي اسم مضيف، أو أحد مساراته، لتطبيق. سجل DNS يبقى عند مزوّد DNS الخاص بك: وجّهه إلى هذا الخادم وتُصدر الشهادة تلقائيًا.',
@@ -219,6 +222,7 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
+  domains: 'Dominios',
   title: 'Enrutamiento',
   what: 'rutas',
   intro: 'Qué envía el proxy y adónde. Una ruta da un nombre de host, o una de sus rutas, a una app. El registro DNS sigue en tu proveedor de DNS: apúntalo a este servidor y el certificado se emite solo.',

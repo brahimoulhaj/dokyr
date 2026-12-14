@@ -450,8 +450,12 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.add", "mail_domain", d.ID, d.Name, "")
+	warning := s.autoPublishMail(r, d)
 	s.applyMail() // the forwards' sender script follows
-	writeJSON(w, http.StatusCreated, d)
+	writeJSON(w, http.StatusCreated, struct {
+		store.MailDomain
+		Warning string `json:"dns_warning,omitempty"`
+	}{d, warning})
 }
 
 // mailProofWindow is how long a team has to prove a domain before another may add it.

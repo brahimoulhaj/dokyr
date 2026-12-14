@@ -1,3 +1,4 @@
+import { toast } from '@yusufceng1z/ding-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent, type ReactNode } from 'react'
@@ -26,7 +27,7 @@ export type MailServer = {
   hourly_limit: number
 }
 type MailRelay = { host: string; port: number; tls: boolean; username?: string; has_password: boolean }
-type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
+type MailDomain = { dns_warning?: string; id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
 type MailRecord = {
   name: string
   type: string
@@ -546,6 +547,7 @@ function AddDomain({ onDone }: { onDone: (id?: string) => void }) {
     mutationFn: () => api<MailDomain>('/mail/domains', { method: 'POST', body: { name: name.trim(), forward_only: forwardOnly } }),
     onSuccess: (d) => {
       void qc.invalidateQueries({ queryKey: domainsKey })
+      if (d.dns_warning) toast.error(d.dns_warning)
       onDone(d.id)
     },
   })

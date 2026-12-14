@@ -15,6 +15,7 @@ import (
 	"panel/internal/database"
 	"panel/internal/gitsource"
 	"panel/internal/mail"
+	"panel/internal/powerdns"
 	"panel/internal/proxy"
 	"panel/internal/storage"
 	"panel/internal/store"
@@ -56,6 +57,7 @@ type Server struct {
 	notifier       Notifier
 	panelBackups   PanelBackups
 	objectStore    ObjectStore
+	dnsServer      *powerdns.Server
 	mail           MailServer
 	authPublicURL  string
 	loginFlows     loginFlows
@@ -206,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/registries", s.requireAuth(s.handleListRegistries))
 	mux.HandleFunc("POST /api/registries", s.requireAuth(s.handleAddRegistry))
 	mux.HandleFunc("DELETE /api/registries/{id}", s.requireAuth(s.handleDeleteRegistry))
+	s.powerDNSRoutes(mux)
 	mux.HandleFunc("GET /api/mail/server", s.requireAuth(s.handleGetMailServer))
 	mux.HandleFunc("PUT /api/mail/server", s.requireAuth(sessionOnly(serverOwnerOnly(s.handlePutMailServer))))
 	mux.HandleFunc("GET /api/mail/server/operation", s.requireAuth(adminOnly(s.handleGetMailOperation)))

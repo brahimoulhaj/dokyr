@@ -1,0 +1,129 @@
+package powerdns
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"panel/internal/executor/executortest"
+	"panel/internal/mail"
+)
+
+func TestOptInLifecycle(t *testing.T) {
+	ex := executortest.New()
+	s := New(ex, "test-dns", filepath.Join(t.TempDir(), "key"))
+	ctx := t.Context()
+	if st := s.Status(ctx); st.Enabled || st.Step != "" || len(ex.Specs) != 0 {
+		t.Fatal(st)
+	}
+	ready := make(chan struct{})
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") == "" {
+			t.Error("missing API key")
+		}
+		<-ready
+		fmt.Fprint(w, "[]")
+	}))
+	defer api.Close()
+	s.url = api.URL
+	st, ok := s.Start(true)
+	if !ok || st.Step == "" {
+		t.Fatal(st)
+	}
+	_, duplicate := s.Start(true)
+	close(ready)
+	if duplicate {
+		t.Fatal("duplicate enable")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for s.Status(ctx).Step != "" && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st = s.Status(ctx); !st.Enabled || st.Error != "" || st.Step != "" {
+		t.Fatal(st)
+	}
+	spec := ex.Specs[0]
+	if len(spec.Ports) != 2 || spec.Ports[0].HostPort != 53 || spec.Ports[1].Protocol != "udp" || spec.Mounts[0].Volume == "" {
+		t.Fatal("incorrect DNS bindings")
+	}
+	if err := s.apply(ctx, false); err != nil || s.Status(ctx).Enabled {
+		t.Fatal("disable", err)
+	}
+}
+
+func TestZoneAPI(t *testing.T) {
+	s := New(nil, "test", filepath.Join(t.TempDir(), "key"))
+	if err := os.WriteFile(s.keyPath, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("X-API-Key") != "test" {
+			t.Error("unexpected request")
+		}
+		var body struct {
+			Name        string
+			Nameservers []string
+			Zone
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body.Name != "example.org." || len(body.Nameservers) != 2 || len(body.Sets) != 3 || body.Sets[0].Type != "SOA" || body.Sets[1].Name != "ns1.example.org." || body.Sets[1].Records[0].Content != "192.0.2.1" {
+			t.Error(body)
+		}
+	}))
+	defer api.Close()
+	s.url = api.URL
+	if err := s.Create(t.Context(), "example.org", "192.0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"badexample.org.", "example.org.evil.", "../example.org."} {
+		if err := s.Update(t.Context(), "example.org", Set{Name: host, Type: "A", Change: "DELETE"}); err == nil {
+			t.Fatal(host)
+		}
+	}
+}
+
+func TestMailSync(t *testing.T) {
+	data, err := os.ReadFile("../mail/testdata/zone.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := mail.ParseZone(string(data))
+	unrelated := Record{Content: `"verify=xyz"`}
+	z := Zone{[]Set{{Name: "shop.test.", Type: "TXT", TTL: 123, Records: []Record{unrelated}}}}
+	add, conflicts := mailChanges("shop.test", z, records)
+	if len(conflicts) > 0 || len(add.Sets) < 7 {
+		t.Fatal(add, conflicts)
+	}
+	var mx, spf, dkim bool
+	for _, set := range add.Sets {
+		switch {
+		case set.Type == "MX":
+			mx = set.Records[0].Content == "10 mail.example.test."
+		case set.Name == "shop.test." && set.Type == "TXT":
+			spf = len(set.Records) == 2 && set.Records[0] == unrelated && set.TTL == 123
+		case strings.Contains(set.Name, "rsa"):
+			dkim = strings.Contains(set.Records[0].Content, `" "`)
+		}
+	}
+	if !mx || !spf || !dkim {
+		t.Fatalf("mx %v spf %v dkim %v", mx, spf, dkim)
+	}
+	if repeat, _ := mailChanges("shop.test", add, records); len(repeat.Sets) != 0 {
+		t.Fatal("not idempotent", repeat)
+	}
+	z.Sets[0].Records[0].Content = `"v=spf1 -all"`
+	if _, conflicts = mailChanges("shop.test", z, records); len(conflicts) != 1 {
+		t.Fatal(conflicts)
+	}
+	if other, _ := mailChanges("elsewhere.test", Zone{}, records); len(other.Sets) != 0 {
+		t.Fatal("cross-zone write")
+	}
+}
