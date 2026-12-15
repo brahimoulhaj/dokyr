@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.48.0',
+    date: '2026-12-15',
+    changes: {
+      en: [
+        'Add a domain directly from Domains and optionally set up its PowerDNS zone.',
+        'Preview nameservers and copy their names and IP addresses for your registrar.',
+      ],
+      fr: [
+        'Ajoutez un domaine depuis la page Domaines et créez sa zone PowerDNS si vous le souhaitez.',
+        'Prévisualisez les serveurs de noms et copiez leurs noms et adresses IP pour votre bureau d’enregistrement.',
+      ],
+      ar: [
+        'أضف نطاقًا من صفحة النطاقات مع إمكانية إنشاء منطقة PowerDNS له.',
+        'عاين خوادم الأسماء وانسخ أسماءها وعناوين IP لإدخالها لدى مسجّل النطاق.',
+      ],
+      es: [
+        'Añade un dominio desde Dominios y configura su zona de PowerDNS si lo deseas.',
+        'Consulta los servidores de nombres y copia sus nombres y direcciones IP para tu registrador.',
+      ],
+    },
+  },
+  {
     version: '0.47.0',
     date: '2026-12-15',
     changes: {
