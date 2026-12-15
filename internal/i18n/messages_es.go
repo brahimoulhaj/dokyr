@@ -209,8 +209,9 @@ func init() {
 		"not found":                             "no encontrado",
 		"notifications are starting up":         "las notificaciones se están iniciando",
 		"only the server's owner can do this":   "solo el propietario del servidor puede hacer esto",
-		"verify this domain first: point its MX record at the mail server":                "verifica primero este dominio: apunta su registro MX al servidor de correo",
-		"the domain's MX record does not point at the mail server yet":                    "el registro MX del dominio todavía no apunta al servidor de correo",
+
+		"verify this domain first with its MX and TXT records":                            "verifica primero este dominio con sus registros MX y TXT",
+		"the required MX and verification TXT records were not found":                     "no se encontraron los registros MX y TXT de verificación necesarios",
 		"host must be the relay's SMTP server, like smtp-relay.brevo.com":                 "host debe ser el servidor SMTP del relé, como smtp-relay.brevo.com",
 		"the username or password is too long or has a line break":                        "el usuario o la contraseña es demasiado largo o tiene un salto de línea",
 		"give the relay's password":                                                       "indica la contraseña del relé",
@@ -434,5 +435,12 @@ func init() {
 		"from_name must be at most 100 characters, without < > or quotes":                                                               "from_name debe tener como máximo 100 caracteres, sin < > ni comillas",
 		"this address is an alias of %s: send as that mailbox":                                                                          "esta dirección es un alias de %s: envía desde ese buzón",
 		"name the device or app, in at most 64 characters":                                                                              "nombra el dispositivo o la aplicación, en 64 caracteres como máximo",
+		"PowerDNS is not configured":                                                                                                    "PowerDNS no está configurado",
+		"enabled is required":                                                                                                           "el campo enabled es obligatorio",
+		"PowerDNS is busy":                                                                                                              "PowerDNS está ocupado",
+		"PowerDNS is not running":                                                                                                       "PowerDNS no está en ejecución",
+		"enter a valid domain":                                                                                                          "introduce un dominio válido",
+		"this operation log is no longer available":                                                                                     "el registro de esta operación ya no está disponible",
+		"a mail server operation is already in progress":                                                                                "ya hay una operación en curso en el servidor de correo",
 	}
 }

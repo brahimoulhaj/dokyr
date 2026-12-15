@@ -209,8 +209,9 @@ func init() {
 		"not found":                             "غير موجود",
 		"notifications are starting up":         "الإشعارات قيد البدء",
 		"only the server's owner can do this":   "وحده مالك الخادم يمكنه القيام بهذا",
-		"verify this domain first: point its MX record at the mail server":                "تحقق من هذا النطاق أولًا: اجعل سجل MX الخاص به يشير إلى خادم البريد",
-		"the domain's MX record does not point at the mail server yet":                    "سجل MX للنطاق لا يشير إلى خادم البريد بعد",
+
+		"verify this domain first with its MX and TXT records":                            "تحقق أولًا من هذا النطاق باستخدام سجلّي MX وTXT",
+		"the required MX and verification TXT records were not found":                     "لم يتم العثور على سجلّي MX وTXT المطلوبين للتحقق",
 		"host must be the relay's SMTP server, like smtp-relay.brevo.com":                 "يجب أن يكون host خادم SMTP للترحيل، مثل smtp-relay.brevo.com",
 		"the username or password is too long or has a line break":                        "اسم المستخدم أو كلمة المرور طويلة جدًا أو تحتوي على سطر جديد",
 		"give the relay's password":                                                       "أدخل كلمة مرور الترحيل",
@@ -434,5 +435,12 @@ func init() {
 		"from_name must be at most 100 characters, without < > or quotes":                                                               "يجب ألا يتجاوز from_name مئة حرف، بلا < > أو علامات اقتباس",
 		"this address is an alias of %s: send as that mailbox":                                                                          "هذا العنوان اسم بديل لـ %s: أرسل من ذلك الصندوق",
 		"name the device or app, in at most 64 characters":                                                                              "سمِّ الجهاز أو التطبيق، في 64 حرفًا على الأكثر",
+		"PowerDNS is not configured":                                                                                                    "لم يتم إعداد PowerDNS",
+		"enabled is required":                                                                                                           "الحقل enabled مطلوب",
+		"PowerDNS is busy":                                                                                                              "PowerDNS مشغول",
+		"PowerDNS is not running":                                                                                                       "PowerDNS لا يعمل",
+		"enter a valid domain":                                                                                                          "أدخل اسم نطاق صالحًا",
+		"this operation log is no longer available":                                                                                     "لم يعد سجل هذه العملية متاحًا",
+		"a mail server operation is already in progress":                                                                                "هناك عملية جارية على خادم البريد",
 	}
 }

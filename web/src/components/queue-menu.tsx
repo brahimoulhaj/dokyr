@@ -1,3 +1,4 @@
+import { usePowerDNS } from '../lib/powerdns'
 import { Popover } from '@base-ui/react/popover'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -30,8 +31,9 @@ export function QueueMenu({ databaseOperations }: { databaseOperations: Database
   const active = useQuery({ ...activeDeploymentsQuery, refetchInterval: poll(5_000) })
   const list = active.data ?? []
   const databases = databaseOperations.filter(databaseOperationActive)
-  const count = list.length + databases.length
-  const running = list.some((d) => d.status === 'running') || databases.some((o) => o.status === 'running')
+  const dns = usePowerDNS().data?.step
+  const count = list.length + databases.length + Number(!!dns)
+  const running = !!dns || list.some((d) => d.status === 'running') || databases.some((o) => o.status === 'running')
 
   // Elapsed times tick while the list is open.
   const [, tick] = useState(0)
@@ -79,7 +81,11 @@ export function QueueMenu({ databaseOperations }: { databaseOperations: Database
               <Popover.Title className="font-pixel text-xs text-muted uppercase">{t.shell.queue}</Popover.Title>
               <span className="text-xs text-muted">{count ? t.shell.queueCount(count) : ''}</span>
             </div>
-            {ordered.length === 0 ? (
+            {dns && <Link to="/domains" onClick={() => setOpen(false)} className="block border-b border-line px-4 py-3 text-sm hover:bg-raised">
+              <span className="text-warn">PowerDNS</span>
+              <span className="block text-xs text-muted">{dns}</span>
+            </Link>}
+            {count === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted">{t.shell.queueEmpty}</p>
             ) : (
               <ul className="max-h-96 divide-y divide-line overflow-y-auto">

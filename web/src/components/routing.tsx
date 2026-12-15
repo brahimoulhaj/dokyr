@@ -40,7 +40,7 @@ function useAllApps() {
  * apps, and unscoped everything. Routes a scope leaves out are counted under their hostname.
  * Hostnames are typed with the route; there is nothing to add first.
  */
-export function RoutingBoard({ appId, projectId, intro }: { appId?: string; projectId?: string; intro: ReactNode }) {
+export function RoutingBoard({ appId, projectId, intro, domain }: { domain?: string; appId?: string; projectId?: string; intro: ReactNode }) {
   const t = useT()
   const tr = t.routing
   const routes = useQuery(routesQuery)
@@ -52,6 +52,7 @@ export function RoutingBoard({ appId, projectId, intro }: { appId?: string; proj
   const q = fold(query.trim())
   const matches = (r: Route) => q === '' || [addressOf(r), r.app_name, r.project_name].some((s) => fold(s).includes(q))
   const hosts = all
+    .filter(h => !domain || h.hostname === domain || h.hostname.endsWith(`.${domain}`))
     .map((h) => ({ hostname: h.hostname, total: h.routes.length, own: h.routes.filter(inScope) }))
     .filter((h) => h.own.length > 0)
   const shown = hosts.map((h) => ({ ...h, routes: h.own.filter(matches) })).filter((h) => h.routes.length > 0)
@@ -61,14 +62,14 @@ export function RoutingBoard({ appId, projectId, intro }: { appId?: string; proj
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <p className="max-w-2xl text-sm text-muted">{intro}</p>
-        <Button onClick={() => setDraft({})}>{tr.add}</Button>
+        <Button onClick={() => setDraft({ hostname: domain })}>{tr.add}</Button>
       </div>
       <QueryState loading={routes.isPending} error={routes.error} what={tr.what} />
       {routes.data && hosts.length === 0 && (
         <Panel>
           <Empty title={scoped ? tr.appNone : tr.none}>
             <p>{appId ? tr.appNoneHint : tr.noneHint}</p>
-            <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>
+            {!domain && <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>}
           </Empty>
         </Panel>
       )}
@@ -159,7 +160,7 @@ function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
         {routes.map((r) => <RouteRow key={r.id} route={r} target={target} onEdit={() => onRoute(r)} />)}
         {hidden > 0 && (
           <li className="py-1 ps-5 pe-3 text-xs text-muted">
-            <Link to="/routing" className="underline decoration-dotted underline-offset-2 hover:text-fg">{tr.others(hidden)}</Link>
+            <Link to="/domains/$hostname" params={{ hostname }} className="underline decoration-dotted underline-offset-2 hover:text-fg">{tr.others(hidden)}</Link>
           </li>
         )}
       </ul>

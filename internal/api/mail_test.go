@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"panel/internal/executor"
 	"panel/internal/mail"
 	"panel/internal/secret"
 	"panel/internal/store"
@@ -210,6 +212,8 @@ type fakeMail struct {
 	ready   bool
 	store   *store.Store
 	webmail []bool
+	mu      sync.Mutex
+	op      *mail.Operation
 }
 
 func (m *fakeMail) SetWebmail(ctx context.Context, on bool) error {
@@ -246,13 +250,40 @@ func (m *fakeMail) SetSendLimit(ctx context.Context, perHour int) error {
 	return m.store.SetMailServer(ctx, cfg)
 }
 
-func (m *fakeMail) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
-	return store.MailServerSettings{}, nil
+func (m *fakeMail) RunChange(ctx context.Context, change mail.Change, proxy func(context.Context) bool) error {
+	if change.Webmail != nil {
+		if err := m.SetWebmail(ctx, *change.Webmail); err != nil {
+			return err
+		}
+	}
+	if change.HourlyLimit != nil {
+		if err := m.SetSendLimit(ctx, *change.HourlyLimit); err != nil {
+			return err
+		}
+	}
+	action := change.Action
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.op = &mail.Operation{ID: action, Action: action}
+	return nil
 }
-func (m *fakeMail) Disable(context.Context) error { return nil }
-func (m *fakeMail) Apply(context.Context) error   { return nil }
-func (m *fakeMail) State(context.Context) string  { return "running" }
-func (m *fakeMail) Host() string                  { return "panel-mail" }
+func (m *fakeMail) Operation() (mail.Operation, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.op == nil {
+		return mail.Operation{}, false
+	}
+	return *m.op, true
+}
+func (m *fakeMail) OperationLog(id string) []mail.LogLine {
+	if op, ok := m.Operation(); !ok || op.ID != id {
+		return nil
+	}
+	return []mail.LogLine{{Text: "Turning the mail server off"}}
+}
+func (m *fakeMail) Apply(context.Context) error  { return nil }
+func (m *fakeMail) State(context.Context) string { return "running" }
+func (m *fakeMail) Host() string                 { return "panel-mail" }
 func (m *fakeMail) Client(context.Context) (*mail.Client, error) {
 	if !m.ready {
 		return nil, mail.ErrNotReady
@@ -386,11 +417,13 @@ func TestMail(t *testing.T) {
 	// The webmail, on the mail hostname.
 	fm.store = e.srv.store
 	server = e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "webmail": true})
+	<-e.srv.mailTail
 	if server["webmail"] != true || server["webmail_url"] != "https://mail.panel.test/webmail/" || fmt.Sprint(fm.webmail) != "[true]" {
 		t.Fatalf("server = %v, webmail calls = %v", server, fm.webmail)
 	}
 	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true}) // unchanged
 	server = e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "webmail": false})
+	<-e.srv.mailTail
 	if server["webmail"] != false || fmt.Sprint(fm.webmail) != "[true false]" {
 		t.Fatalf("server = %v, webmail calls = %v", server, fm.webmail)
 	}
@@ -620,7 +653,11 @@ func TestMailDomainProof(t *testing.T) {
 	fm.ready = true
 	e.srv.SetMail(fm)
 	mxHere := false
+	txtHere := ""
 	e.srv.mailDNS = func(_ context.Context, rec mail.Record) (string, []string) {
+		if rec.Purpose == "verification" && rec.Value == txtHere {
+			return "ok", nil
+		}
 		if rec.Purpose == "mx" && rec.Value == "mail.panel.test" && mxHere {
 			return "ok", nil
 		}
@@ -632,8 +669,10 @@ func TestMailDomainProof(t *testing.T) {
 	orgB := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta Corp"})["id"].(string)
 	b := e.inOrg(orgB).join("bob@b.co", "admin")
 	e.srv.SetMultiTenant(true)
+	b.must(403, "GET", "/api/mail/server/operation", nil)
+	b.must(403, "GET", "/api/mail/server/operation/log?id=disable", nil)
 
-	// A team's domain waits for its MX record; the mail server does not know it yet.
+	// A team's domain waits for its MX and claim-specific TXT records; the mail server does not know it yet.
 	d := b.must(201, "POST", "/api/mail/domains", map[string]any{"name": "brand.ma"})
 	dID := d["id"].(string)
 	if d["pending"] != true || len(fs.domains) != 0 {
@@ -641,7 +680,7 @@ func TestMailDomainProof(t *testing.T) {
 	}
 	got := b.must(200, "GET", "/api/mail/domains/"+dID+"?check=1", nil)
 	recs := got["records"].([]any)
-	if len(recs) != 1 || recs[0].(map[string]any)["type"] != "MX" || recs[0].(map[string]any)["value"] != "mail.panel.test" ||
+	if len(recs) != 2 || recs[1].(map[string]any)["type"] != "TXT" || recs[0].(map[string]any)["type"] != "MX" || recs[0].(map[string]any)["value"] != "mail.panel.test" ||
 		recs[0].(map[string]any)["status"] != "missing" {
 		t.Fatalf("records = %v", recs)
 	}
@@ -654,6 +693,12 @@ func TestMailDomainProof(t *testing.T) {
 
 	b.must(422, "POST", "/api/mail/domains/"+dID+"/verify", nil)
 	mxHere = true
+	txtHere = "dokyr-mail-verification=previous"
+	b.must(422, "POST", "/api/mail/domains/"+dID+"/verify", nil)
+	txtHere = recs[1].(map[string]any)["value"].(string)
+	if txtHere != "dokyr-mail-verification="+dID {
+		t.Fatal(txtHere)
+	}
 	d = b.must(200, "POST", "/api/mail/domains/"+dID+"/verify", nil)
 	if d["pending"] != false || d["verified_at"] == "" || len(fs.domains) != 1 {
 		t.Fatalf("verified = %v, server = %v", d, fs.domains)
@@ -713,6 +758,7 @@ func TestMailRelay(t *testing.T) {
 	if got := e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hourly_limit": 200}); got["hourly_limit"] != float64(200) {
 		t.Fatalf("limit = %v", got)
 	}
+	<-e.srv.mailTail
 	if got := e.must(200, "DELETE", "/api/mail/relay", nil); got["relay"] != nil {
 		t.Fatalf("relay = %v", got)
 	}
@@ -769,4 +815,120 @@ func TestMailQueue(t *testing.T) {
 		t.Fatal("q1 still queued")
 	}
 	b.must(404, "DELETE", "/api/mail/queue/q1", nil)
+}
+
+func TestMailServerOperation(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	fm.store = e.srv.store
+	e.srv.SetMail(fm)
+	if code, body := e.raw("GET", "/api/mail/server/operation", nil); code != 200 || strings.TrimSpace(string(body)) != "null" {
+		t.Fatalf("no operation yet = %d %s", code, body)
+	}
+	if err := e.srv.store.SetMailServer(context.Background(), store.MailServerSettings{Enabled: true, Status: store.MailReady, Hostname: "mail.panel.test", AdminUser: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turning off answers at once; the work goes on in the background as an operation.
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if op, ok := fm.Operation(); ok {
+			if op.Action != mail.ActionDisable {
+				t.Fatalf("operation = %+v", op)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("turning off ran no operation")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if op := e.must(200, "GET", "/api/mail/server/operation", nil); op["action"] != "disable" {
+		t.Fatalf("operation = %v", op)
+	}
+	e.must(404, "GET", "/api/mail/server/operation/log?id=old", nil)
+	if lines := e.list("/api/mail/server/operation/log?id=disable"); len(lines) != 1 || lines[0]["text"] != "Turning the mail server off" {
+		t.Fatalf("log = %v", lines)
+	}
+	// Maintainers do not see it.
+	e.join("max@a.co", "maintainer").must(403, "GET", "/api/mail/server/operation", nil)
+}
+
+func TestRetryMailInstall(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	e.srv.SetMail(fm)
+	if err := e.srv.store.SetMailServer(t.Context(), store.MailServerSettings{Enabled: true, Hostname: "mail.example.org", Status: store.MailInstalling}); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.mailChange.Lock()
+	e.must(409, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	e.srv.mailChange.Unlock()
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true})
+	<-e.srv.mailTail
+	if op, ok := fm.Operation(); !ok || op.Action != mail.ActionInstall {
+		t.Fatal(op)
+	}
+}
+
+func TestMailChangeQueuesDuringReconciliation(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	fm, _ := newFakeMail(t)
+	e.srv.SetMail(fm)
+	// Hold the first worker at the service lock.
+	fm.mu.Lock()
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": false})
+	first := e.srv.mailTail
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hostname": "mail.example.org"})
+	fm.mu.Unlock()
+	select {
+	case <-e.srv.mailTail:
+	case <-time.After(2 * time.Second):
+		t.Fatal("mail queue stalled")
+	}
+	select {
+	case <-first:
+	default:
+		t.Fatal("second change finished before first")
+	}
+	if op, ok := fm.Operation(); !ok || op.Action != mail.ActionInstall {
+		t.Fatal(op)
+	}
+}
+
+func TestQueuedMailLimitUsesInstalledHostname(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	ctx := t.Context()
+	m, err := mail.New(mail.Options{Executor: e.ex, Store: e.srv.store, Log: e.srv.log, Name: "test-mail", ConfigVolume: "etc", DataVolume: "data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.SetMail(m)
+	// Stop reconciliation at inspection, after the worker saves the settings.
+	if _, err := e.ex.CreateContainer(ctx, executor.ContainerSpec{Name: m.Host(), Kind: executor.KindApp, ResourceID: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := store.MailServerSettings{Hostname: "old.example.org"}
+	if err := e.srv.store.SetMailServer(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	install := make(chan struct{})
+	e.srv.mailTail = install
+	e.must(200, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hourly_limit": 200})
+	cfg.Hostname, cfg.AdminUser, cfg.Enabled, cfg.Status = "new.example.org", "admin", true, store.MailReady
+	if err := e.srv.store.SetMailServer(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	close(install)
+	<-e.srv.mailTail
+	got, err := e.srv.store.GetMailServer(ctx)
+	if err != nil || got.Hostname != cfg.Hostname || got.HourlyLimit != 200 {
+		t.Fatalf("hostname %q, limit %d, error %v", got.Hostname, got.HourlyLimit, err)
+	}
+	e.must(409, "PUT", "/api/mail/server", map[string]any{"enabled": true, "hostname": "old.example.org"})
 }

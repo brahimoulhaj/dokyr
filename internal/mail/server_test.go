@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,5 +275,89 @@ func TestRealMailServer(t *testing.T) {
 	}
 	if err := c.Auth(smtp.PlainAuth("", "anna@shop-test.example", "Anna-pass-12345", "127.0.0.1")); err != nil {
 		t.Fatalf("login: %v", err)
+	}
+}
+
+func TestRunKeepsOperationAndLog(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Name: "p-mail", ConfigVolume: "e", DataVolume: "d"})
+	ctx := context.Background()
+	if _, ok := s.Operation(); ok {
+		t.Fatal("an operation before any ran")
+	}
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindService, ResourceID: resourceID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Run(ctx, ActionDisable); err != nil {
+		t.Fatal(err)
+	}
+	op, ok := s.Operation()
+	if !ok || op.Action != ActionDisable || op.Running || op.Error != "" || op.FinishedAt == nil {
+		t.Fatalf("operation = %+v", op)
+	}
+	log := fmt.Sprint(s.OperationLog(op.ID))
+	if !strings.Contains(log, "Removing the container p-mail") || !strings.Contains(log, "The mail server is off") {
+		t.Fatalf("log = %s", log)
+	}
+
+	// A plain Apply, as the supervisor runs, leaves the finished operation's log alone.
+	if err := s.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(s.OperationLog(op.ID)); got != 3 {
+		t.Fatalf("log has %d lines after a plain Apply", got)
+	}
+
+	// A failed operation keeps its error.
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	on, limit := true, 200
+	change := Change{Action: ActionInstall, Hostname: "mail.example.com", Webmail: &on, HourlyLimit: &limit}
+	applied := false
+	if err := s.RunChange(ctx, change, func(ctx context.Context) bool {
+		cfg, err := st.GetMailServer(ctx)
+		applied = err == nil && cfg.Enabled && cfg.Hostname == change.Hostname && cfg.HourlyLimit == limit && cfg.Webmail && len(cfg.WebmailKey) == 24
+		return applied
+	}); err == nil {
+		t.Fatal("took over a container it does not manage")
+	}
+	if !applied {
+		t.Fatal("proxy did not receive the combined settings")
+	}
+	if op, _ := s.Operation(); op.Action != ActionInstall || op.Running || !strings.Contains(op.Error, "not managed by this panel") {
+		t.Fatalf("operation = %+v", op)
+	}
+}
+
+func TestRunRetryAndSupersededAction(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.Default(), Name: "p-mail", ConfigVolume: "etc", DataVolume: "data"})
+	ctx := t.Context()
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, "mail.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected occupied name")
+	}
+	first, ok := s.Operation()
+	if !ok || first.Action != ActionInstall || first.Error == "" {
+		t.Fatal(first)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected retry failure")
+	}
+	retry, _ := s.Operation()
+	if retry.ID == first.ID || retry.Action != ActionInstall || retry.Error == "" || s.OperationLog(first.ID) != nil {
+		t.Fatal(retry)
+	}
+	if err := s.Run(ctx, ActionDisable); err == nil {
+		t.Fatal("disabled an enabled server")
+	}
+	if op, _ := s.Operation(); op.ID != retry.ID {
+		t.Fatal("stale action replaced operation")
 	}
 }
