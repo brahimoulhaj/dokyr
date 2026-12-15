@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@yusufceng1z/ding-react';
 import { listen, usePanelStream } from '@/lib/live';
 import { Link, usePage, router } from '@inertiajs/react';
@@ -140,99 +141,106 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     }, [url]);
 
     return (
-        <div className="flex h-full flex-col">
-            <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface">
-                <div className="flex h-full items-center gap-3 px-4 md:w-56 md:justify-between md:border-e md:border-line">
-                    <Link href="/" className="font-pixel text-lg text-accent">
-                        {name}
-                    </Link>
-                    <UpdateCheck version={version} updates={updates} />
-                </div>
-                <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 sm:px-4">
-                    <CommandPalette onOpenTerminal={can.admin ? openTerminal : undefined} />
-                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setPicking(true)}
-                            aria-label={t.shell.chooseTheme}
-                            title={t.shell.theme}
-                            className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
-                        >
-                            <PaletteIcon />
-                        </button>
-                        <WhatsNew version={version} />
-                        {can.admin && (
+        <PanelQueries key={[auth.user?.id, auth.team?.id, auth.user?.role, auth.user?.platform_admin].join(':')}>
+            <div className="flex h-full flex-col">
+                <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface">
+                    <div className="flex h-full items-center gap-3 px-4 md:w-56 md:justify-between md:border-e md:border-line">
+                        <Link href="/" className="font-pixel text-lg text-accent">
+                            {name}
+                        </Link>
+                        <UpdateCheck version={version} updates={updates} />
+                    </div>
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 sm:px-4">
+                        <CommandPalette onOpenTerminal={can.admin ? openTerminal : undefined} />
+                        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                             <button
                                 type="button"
-                                onClick={openTerminal}
-                                aria-label={t.shell.hostTerminal}
-                                title={t.shell.hostTerminal}
+                                onClick={() => setPicking(true)}
+                                aria-label={t.shell.chooseTheme}
+                                title={t.shell.theme}
                                 className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
                             >
-                                <TerminalWindow size={16} aria-hidden />
+                                <PaletteIcon />
                             </button>
-                        )}
-                        <QueueMenu jobs={jobs} deployments={deployments} />
-                        <LanguagePicker />
-                        {auth.user && auth.team && (
-                            <UserMenu
-                                user={auth.user}
-                                team={auth.team}
-                                orgs={auth.orgs}
-                                onPickTheme={() => setPicking(true)}
-                            />
-                        )}
+                            <WhatsNew version={version} />
+                            {can.admin && (
+                                <button
+                                    type="button"
+                                    onClick={openTerminal}
+                                    aria-label={t.shell.hostTerminal}
+                                    title={t.shell.hostTerminal}
+                                    className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
+                                >
+                                    <TerminalWindow size={16} aria-hidden />
+                                </button>
+                            )}
+                            <QueueMenu jobs={jobs} deployments={deployments} />
+                            <LanguagePicker />
+                            {auth.user && auth.team && (
+                                <UserMenu
+                                    user={auth.user}
+                                    team={auth.team}
+                                    orgs={auth.orgs}
+                                    onPickTheme={() => setPicking(true)}
+                                />
+                            )}
+                        </div>
                     </div>
-                </div>
-            </header>
+                </header>
 
-            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-                <aside className="shrink-0 border-b border-line bg-surface md:w-56 md:overflow-y-auto md:border-e md:border-b-0">
-                    <Sidebar />
-                </aside>
-                <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
-                    {children}
-                </main>
-            </div>
-            {terminalError && (
-                <div
-                    role="alert"
-                    className="flex justify-between border-t border-line bg-surface p-3 text-sm text-danger"
-                >
-                    {terminalError}
-                    <button onClick={() => setTerminalError('')}>{t.common.close}</button>
+                <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                    <aside className="shrink-0 border-b border-line bg-surface md:w-56 md:overflow-y-auto md:border-e md:border-b-0">
+                        <Sidebar />
+                    </aside>
+                    <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+                        {children}
+                    </main>
                 </div>
-            )}
-            {terminal !== 'closed' && (
-                <Suspense fallback={null}>
-                    <HostTerminalDock
-                        guard={guard}
-                        hidden={terminal === 'hidden'}
-                        onHide={() => setTerminal('hidden')}
-                        onClose={() => setTerminal('closed')}
+                {terminalError && (
+                    <div
+                        role="alert"
+                        className="flex justify-between border-t border-line bg-surface p-3 text-sm text-danger"
+                    >
+                        {terminalError}
+                        <button onClick={() => setTerminalError('')}>{t.common.close}</button>
+                    </div>
+                )}
+                {terminal !== 'closed' && (
+                    <Suspense fallback={null}>
+                        <HostTerminalDock
+                            guard={guard}
+                            hidden={terminal === 'hidden'}
+                            onHide={() => setTerminal('hidden')}
+                            onClose={() => setTerminal('closed')}
+                        />
+                    </Suspense>
+                )}
+                {unlocking && (
+                    <PasswordConfirmDialog
+                        action={unlocking.action}
+                        onClose={() => setUnlocking(null)}
+                        onComplete={() => {
+                            unlocking.run();
+                            setUnlocking(null);
+                        }}
                     />
-                </Suspense>
-            )}
-            {unlocking && (
-                <PasswordConfirmDialog
-                    action={unlocking.action}
-                    onClose={() => setUnlocking(null)}
-                    onComplete={() => {
-                        unlocking.run();
-                        setUnlocking(null);
-                    }}
+                )}
+                <Toaster position="bottom-center" />
+                <DeployToasts
+                    key={auth.team?.id}
+                    deployments={queue?.deployments}
+                    databaseJobs={queue ? jobs.filter((j) => j.kind.startsWith('database.')) : undefined}
+                    canCancel={!!auth.team && !auth.team.suspended}
                 />
-            )}
-            <Toaster position="bottom-center" />
-            <DeployToasts
-                key={auth.team?.id}
-                deployments={queue?.deployments}
-                databaseJobs={queue ? jobs.filter((j) => j.kind.startsWith('database.')) : undefined}
-                canCancel={!!auth.team && !auth.team.suspended}
-            />
-            {picking && <ThemePicker brand={name} onClose={() => setPicking(false)} />}
-        </div>
+                {picking && <ThemePicker brand={name} onClose={() => setPicking(false)} />}
+            </div>
+        </PanelQueries>
     );
+}
+
+function PanelQueries({ children }: { children: ReactNode }) {
+    const [client] = useState(() => new QueryClient());
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
 function PaletteIcon() {

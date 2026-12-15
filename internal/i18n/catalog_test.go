@@ -19,7 +19,7 @@ import (
 
 // sources says, per package, which calls carry a message for people and in which argument.
 var sources = map[string]map[string]int{
-	"api":          {"writeError": 3, "invalid": 1, "storeError": 3, "tr": 1},
+	"mcpapi":       {"writeError": 3, "invalid": 1, "storeError": 3, "tr": 1},
 	"gitsource":    {"invalidf": 0},
 	"deploy":       {"printf": 0},
 	"database":     {},
@@ -145,6 +145,34 @@ func collectKeys(t *testing.T) map[string]string {
 				return true
 			})
 		}
+	}
+	// Laravel handlers also return messages previously translated by the
+	// panel. Keep catalog entries while their literals still occur there.
+	files, err := filepath.Glob("../../handlers/*/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("reading Laravel handlers: %v", err)
+	}
+	files = append(files, "../deploy/terminal.go", "../selfbackup/archive.go")
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				key, _ := strconv.Unquote(lit.Value)
+				for _, catalog := range catalogs {
+					if _, exists := catalog[key]; exists {
+						add(key, file)
+						break
+					}
+				}
+			}
+			return true
+		})
 	}
 	return keys
 }

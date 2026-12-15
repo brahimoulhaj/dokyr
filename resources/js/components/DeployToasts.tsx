@@ -1,3 +1,13 @@
+import { usePowerDNS } from '@/lib/powerdns';
+import { useQuery } from '@tanstack/react-query';
+import { requestJson } from '@/lib/json';
+import { listen } from '@/lib/live';
+import type { MailOperation } from '@/pages/mail/ServerTypes';
+import InstallLog from '@/pages/mail/InstallLog';
+import { Sheet } from '@/components/sheet';
+import { useCan } from '@/lib/can';
+import { PowerDNSLogs } from './powerdns';
+import { ServiceOperationCard, useServiceOperation } from './service-operation';
 import { Popover } from '@base-ui/react/popover';
 import { Link } from '@inertiajs/react';
 import { chime } from '@yusufceng1z/ding';
@@ -49,33 +59,107 @@ export function DeployToasts({
         }
     }, [deployments]);
 
+    const owner = useCan().serverOwner;
+    const { data: mailData, refetch } = useQuery({
+        queryKey: ['mail', 'operation'],
+        enabled: owner,
+        retry: false,
+        queryFn: () => requestJson<{ operation: MailOperation | null }>('/mail/server/operation'),
+    });
+    useEffect(
+        () =>
+            owner
+                ? listen('mail', () => {
+                      void refetch();
+                  })
+                : undefined,
+        [owner, refetch],
+    );
+    const mail = useServiceOperation(owner ? (mailData?.operation ?? null) : null, 'mail');
+    const [showMail, setShowMail] = useState(false);
+    const currentMail = mail.operation;
+    const status = usePowerDNS().data;
+    const [showDNS, setShowDNS] = useState(false);
+    const dns = useServiceOperation(
+        owner && status?.operation
+            ? { ...status.operation, running: !status.operation.finished_at, step: status.step }
+            : null,
+        'powerdns',
+    );
+    const op = dns.operation;
+    const logs = owner && (
+        <>
+            {showDNS && <PowerDNSLogs initial="provisioning" onClose={() => setShowDNS(false)} />}
+            {showMail && mailData?.operation && (
+                <Sheet open onOpenChange={setShowMail} title={t.mail.setupLog}>
+                    <InstallLog key={mailData.operation.id} operation={mailData.operation} open />
+                </Sheet>
+            )}
+        </>
+    );
     const databaseCards = useDatabaseCards(databaseJobs);
     const active = deployments ?? [];
     const cards = [
         ...active.map((d) => ({ d, done: null })),
         ...ended.filter(({ d }) => !active.some((item) => item.id === d.id)),
     ].sort((a, b) => a.d.created_at.localeCompare(b.d.created_at));
-    if (cards.length === 0 && !databaseCards.length) return null;
+    if (cards.length === 0 && !databaseCards.length && !op && !currentMail) return logs || null;
 
     let place = 0;
     return (
-        <ol
-            aria-label={t.overview.toasts}
-            aria-live="polite"
-            className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[26rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 transition-[bottom] duration-200 [body:has(.tst-slot)_&]:bottom-24 [body:has(.bulk-bar)_&]:bottom-24"
-        >
-            {cards.map(({ d, done }) => (
-                <DeployToast
-                    key={d.id}
-                    d={d}
-                    done={done}
-                    place={!done && d.status === 'queued' ? ++place : 0}
-                    canCancel={canCancel}
-                    onDismiss={dismiss}
-                />
-            ))}
-            {databaseCards}
-        </ol>
+        <>
+            {logs}
+            <ol
+                aria-label={t.overview.toasts}
+                aria-live="polite"
+                className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[26rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 transition-[bottom] duration-200 [body:has(.tst-slot)_&]:bottom-24 [body:has(.bulk-bar)_&]:bottom-24"
+            >
+                {cards.map(({ d, done }) => (
+                    <DeployToast
+                        key={d.id}
+                        d={d}
+                        done={done}
+                        place={!done && d.status === 'queued' ? ++place : 0}
+                        canCancel={canCancel}
+                        onDismiss={dismiss}
+                    />
+                ))}
+                {databaseCards}
+                {currentMail && (
+                    <ServiceOperationCard
+                        op={currentMail}
+                        title={
+                            (currentMail.running
+                                ? t.mail.operationRunning
+                                : currentMail.error
+                                  ? t.mail.operationFailed
+                                  : t.mail.operationDone
+                            )[currentMail.action]
+                        }
+                        onView={() => setShowMail(true)}
+                        onDismiss={mail.dismiss}
+                    />
+                )}
+                {op && (
+                    <ServiceOperationCard
+                        op={op}
+                        title={
+                            op.running
+                                ? op.enable
+                                    ? 'Starting PowerDNS'
+                                    : 'Stopping PowerDNS'
+                                : op.error
+                                  ? 'PowerDNS failed'
+                                  : op.enable
+                                    ? 'PowerDNS is ready'
+                                    : 'PowerDNS stopped'
+                        }
+                        onView={() => setShowDNS(true)}
+                        onDismiss={dns.dismiss}
+                    />
+                )}
+            </ol>
+        </>
     );
 }
 

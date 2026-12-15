@@ -56,7 +56,7 @@ func Index(r *web.Request) *web.Response {
 		"server": server,
 		"can":    inertia.Props{"admin": isAdmin(r), "server_owner": isServerOwner(r)},
 	}
-	if isAdmin(r) {
+	if canSeeOperation(r) {
 		props["operation"] = currentOperation(r)
 	}
 	if ready {
@@ -102,8 +102,18 @@ func UpdateServer(r *web.Request) *web.Response {
 	}
 	ctl := mailController(r)
 	back := web.Redirect("/mail?tab=server")
+	svc := services.From(r)
+	manager := svc.Proxy
+	refreshProxy := func(ctx context.Context) bool {
+		return manager == nil || manager.Apply(store.WithOrg(ctx, "")) == nil
+	}
 
 	if !in.Enabled {
+		if svc.Mail != nil {
+			svc.Mail.QueueChange(mail.Change{Action: mail.ActionDisable}, refreshProxy)
+			record(r, "mail.server.disable", cfg.Hostname, "")
+			return back.With("status", "mail-updated")
+		}
 		if err := ctl.Disable(r); err != nil {
 			return back.With("status", flashError(err))
 		}
@@ -139,6 +149,20 @@ func UpdateServer(r *web.Request) *web.Response {
 	}
 	if in.HourlyLimit != nil && (*in.HourlyLimit < 0 || *in.HourlyLimit > 1000000) {
 		return web.Invalid("hourly_limit", "hourly_limit must be between 0 (no limit) and 1000000")
+	}
+
+	if svc.Mail != nil {
+		svc.Mail.QueueChange(mail.Change{Hostname: strings.ToLower(strings.TrimSpace(in.Hostname)), Webmail: in.Webmail, HourlyLimit: in.HourlyLimit}, refreshProxy)
+		if !cfg.Enabled {
+			record(r, "mail.server.install", hostname, "")
+		}
+		if in.HourlyLimit != nil {
+			record(r, "mail.limit.set", hostname, strconv.Itoa(*in.HourlyLimit))
+		}
+		if in.Webmail != nil {
+			record(r, "mail.webmail.set", hostname, strconv.FormatBool(*in.Webmail))
+		}
+		return back.With("status", "mail-updated")
 	}
 
 	action := ""
@@ -229,7 +253,8 @@ func StoreDomain(r *web.Request) *web.Response {
 			return mailFailure(err)
 		}
 	}
-	if _, err := st.CreateMailDomain(r, name, sid, in.ForwardOnly); err != nil {
+	d, err := st.CreateMailDomain(r, name, sid, in.ForwardOnly)
+	if err != nil {
 		if cl != nil && sid != "" {
 			_ = cl.DeleteDomain(context.WithoutCancel(r), sid)
 		}
@@ -241,6 +266,14 @@ func StoreDomain(r *web.Request) *web.Response {
 
 	if sid != "" {
 		applyMail(r)
+		if api := services.From(r).SettingsAPI; api != nil && isServerOwner(r) {
+			u := models.CurrentUser(r)
+			actor := store.User{ID: u.ID, Email: u.Email, Role: string(teams.FromContext(r).Role), PlatformAdmin: u.PlatformAdmin}
+			if warning := api.AutoPublishMail(r.Request, actor, d); warning != "" {
+				dispatchMailChanged(r)
+				return web.Redirect("/mail?tab=domains").With("status", "mail-error: "+warning)
+			}
+		}
 	}
 	dispatchMailChanged(r)
 	return web.Redirect("/mail?tab=domains")
@@ -292,6 +325,8 @@ func DestroyDomain(r *web.Request) *web.Response {
 			return mailFailure(err)
 		}
 	}
+	mail.DomainWrite.Lock()
+	defer mail.DomainWrite.Unlock()
 	if err := st.DeleteMailDomain(r, d.ID); errors.Is(err, store.ErrConflict) {
 		return web.Abortf(http.StatusConflict, "delete the domain's mailboxes first")
 	} else if err != nil {
@@ -312,9 +347,13 @@ func currentOperation(r *web.Request) any {
 	return nil
 }
 
+func canSeeOperation(r *web.Request) bool {
+	return isAdmin(r) && (!services.From(r).MultiTenant || models.CurrentUser(r).PlatformAdmin)
+}
+
 // Operation answers the last install or turn-off of the mail server, or null.
 func Operation(r *web.Request) *web.Response {
-	if !isAdmin(r) {
+	if !canSeeOperation(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 	return web.JSON(map[string]any{"operation": currentOperation(r)}).WithHeader("Cache-Control", "no-store")
@@ -322,13 +361,15 @@ func Operation(r *web.Request) *web.Response {
 
 // OperationLog answers the last operation's log as lines of {at, text}.
 func OperationLog(r *web.Request) *web.Response {
-	if !isAdmin(r) {
+	if !canSeeOperation(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 	lines := []mail.LogLine{}
 	if svc := services.From(r); svc.Mail != nil {
-		if l := svc.Mail.OperationLog(); l != nil {
+		if l := svc.Mail.OperationLog(r.URL.Query().Get("id")); l != nil {
 			lines = l
+		} else {
+			return web.Abort(http.StatusNotFound)
 		}
 	}
 	return web.JSON(lines).WithHeader("Cache-Control", "no-store")

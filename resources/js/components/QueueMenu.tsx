@@ -5,6 +5,7 @@ import type { PanelJob } from '@/types';
 import { cx } from '@/components/ui';
 import { duration, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { usePowerDNS } from '@/lib/powerdns';
 
 export type QueueDeployment = {
     id: string;
@@ -108,6 +109,22 @@ export function QueueMenu({
         };
     }, [open]);
 
+    const dns = usePowerDNS().data;
+    const op = dns?.operation;
+    if (op)
+        jobs = [
+            {
+                id: 'dns-' + op.id,
+                kind: 'powerdns',
+                label: op.enable ? 'Start PowerDNS' : 'Stop PowerDNS',
+                href: '/domains',
+                step: op.error ?? dns.step ?? '',
+                status: !op.finished_at ? 'running' : op.error ? 'failed' : 'succeeded',
+                created_at: op.started_at,
+                started_at: op.started_at,
+            },
+            ...jobs,
+        ];
     const recent = jobs.filter((j) => j.status === 'succeeded' || j.status === 'failed');
     const entries = [
         ...jobs.filter((j) => j.status === 'running' || j.status === 'queued').map((j) => ({ ...j, ref: j.step })),

@@ -97,11 +97,15 @@ func Show(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		item := recordStatus{Record: proofRecord(d.Name, cfg.Hostname)}
-		if check {
-			item.Status, item.Found = checkRecord(r, item.Record)
+		out := domainDetail{MailDomain: d}
+		for _, rec := range proofRecords(d, cfg.Hostname) {
+			item := recordStatus{Record: rec}
+			if check {
+				item.Status, item.Found = checkRecord(r, rec)
+			}
+			out.Records = append(out.Records, item)
 		}
-		return noStore(web.JSON(domainDetail{MailDomain: d, Records: []recordStatus{item}}))
+		return noStore(web.JSON(out))
 	}
 
 	sd, err := cl.Domain(r, d.StalwartID)
@@ -212,8 +216,10 @@ func Verify(r *web.Request) *web.Response {
 		return fail
 	}
 
-	if status, _ := checkRecord(r, proofRecord(d.Name, cfg.Hostname)); status != "ok" {
-		return web.Invalid("domain", "the domain's MX record does not point at the mail server yet")
+	for _, rec := range proofRecords(d, cfg.Hostname) {
+		if status, _ := checkRecord(r, rec); status != "ok" {
+			return web.Invalid("domain", "the required MX and verification TXT records were not found")
+		}
 	}
 	sid, made, err := serverDomain(r, cl, d.Name)
 	if err != nil {
@@ -232,8 +238,11 @@ func Verify(r *web.Request) *web.Response {
 	return web.JSON(d)
 }
 
-func proofRecord(name, host string) mail.Record {
-	return mail.Record{Name: name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true}
+func proofRecords(d store.MailDomain, host string) []mail.Record {
+	return []mail.Record{
+		{Name: d.Name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true},
+		{Name: d.Name, Type: "TXT", Value: "dokyr-mail-verification=" + d.ID, Purpose: "verification", Required: true},
+	}
 }
 
 // serverDomain puts the domain on the mail server. A domain left there by an earlier
@@ -345,6 +354,13 @@ func lookupRecord(ctx context.Context, res *net.Resolver, rec mail.Record) (stri
 		txts, err = res.LookupTXT(ctx, rec.Name)
 		squash := strings.NewReplacer(" ", "", "\t", "")
 		for _, t := range txts {
+			if rec.Purpose == "verification" {
+				if t == rec.Value {
+					match = true
+					found = append(found, t)
+				}
+				continue
+			}
 			// Only the records of the same kind: a name has other TXT records too...
 			if kind, _, _ := strings.Cut(rec.Value, ";"); !strings.HasPrefix(t, strings.Fields(kind)[0]) {
 				continue

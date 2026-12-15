@@ -31,7 +31,8 @@ func TestRoutingCRUDAndDomainsRedirect(t *testing.T) {
 
 	logIn(client, owner.Email)
 
-	client.Get("/domains").AssertRedirect("/routing")
+	client.Get("/domains").AssertOK().AssertInertia("Routing")
+	client.Get("/domains/example.com?tab=dns").AssertOK().AssertInertia("Routing").AssertProp("hostname", "example.com")
 	client.Get("/routing").
 		AssertOK().
 		AssertInertia("Routing").

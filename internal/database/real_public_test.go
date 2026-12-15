@@ -37,7 +37,7 @@ func TestRealPublicPort(t *testing.T) {
 	dir := t.TempDir()
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..")
-	build := exec.Command("go", "build", "-o", filepath.Join(dir, "panel"), "./cmd/panel")
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, "panel"), ".")
 	build.Dir = root
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+strings.TrimSpace(string(arch)))
 	if out, err := build.CombinedOutput(); err != nil {

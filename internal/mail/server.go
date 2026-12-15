@@ -60,9 +60,11 @@ type Options struct {
 
 // Server installs and runs the mail server, and hands out its admin client.
 type Server struct {
-	opts Options
-	mu   sync.Mutex // serialises Apply
-	cl   *Client    // the admin client, for the credentials it was made with
+	opts    Options
+	mu      sync.Mutex // serialises Apply
+	queueMu sync.Mutex
+	tail    chan struct{}
+	cl      *Client // the admin client, for the credentials it was made with
 	// dkimKept: the domains made before the panel stopped DKIM rotation are fixed, once.
 	dkimKept bool
 	// forwardSieve is the forward script set on the server last, by this process.
@@ -122,25 +124,40 @@ func (s *Server) clientLocked(user, secret string) *Client {
 
 // Install turns the server on with its hostname; Apply then sets it up.
 func (s *Server) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return cfg, err
 	}
+	if err := configureInstall(&cfg, hostname); err != nil {
+		return cfg, err
+	}
+	return cfg, s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+func configureInstall(cfg *store.MailServerSettings, hostname string) error {
+	if cfg.AdminUser != "" && cfg.Hostname != hostname {
+		return errors.New("the mail server's hostname cannot change after it is installed")
+	}
 	if cfg.AdminUser == "" {
 		cfg.Hostname = hostname // fixed by the first setup
 		if cfg.RecoverySecret == "" {
+			var err error
 			if cfg.RecoverySecret, err = randomSecret(); err != nil {
-				return cfg, err
+				return err
 			}
 		}
 		cfg.Status = store.MailInstalling
 	}
 	cfg.Enabled, cfg.LastError = true, ""
-	return cfg, s.opts.Store.SetMailServer(ctx, cfg)
+	return nil
 }
 
 // Disable stops the server; its volumes, and so the mail, stay.
 func (s *Server) Disable(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
@@ -161,19 +178,110 @@ func randomSecret() (string, error) {
 // first start in bootstrap mode, first setup, restart as itself, the submission
 // listener, the certificate. Each step is saved, so a failed Apply goes on from there.
 func (s *Server) Apply(ctx context.Context) error {
+	return s.Run(ctx, "")
+}
+
+// Run chooses and completes the operation under the same lock as the settings
+// writers. Reconciliation without a requested action still exposes setup retries.
+func (s *Server) Run(ctx context.Context, action string) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
 	}
+	if action != "" && (action == ActionDisable) == cfg.Enabled {
+		return errors.New("mail action superseded by newer settings")
+	}
+	if cfg.Enabled && cfg.Status == store.MailInstalling {
+		action = ActionInstall
+	}
+	if action != "" {
+		s.begin(action)
+		defer func() { s.finish(action, err) }()
+	}
+	return s.reconcile(ctx, cfg)
+}
+
+// Change is one accepted PUT. Omitted settings retain their value at execution.
+type Change struct {
+	Action, Hostname string
+	Webmail          *bool
+	HourlyLimit      *int
+}
+
+// QueueChange accepts settings in order without waiting on earlier reconciliations.
+func (s *Server) QueueChange(change Change, proxy func(context.Context) bool) {
+	s.queueMu.Lock()
+	previous, done := s.tail, make(chan struct{})
+	s.tail = done
+	s.queueMu.Unlock()
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := s.RunChange(ctx, change, proxy); err != nil {
+			s.opts.Log.Warn("mail server", "action", change.Action, "error", err)
+		}
+		store.PanelChanges.Notify("mail")
+	}()
+}
+
+// RunChange commits the settings and reconciles them under one service lock.
+func (s *Server) RunChange(ctx context.Context, change Change, proxy func(context.Context) bool) (err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	action := change.Action
+	if action != ActionDisable && (!cfg.Enabled || cfg.Status == store.MailInstalling) {
+		action = ActionEnable
+		if cfg.AdminUser == "" || cfg.Status == store.MailInstalling {
+			action = ActionInstall
+		}
+	}
+	if action != "" {
+		s.begin(action)
+		defer func() { s.finish(action, err) }()
+	}
+	if action == ActionDisable {
+		cfg.Enabled = false
+	} else {
+		if change.Hostname == "" {
+			change.Hostname = cfg.Hostname
+		}
+		if err := configureInstall(&cfg, change.Hostname); err != nil {
+			return err
+		}
+		if change.Webmail != nil {
+			if err := configureWebmail(&cfg, *change.Webmail); err != nil {
+				return err
+			}
+		}
+		if change.HourlyLimit != nil {
+			cfg.HourlyLimit = *change.HourlyLimit
+		}
+	}
+	if err := s.opts.Store.SetMailServer(ctx, cfg); err != nil {
+		return err
+	}
+	proxy(ctx)
+	return s.reconcile(ctx, cfg)
+}
+
+func (s *Server) reconcile(ctx context.Context, cfg store.MailServerSettings) (err error) {
 	err = s.apply(ctx, &cfg)
 	if !cfg.Enabled {
 		return err
 	}
 	status, msg := store.MailReady, ""
 	switch {
-	case err != nil && cfg.AdminUser == "":
+	case err != nil && (cfg.AdminUser == "" || cfg.Status == store.MailInstalling):
 		status, msg = store.MailInstalling, err.Error()
 	case err != nil:
 		status, msg = store.MailFailed, err.Error()
@@ -526,15 +634,9 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var lastErr string
-	for first := true; ; first = false {
+	for {
 		applyCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		var err error
-		if first && s.installing(applyCtx) {
-			// The panel restarted during an install: it goes on, in view.
-			err = s.Run(applyCtx, ActionInstall)
-		} else {
-			err = s.Apply(applyCtx)
-		}
+		err := s.Apply(applyCtx)
 		cancel()
 		switch {
 		case ctx.Err() != nil:
@@ -551,11 +653,6 @@ func (s *Server) Supervise(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
-}
-
-func (s *Server) installing(ctx context.Context) bool {
-	cfg, err := s.opts.Store.GetMailServer(ctx)
-	return err == nil && cfg.Enabled && cfg.Status == store.MailInstalling
 }
 
 // SetRelay saves the relay outgoing mail goes through (an empty Host: none); Apply sets

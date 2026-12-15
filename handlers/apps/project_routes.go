@@ -3,9 +3,12 @@ package apps
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"go.laravel.com/web"
 
+	"app/internal/proxy"
 	"app/internal/store"
 	"app/services"
 )
@@ -31,9 +34,23 @@ func projectRoute(r *web.Request) (store.Route, *web.Response) {
 	return rt, nil
 }
 
+// RoutingURL returns only a validated local domain path after a route edit.
+func RoutingURL(r *web.Request) string {
+	if u, err := url.Parse(r.Referer()); err == nil && u.Host == r.Host {
+		if host, ok := strings.CutPrefix(u.Path, "/domains/"); ok && proxy.ValidHost(strings.TrimPrefix(host, "*.")) == nil {
+			path := "/domains/" + host
+			if u.Query().Get("tab") == "redirects" {
+				path += "?tab=redirects"
+			}
+			return path
+		}
+	}
+	return "/routing"
+}
+
 func projectRoutingURL(r *web.Request) string {
 	if r.URL.Query().Get("return") == "routing" {
-		return "/routing"
+		return RoutingURL(r)
 	}
 	return "/projects/" + r.PathValue("id") + "?tab=routing"
 }

@@ -117,7 +117,25 @@ func Index(r *web.Request) *web.Response {
 		builtin = append(builtin, inertia.Props{"host": objects.Domain, "http_only": objects.TLSMode == store.TLSHTTPOnly, "kind": "storage", "to": "/storage"})
 	}
 
+	domains, err := st.ListMailDomains(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	names := map[string]string{}
+	for _, d := range domains {
+		names[d.Name] = d.ID
+	}
+	if cfg, err := st.GetMailServer(r); err != nil {
+		return web.Fail(err)
+	} else if cfg.Enabled && cfg.Hostname != "" {
+		builtin = append(builtin, inertia.Props{"host": cfg.Hostname, "kind": "mailServer", "to": "/mail?tab=server"})
+	}
+	hostname := r.PathValue("hostname")
+	if hostname != "" && proxy.ValidHost(strings.TrimPrefix(hostname, "*.")) != nil {
+		return web.Abort(http.StatusNotFound)
+	}
 	return inertia.Render("Routing", inertia.Props{
+		"hostname": hostname, "mailDomains": names, "tab": r.URL.Query().Get("tab"),
 		"routes":    routes,
 		"groups":    groups,
 		"modes":     modes,
@@ -184,7 +202,7 @@ func Store(r *web.Request) *web.Response {
 		})
 	}
 
-	return web.RedirectRoute("routing.index")
+	return web.Redirect(apps.RoutingURL(r))
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -223,7 +241,7 @@ func Destroy(r *web.Request) *web.Response {
 		})
 	}
 
-	return web.RedirectRoute("routing.index")
+	return web.Redirect(apps.RoutingURL(r))
 }
 
 type RedirectInput struct {
@@ -286,7 +304,7 @@ func StoreRedirect(r *web.Request) *web.Response {
 	}
 	applyProxy(r)
 	record(r, "redirect.add", rd.ID, rd.Hostname, rd.Target)
-	return web.RedirectRoute("routing.index")
+	return web.Redirect(apps.RoutingURL(r))
 }
 
 func DestroyRedirect(r *web.Request) *web.Response {
@@ -303,7 +321,7 @@ func DestroyRedirect(r *web.Request) *web.Response {
 	}
 	applyProxy(r)
 	record(r, "redirect.remove", rd.ID, rd.Hostname, rd.Target)
-	return web.RedirectRoute("routing.index")
+	return web.Redirect(apps.RoutingURL(r))
 }
 
 func applyProxy(r *web.Request) {

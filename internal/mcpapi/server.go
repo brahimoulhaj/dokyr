@@ -10,6 +10,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/mail"
 	"app/internal/notify"
+	"app/internal/powerdns"
 	"app/internal/storage"
 	"app/internal/store"
 	"context"
@@ -52,6 +53,7 @@ type Server struct {
 	panelBackups  PanelBackups
 	objectStore   ObjectStore
 	mail          MailServer
+	dnsServer     *powerdns.Server
 	authPublicURL string
 
 	logPoll time.Duration // how often a deployment log stream looks for new lines

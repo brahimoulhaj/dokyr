@@ -21,6 +21,7 @@ import (
 	"app/internal/mail"
 	"app/internal/mcpapi"
 	"app/internal/objectstore"
+	"app/internal/powerdns"
 	"app/internal/proxy"
 	"app/internal/registry"
 	"app/internal/secret"
@@ -51,6 +52,7 @@ type Services struct {
 	Registry          *registry.Service
 	ObjectStore       *objectstore.Service
 	Mail              *mail.Server
+	PowerDNS          *powerdns.Server
 	Updater           Updater
 	HostMetrics       *hostmetrics.Collector
 	DockerStats       *dockermetrics.Collector

@@ -30,6 +30,7 @@ import (
 	"app/internal/mail"
 	"app/internal/metrics"
 	"app/internal/objectstore"
+	"app/internal/powerdns"
 	"app/internal/proxy"
 	"app/internal/registry"
 	"app/internal/secret"
@@ -118,7 +119,9 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		ProxyDir:     cfg.ProxyDir(),
 	}
 	localPanel := !inContainer() && env.String("APP_ENV", "local") == "local"
+	newDNS := powerdns.New
 	if localPanel {
+		newDNS = powerdns.NewLocal
 		mailOpts.Name += "-local"
 		mailOpts.ConfigVolume = mailOpts.Name + "-etc"
 		mailOpts.DataVolume = mailOpts.Name + "-data"
@@ -292,6 +295,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		Registry:      reg,
 		ObjectStore:   objects,
 		Mail:          mailServer,
+		PowerDNS:      newDNS(ex, brand.Slug+"-powerdns", filepath.Join(cfg.DataDir, "powerdns.key")),
 		HostMetrics:   hostMetrics,
 		DockerStats:   dockerStats,
 		PanelBackups:  panelBackups,
@@ -329,7 +333,7 @@ func prepareDocker(ctx context.Context, ex *executor.Docker, st *store.Store, lo
 			_, err := st.GetDBInstance(pctx, id)
 			return err == nil || !errors.Is(err, store.ErrNotFound)
 		}
-		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id)
+		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id) || (kind == executor.KindService && id == powerdns.Resource)
 	}
 	if _, err := executor.Reconcile(pctx, ex, known); err != nil {
 		log.Error("docker reconcile", "error", err)

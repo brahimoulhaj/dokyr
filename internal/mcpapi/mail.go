@@ -18,13 +18,10 @@ import (
 
 // MailServer runs the panel's mail server (internal/mail).
 type MailServer interface {
-	Install(ctx context.Context, hostname string) (store.MailServerSettings, error)
-	Disable(ctx context.Context) error
 	Apply(ctx context.Context) error
 	State(ctx context.Context) string
 	Client(ctx context.Context) (*mail.Client, error)
 	Host() string
-	SetWebmail(ctx context.Context, on bool) error
 	SetRelay(ctx context.Context, r store.MailRelay) error
 	SetSendLimit(ctx context.Context, perHour int) error
 }
@@ -105,6 +102,10 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "mail server settings", err)
 		return
 	}
+	s.writeMailServer(w, ctx, cfg)
+}
+
+func (s *Server) writeMailServer(w http.ResponseWriter, ctx context.Context, cfg store.MailServerSettings) {
 	out := mailServerJSON{Enabled: cfg.Enabled, Status: cfg.Status, State: s.mail.State(ctx), Hostname: cfg.Hostname,
 		LastError: cfg.LastError, Ports: mail.Ports, InternalHost: s.mail.Host()}
 	if cfg.Hostname != "" {
@@ -242,7 +243,7 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 const mailProofWindow = 7 * 24 * time.Hour
 
 // needsDomainProof: on a panel shared by teams, a domain added by someone other than a
-// platform admin waits for its MX record to point at the mail server.
+// platform admin waits for both routing and claim-specific DNS proof.
 func (s *Server) needsDomainProof(ctx context.Context) bool {
 	return s.multiTenant && !userFrom(ctx).PlatformAdmin
 }
@@ -250,15 +251,19 @@ func (s *Server) needsDomainProof(ctx context.Context) bool {
 // pendingDomain refuses what needs the domain on the mail server while it is not proven.
 func pendingDomain(w http.ResponseWriter, d store.MailDomain) bool {
 	if d.Pending {
-		writeError(w, http.StatusConflict, "conflict", "verify this domain first: point its MX record at the mail server")
+		writeError(w, http.StatusConflict, "conflict", "verify this domain first with its MX and TXT records")
 		return true
 	}
 	return false
 }
 
-// proofRecord is the record that proves a pending domain: its MX on the mail server.
-func proofRecord(name, host string) mail.Record {
-	return mail.Record{Name: name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true}
+// The MX routes mail, but can outlive a previous claim. The TXT value
+// binds control of DNS to this pending domain's unique ID.
+func proofRecords(d store.MailDomain, host string) []mail.Record {
+	return []mail.Record{
+		{Name: d.Name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true},
+		{Name: d.Name, Type: "TXT", Value: "dokyr-mail-verification=" + d.ID, Purpose: "verification", Required: true},
+	}
 }
 
 // serverDomain puts the domain on the mail server. A domain left there by an earlier
@@ -272,8 +277,7 @@ func (s *Server) serverDomain(ctx context.Context, cl *mail.Client, name string)
 	return sid, made, err
 }
 
-// handleVerifyMailDomain proves a pending domain: when its MX record points at the mail
-// server, the domain goes on the server and its other records follow.
+// handleVerifyMailDomain proves a pending domain: when both DNS records match, the domain goes on the server and its other records follow.
 func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
@@ -294,11 +298,12 @@ func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	status, _ := s.mailDNS(cctx, proofRecord(d.Name, cfg.Hostname))
-	cancel()
-	if status != "ok" {
-		writeError(w, http.StatusUnprocessableEntity, "not_verified", "the domain's MX record does not point at the mail server yet")
-		return
+	defer cancel()
+	for _, rec := range proofRecords(d, cfg.Hostname) {
+		if status, _ := s.mailDNS(cctx, rec); status != "ok" {
+			writeError(w, http.StatusUnprocessableEntity, "not_verified", "the required MX and verification TXT records were not found")
+			return
+		}
 	}
 	sid, made, err := s.serverDomain(ctx, cl, d.Name)
 	if err != nil {
@@ -337,13 +342,17 @@ func (s *Server) handleGetMailDomain(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, "mail server settings", err)
 			return
 		}
-		item := mailRecordJSON{Record: proofRecord(d.Name, cfg.Hostname)}
-		if check {
-			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			item.Status, item.Found = s.mailDNS(cctx, item.Record)
-			cancel()
+		out := mailDomainJSON{MailDomain: d}
+		for _, rec := range proofRecords(d, cfg.Hostname) {
+			item := mailRecordJSON{Record: rec}
+			if check {
+				cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				item.Status, item.Found = s.mailDNS(cctx, rec)
+				cancel()
+			}
+			out.Records = append(out.Records, item)
 		}
-		writeJSON(w, http.StatusOK, mailDomainJSON{MailDomain: d, Records: []mailRecordJSON{item}})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	sd, err := cl.Domain(ctx, d.StalwartID)
@@ -397,6 +406,8 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	mail.DomainWrite.Lock()
+	defer mail.DomainWrite.Unlock()
 	if !d.Pending { // a pending domain was never on the mail server
 		if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
 			s.mailError(w, "delete mail domain", err)
@@ -433,6 +444,13 @@ func lookupMailRecord(ctx context.Context, res *net.Resolver, rec mail.Record) (
 		txts, err = res.LookupTXT(ctx, rec.Name)
 		squash := strings.NewReplacer(" ", "", "\t", "")
 		for _, t := range txts {
+			if rec.Purpose == "verification" {
+				if t == rec.Value {
+					match = true
+					found = append(found, t)
+				}
+				continue
+			}
 			// Only the records of the same kind: a name has other TXT records too.
 			if kind, _, _ := strings.Cut(rec.Value, ";"); !strings.HasPrefix(t, strings.Fields(kind)[0]) {
 				continue

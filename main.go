@@ -17,6 +17,13 @@ import (
 )
 
 func main() {
+	// Gate containers run only the database proxy, without booting the panel.
+	if len(os.Args) == 2 && os.Args[1] == "db-gate" {
+		if err := dbGate(context.Background()); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	// Restore before Laravel opens SQLite or loads the panel encryption key.
 	if len(os.Args) == 1 || os.Args[1] == "restore" {
 		env := config.ReadEnv(".")

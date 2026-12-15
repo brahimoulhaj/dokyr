@@ -4,7 +4,7 @@
 #
 #   make installer-e2e          (builds the image and the installer, then runs this)
 #
-# It installs for real: Docker networks, /var/lib/<slug>, ports 80 and 443, a command in
+# It installs for real: Docker networks, /var/lib/<slug>, ports 80 and 18443, a command in
 # /usr/local/bin. So it only runs where that is the point: in CI, or with E2E_FRESH_VM=1
 # on a machine made for it.
 set -eu
@@ -23,7 +23,8 @@ fail() { echo "FAIL: $*" >&2; sudo docker logs --tail 80 "$SLUG" 2>&1 || true; e
 ok() { echo "ok: $*"; }
 
 run_installer() {
-  sudo env "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" "${PREFIX}PUBLIC_URL=http://127.0.0.1" sh bin/install.sh
+  # Hosted runners can have a listener on 443. Keep HTTP on 80 for the proxy check.
+  sudo env "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" "${PREFIX}PUBLIC_URL=http://127.0.0.1" "${PREFIX}PROXY_HTTPS_PORT=18443" sh bin/install.sh
 }
 
 echo "== fresh install"

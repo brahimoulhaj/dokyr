@@ -295,7 +295,7 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if !ok || op.Action != ActionDisable || op.Running || op.Error != "" || op.FinishedAt == nil {
 		t.Fatalf("operation = %+v", op)
 	}
-	log := fmt.Sprint(s.OperationLog())
+	log := fmt.Sprint(s.OperationLog(op.ID))
 	if !strings.Contains(log, "Removing the container p-mail") || !strings.Contains(log, "The mail server is off") {
 		t.Fatalf("log = %s", log)
 	}
@@ -304,7 +304,7 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if err := s.Apply(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(s.OperationLog()); got != 3 {
+	if got := len(s.OperationLog(op.ID)); got != 3 {
 		t.Fatalf("log has %d lines after a plain Apply", got)
 	}
 
@@ -312,11 +312,18 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Install(ctx, "mail.example.com"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Run(ctx, ActionInstall); err == nil {
+	on, limit := true, 200
+	change := Change{Action: ActionInstall, Hostname: "mail.example.com", Webmail: &on, HourlyLimit: &limit}
+	applied := false
+	if err := s.RunChange(ctx, change, func(ctx context.Context) bool {
+		cfg, err := st.GetMailServer(ctx)
+		applied = err == nil && cfg.Enabled && cfg.Hostname == change.Hostname && cfg.HourlyLimit == limit && cfg.Webmail && len(cfg.WebmailKey) == 24
+		return applied
+	}); err == nil {
 		t.Fatal("took over a container it does not manage")
+	}
+	if !applied {
+		t.Fatal("proxy did not receive the combined settings")
 	}
 	if op, _ := s.Operation(); op.Action != ActionInstall || op.Running || !strings.Contains(op.Error, "not managed by this panel") {
 		t.Fatalf("operation = %+v", op)
@@ -337,5 +344,79 @@ func TestLocalMailPorts(t *testing.T) {
 		if p.HostIP != "127.0.0.1" || (p.ContainerPort == 587 && p.HostPort != 10587) {
 			t.Fatalf("unexpected local binding: %+v", p)
 		}
+	}
+}
+
+func TestRunRetryAndSupersededAction(t *testing.T) {
+	ex, st := executortest.New(), testStore(t)
+	s, _ := New(Options{Executor: ex, Store: st, Log: slog.Default(), Name: "p-mail", ConfigVolume: "etc", DataVolume: "data"})
+	ctx := t.Context()
+	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, "mail.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected occupied name")
+	}
+	first, ok := s.Operation()
+	if !ok || first.Action != ActionInstall || first.Error == "" {
+		t.Fatal(first)
+	}
+	if err := s.Apply(ctx); err == nil {
+		t.Fatal("expected retry failure")
+	}
+	retry, _ := s.Operation()
+	if retry.ID == first.ID || retry.Action != ActionInstall || retry.Error == "" || s.OperationLog(first.ID) != nil {
+		t.Fatal(retry)
+	}
+	if err := s.Run(ctx, ActionDisable); err == nil {
+		t.Fatal("disabled an enabled server")
+	}
+	if op, _ := s.Operation(); op.ID != retry.ID {
+		t.Fatal("stale action replaced operation")
+	}
+}
+
+func TestQueuedMailChangeReturnsWhileReconciliationBusy(t *testing.T) {
+	st := testStore(t)
+	s, err := New(Options{Executor: executortest.New(), Store: st, Log: slog.Default(), Name: "queued-mail", ConfigVolume: "etc", DataVolume: "data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, release, accepted, second := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s.QueueChange(Change{Action: ActionDisable}, func(context.Context) bool { close(started); <-release; return true })
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("first operation did not start")
+	}
+	go func() {
+		s.QueueChange(Change{Action: ActionDisable}, func(context.Context) bool { close(second); return true })
+		close(accepted)
+	}()
+	select {
+	case <-accepted:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("second change blocked")
+	}
+	select {
+	case <-second:
+		t.Error("second change ran before first finished")
+	default:
+	}
+	close(release)
+	select {
+	case <-s.tail:
+	case <-time.After(3 * time.Second):
+		t.Fatal("queue did not drain")
+	}
+	select {
+	case <-second:
+	default:
+		t.Fatal("second change did not run")
 	}
 }

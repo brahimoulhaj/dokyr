@@ -33,6 +33,16 @@ func (s *Server) BrowserSettings(pattern string, user store.User, sid string) ht
 
 func (s *Server) settingsAction(pattern string) http.HandlerFunc {
 	switch pattern {
+	case "GET /api/platform/dns/discover",
+		"PUT /api/platform/dns/nameservers",
+		"GET /api/platform/dns/logs",
+		"GET /api/platform/dns",
+		"PUT /api/platform/dns",
+		"GET /api/platform/dns/zones",
+		"POST /api/platform/dns/zones",
+		"PATCH /api/platform/dns/zones",
+		"POST /api/platform/dns/mail":
+		return platformOnly(ownerOnly(s.handlePowerDNS))
 	case "GET /api/auth/me":
 		return s.handleMe
 	case "GET /api/orgs":

@@ -106,9 +106,9 @@ export function Sidebar() {
 
             <Group label={ts.groupInfrastructure}>
                 <NavItem
-                    href="/routing"
+                    href="/domains"
                     icon={Globe}
-                    label={t.routing.title}
+                    label={t.routing.domains}
                     trailing={<Count n={sidebar?.routes_count} />}
                 />
                 <NavItem href="/mail" icon={EnvelopeSimple} label={t.mail.title} />

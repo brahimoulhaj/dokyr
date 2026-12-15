@@ -28,6 +28,7 @@ export default function InstallLog({
     const tm = useT().mail;
     const [open, setOpen] = useState(openFirst);
     const [lines, setLines] = useState<LogLine[] | null>(null);
+    const [error, setError] = useState('');
     const box = useRef<HTMLPreElement>(null);
     const running = !!operation?.running;
     const id = operation?.id;
@@ -35,12 +36,21 @@ export default function InstallLog({
     useEffect(() => {
         if (!open || !id) return;
         let alive = true;
-        const load = () =>
-            requestJson<LogLine[]>('/mail/server/operation/log')
-                .then((next) => alive && setLines(next))
-                .catch(() => undefined);
+        let seq = 0;
+        const load = async () => {
+            const current = ++seq;
+            try {
+                const next = await requestJson<LogLine[]>('/mail/server/operation/log?id=' + encodeURIComponent(id));
+                if (alive && seq === current) {
+                    setLines(next);
+                    setError('');
+                }
+            } catch (err) {
+                if (alive && seq === current) setError((err as Error).message);
+            }
+        };
         void load();
-        const stop = listen('mail', load);
+        const stop = running ? listen('mail', load) : () => {};
         return () => {
             alive = false;
             stop();
@@ -85,6 +95,11 @@ export default function InstallLog({
                     {duration(operation.started_at, operation.finished_at ?? null)}
                 </span>
             </p>
+            {open && error && (
+                <p role="alert" className="p-3 text-danger">
+                    {error}
+                </p>
+            )}
             {open && (
                 <pre
                     ref={box}

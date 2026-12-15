@@ -20,6 +20,7 @@ func (s *Services) MCPHandler(st *store.Store, publicURL string, limits store.Bu
 func (s *Services) PanelAPI(st *store.Store, publicURL string, limits store.BuildLimits) *mcpapi.Server {
 	server := mcpapi.New(st, account.New(st), slog.Default(), brand.Version)
 	server.SetMultiTenant(s.MultiTenant)
+	server.SetPowerDNS(s.PowerDNS)
 	server.SetAuthPublicURL(publicURL)
 	server.SetBuildDefaults(limits)
 	server.SetDatabases(s.Databases)

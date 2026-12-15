@@ -67,7 +67,7 @@ var scopeRules = []scopeRule{
 var platformPrefixes = []string{
 	"/api/host/", "/api/cron-jobs", "/api/orphans", "/api/updates", "/api/settings/panel-backup",
 	"/api/docker/", "/api/metrics/", "/api/database-backups/orphaned", "/api/object-store",
-	"/api/registry/", "/api/auth/github/config", "/api/platform/",
+	"/api/mail/server/operation", "/api/registry/", "/api/auth/github/config", "/api/platform/",
 }
 
 // platformWrites are readable by everyone (the web app shows them) but changed by platform

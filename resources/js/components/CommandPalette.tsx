@@ -157,7 +157,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
             case 'database':
                 return go(`/databases/${resource.id}`);
             case 'domain':
-                return go('/routing');
+                return go('/domains');
             case 'registry':
                 return go('/registry');
             case 'git':
@@ -171,7 +171,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
         project: t.shell.projects,
         app: t.project.apps,
         database: t.shell.databases,
-        domain: t.routing.title,
+        domain: t.routing.domains,
         registry: t.shell.registry,
         git: t.settingsGit.title,
         storage: t.settingsStorage.title,
@@ -182,7 +182,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
         ['projects', t.shell.projects, FolderSimple, '/projects'],
         ['databases', t.shell.databases, Database, '/databases'],
         ['activity', t.shell.activity, ClockCounterClockwise, '/activity'],
-        ['routing', t.routing.title, Globe, '/routing'],
+        ['routing', t.routing.domains, Globe, '/domains'],
         ['registry', t.shell.registry, Package, '/registry'],
         ['storage', t.storage.title, HardDrives, '/storage'],
         ['settings', t.common.settings, GearSix, '/settings'],

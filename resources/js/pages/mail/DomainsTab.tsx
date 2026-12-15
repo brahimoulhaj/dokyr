@@ -13,7 +13,7 @@
  * Render it as `<DomainsTab domains={...} selected_domain={...} domain_view={...} mail_ready={...} />`.
  * A domain's records, mailboxes and forwards are read lazily from JSON endpoints.
  */
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { Sheet, SheetActions } from '@/components/sheet';
@@ -53,7 +53,8 @@ function open(domain?: string, view?: DomainView) {
 export default function DomainsTab({ domains, selected_domain, domain_view }: DomainsTabProps) {
     const tm = useT().mail;
     const can = useCan();
-    const [adding, setAdding] = useState(false);
+    const initial = new URLSearchParams(usePage().url.split('?')[1]).get('add') ?? '';
+    const [adding, setAdding] = useState(can.admin && !!initial);
     const selected = domains.find((d) => d.id === selected_domain);
 
     return (
@@ -112,16 +113,16 @@ export default function DomainsTab({ domains, selected_domain, domain_view }: Do
                 title={tm.addDomainTitle}
                 description={tm.addDomainDescription}
             >
-                {adding && <AddDomain onDone={() => setAdding(false)} />}
+                {adding && <AddDomain initial={initial} onDone={() => setAdding(false)} />}
             </Sheet>
         </div>
     );
 }
 
-function AddDomain({ onDone }: { onDone: () => void }) {
+function AddDomain({ onDone, initial }: { onDone: () => void; initial: string }) {
     const t = useT();
     const tm = t.mail;
-    const form = useForm({ name: '', forward_only: false });
+    const form = useForm({ name: initial, forward_only: false });
 
     function submit(e: FormEvent) {
         e.preventDefault();

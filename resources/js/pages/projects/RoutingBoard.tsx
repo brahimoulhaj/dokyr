@@ -23,6 +23,7 @@ export type Route = {
 };
 export type Group = { id: string; name: string; apps: { id: string; name: string; project_id: string }[] };
 type BoardProps = {
+    domain?: string;
     ports: { http: number; https: number };
     /** Set on a project's tab; without it the board shows every route of the panel. */
     projectId?: string;
@@ -49,7 +50,7 @@ function splitAddress(address: string): { host: string; path: string } {
 
 const addressOf = (r: { hostname: string; path: string }) => r.hostname + (r.path === '/' ? '' : r.path);
 
-export function RoutingBoard({ projectId, routes, groups, modes, ports }: BoardProps) {
+export function RoutingBoard({ domain, projectId, routes, groups, modes, ports }: BoardProps) {
     const t = useT();
     const tr = t.routing;
     const [draft, setDraft] = useState<Draft | null>(null);
@@ -65,19 +66,19 @@ export function RoutingBoard({ projectId, routes, groups, modes, ports }: BoardP
             routes: h.own.filter((r) => [addressOf(r), r.app_name].some((value) => fold(value).includes(q))),
         }))
         .filter((h) => h.routes.length);
-    const filterable = routes.length > 8;
+    const filterable = !!domain || routes.length > 8;
     return (
         <div className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
                 <p className="max-w-2xl text-sm text-muted">{projectId ? tr.projectIntro : tr.intro}</p>
-                <Button onClick={() => setDraft({})}>{tr.add}</Button>
+                <Button onClick={() => setDraft({ hostname: domain })}>{tr.add}</Button>
             </div>
 
             {hosts.length === 0 && (
                 <Panel>
                     <Empty title={projectId ? tr.appNone : tr.none}>
                         <p>{tr.noneHint}</p>
-                        <Button className="mt-5" onClick={() => setDraft({})}>
+                        <Button className="mt-5" onClick={() => setDraft({ hostname: domain })}>
                             {tr.add}
                         </Button>
                     </Empty>
@@ -156,6 +157,7 @@ function HostSection({
     const tr = t.routing;
     const can = useCan();
     const [pending, setPending] = useState(false);
+    const [open, setOpen] = useState(!!projectId);
     const [error, setError] = useState('');
     const home = owner(routes[0], projectId);
     const dns = useDNS(`/projects/${home}/apps/${routes[0].app_id}/route-hosts/${encodeURIComponent(hostname)}/dns`);
@@ -195,7 +197,18 @@ function HostSection({
                     </a>
                     <DnsBadge state={state} />
                     {httpOnly && <Badge tone="muted">{t.common.httpOnly}</Badge>}
-                    <DnsRecords dns={dns} />
+                    {!projectId && (
+                        <button
+                            type="button"
+                            aria-expanded={open}
+                            className="ms-auto text-xs text-accent"
+                            onClick={() => setOpen(!open)}
+                        >
+                            {routes[0].app_name}
+                            {routes.length > 1 ? ' +' + (routes.length - 1) : ''} {open ? '▴' : '▾'}
+                        </button>
+                    )}
+                    {open && <DnsRecords dns={dns} />}
                 </div>
                 <ActionsMenu
                     label={tr.actions}
@@ -211,7 +224,7 @@ function HostSection({
                 />
             </div>
             {error && <ErrorNote>{error}</ErrorNote>}
-            <ul>
+            <ul hidden={!open}>
                 {routes.map((r) => (
                     <RouteRow
                         key={r.id}
@@ -223,7 +236,10 @@ function HostSection({
                 ))}
                 {hidden > 0 && (
                     <li className="py-1 ps-5 pe-3 text-xs text-muted">
-                        <Link href="/routing" className="underline decoration-dotted underline-offset-2 hover:text-fg">
+                        <Link
+                            href={'/domains/' + encodeURIComponent(hostname)}
+                            className="underline decoration-dotted underline-offset-2 hover:text-fg"
+                        >
                             {tr.others(hidden)}
                         </Link>
                     </li>

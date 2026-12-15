@@ -15,6 +15,124 @@ export type Release = {
 
 export const changelog: Release[] = [
     {
+        version: '0.49.0',
+        date: '2026-12-15',
+        changes: {
+            en: [
+                'Configure one or two shared nameservers under Domains → PowerDNS for new zones. Existing zones keep their records.',
+                'Choose DNS hosting when adding a domain. Open DNS records directly from the domain list for hosted zones.',
+            ],
+            fr: [
+                'Configurez un ou deux serveurs de noms partagés dans Domaines → PowerDNS pour les nouvelles zones. Les zones existantes conservent leurs enregistrements.',
+                'Choisissez l’hébergement DNS lors de l’ajout d’un domaine et accédez aux enregistrements des zones hébergées depuis la liste des domaines.',
+            ],
+            ar: [
+                'اضبط خادم أسماء مشتركًا أو اثنين للمناطق الجديدة في قسم PowerDNS ضمن النطاقات. تحتفظ المناطق الحالية بسجلاتها.',
+                'اختر استضافة DNS عند إضافة نطاق وافتح سجلات المناطق المستضافة مباشرة من قائمة النطاقات.',
+            ],
+            es: [
+                'Configura uno o dos servidores de nombres compartidos en Dominios → PowerDNS para las zonas nuevas. Las zonas existentes conservan sus registros.',
+                'Elige si quieres alojar el DNS al añadir un dominio y abre los registros de las zonas alojadas desde la lista de dominios.',
+            ],
+        },
+    },
+    {
+        version: '0.48.0',
+        date: '2026-12-15',
+        changes: {
+            en: [
+                'Add a domain directly from Domains and optionally set up its PowerDNS zone.',
+                'Preview nameservers and copy their names and IP addresses for your registrar.',
+            ],
+            fr: [
+                'Ajoutez un domaine depuis la page Domaines et créez sa zone PowerDNS si vous le souhaitez.',
+                'Prévisualisez les serveurs de noms et copiez leurs noms et adresses IP pour votre bureau d’enregistrement.',
+            ],
+            ar: [
+                'أضف نطاقًا من صفحة النطاقات مع إمكانية إنشاء منطقة PowerDNS له.',
+                'عاين خوادم الأسماء وانسخ أسماءها وعناوين IP لإدخالها لدى مسجّل النطاق.',
+            ],
+            es: [
+                'Añade un dominio desde Dominios y configura su zona de PowerDNS si lo deseas.',
+                'Consulta los servidores de nombres y copia sus nombres y direcciones IP para tu registrador.',
+            ],
+        },
+    },
+    {
+        version: '0.47.0',
+        date: '2026-12-15',
+        changes: {
+            en: [
+                'See each host, its destination and DNS status in one row. Expand it to manage routes and check IP addresses.',
+                'Search by hostname, app or path, filter apps and services, or jump straight to DNS records and redirects in their own tabs.',
+            ],
+            fr: [
+                'Chaque ligne affiche un hôte, sa destination et son état DNS. Dépliez-la pour gérer les routes et consulter les adresses IP.',
+                'Recherchez un hôte, une application ou un chemin, filtrez les applications et services, ou ouvrez les onglets des enregistrements DNS et des redirections.',
+            ],
+            ar: [
+                'يعرض كل صف اسم المضيف ووجهته وحالة DNS. وسّع الصف لإدارة المسارات والتحقق من عناوين IP.',
+                'ابحث باسم المضيف أو التطبيق أو المسار، وصفِّ النتائج حسب التطبيقات والخدمات، أو انتقل إلى علامتَي تبويب سجلات DNS وإعادة التوجيه.',
+            ],
+            es: [
+                'Cada fila muestra un host, su destino y el estado del DNS. Despliégala para gestionar rutas y consultar las direcciones IP.',
+                'Busca por host, aplicación o ruta, filtra por aplicaciones y servicios o abre las pestañas de registros DNS y redirecciones.',
+            ],
+        },
+    },
+    {
+        version: '0.46.0',
+        date: '2026-12-15',
+        changes: {
+            en: [
+                'The Domains page groups subdomains under their main domain. Open it to see subdomains, routes and DNS records.',
+                'Follow PowerDNS setup in a notification on any page. Open the provisioning log or view the latest 200 container log lines.',
+                'PowerDNS uses the server’s public addresses when detected so it can share port 53 with a local resolver.',
+            ],
+            fr: [
+                'La page Domaines regroupe les sous-domaines par domaine principal. Ouvrez un domaine pour voir ses sous-domaines, ses routes et ses enregistrements DNS.',
+                'Suivez la configuration de PowerDNS depuis une notification sur chaque page. Consultez le journal de configuration ou les 200 dernières lignes du journal du conteneur.',
+                'PowerDNS utilise les adresses publiques détectées sur le serveur pour partager le port 53 avec le résolveur local.',
+            ],
+            ar: [
+                'تجمع صفحة النطاقات النطاقات الفرعية تحت نطاقها الرئيسي. افتح النطاق لعرض نطاقاته الفرعية ومساراته وسجلات DNS.',
+                'تابع إعداد PowerDNS من إشعار يظهر في أي صفحة، وافتح سجل الإعداد أو اعرض آخر 200 سطر من سجل الحاوية.',
+                'يستخدم PowerDNS عناوين الخادم العامة عند اكتشافها ليتمكن من مشاركة المنفذ 53 مع محلل DNS المحلي.',
+            ],
+            es: [
+                'La página Dominios agrupa los subdominios bajo su dominio principal. Abre un dominio para ver sus subdominios, rutas y registros DNS.',
+                'Sigue la configuración de PowerDNS desde una notificación en cualquier página. Consulta el registro de configuración o las últimas 200 líneas del registro del contenedor.',
+                'PowerDNS usa las direcciones públicas detectadas en el servidor para compartir el puerto 53 con el resolvedor local.',
+            ],
+        },
+    },
+    {
+        version: '0.45.0',
+        date: '2026-12-15',
+        changes: {
+            en: [
+                'Group routes by domain and manage DNS records in the panel with optional PowerDNS hosting.',
+                'Sync mail records to PowerDNS. Automatic publication waits for both DKIM keys and skips conflicting batches.',
+                'Follow mail server setup and shutdown in the background and open the log to see each step.',
+            ],
+            fr: [
+                'Retrouvez les routes par domaine et gérez les enregistrements DNS dans le panneau avec l’hébergement PowerDNS facultatif.',
+                'Synchronisez les enregistrements de messagerie avec PowerDNS. La publication automatique attend les deux clés DKIM et ignore les lots en conflit.',
+                'Suivez la configuration et l’arrêt du serveur de messagerie en arrière-plan et consultez chaque étape dans le journal.',
+            ],
+            ar: [
+                'تصفّح المسارات حسب النطاق وأدِر سجلات DNS من اللوحة عبر استضافة PowerDNS الاختيارية.',
+                'زامن سجلات البريد مع PowerDNS. ينتظر النشر التلقائي توفر مفتاحَي DKIM ويتخطى المجموعة كاملة عند وجود تعارض.',
+                'تابع إعداد خادم البريد وإيقافه في الخلفية وافتح السجل للاطلاع على كل خطوة.',
+            ],
+            es: [
+                'Consulta las rutas por dominio y gestiona los registros DNS desde el panel con el alojamiento opcional de PowerDNS.',
+                'Sincroniza los registros de correo con PowerDNS. La publicación automática espera a que estén disponibles ambas claves DKIM y omite los lotes con conflictos.',
+                'Sigue la configuración y el apagado del servidor de correo en segundo plano y consulta cada paso en el registro.',
+            ],
+        },
+    },
+    {
         version: '0.44.0',
         date: '2026-12-10',
         changes: {
