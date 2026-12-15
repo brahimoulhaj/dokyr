@@ -89,9 +89,9 @@ export function DomainsPage() {
             </span>
             <span className="text-accent">→</span>
           </Link>
-          {dnsEnabled && host.includes('.') && <Link to="/domains/$hostname" params={{ hostname: host }} search={{ tab: 'dns' }}
+          {dnsEnabled && zoneNames?.includes(host) && <Link to="/domains/$hostname" params={{ hostname: host }} search={{ tab: 'dns' }}
             className="my-2 inline-flex items-center gap-2 border border-line bg-surface px-3 py-2 text-xs text-accent hover:border-accent">
-            <Stack size={15} aria-hidden />{zoneNames?.includes(host) ? t.routing.nameservers : t.routing.setupDNS}
+            <Stack size={15} aria-hidden />{t.routing.dnsRecords}
           </Link>}
         </div>)}
         {!shown.length && <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : filter ? 'No matching domains.' : 'Choose Add domain to create a DNS zone or connect an app.'}</p>}

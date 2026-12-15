@@ -16,8 +16,10 @@ import (
 
 func (s *Server) SetPowerDNS(d *powerdns.Server) { s.dnsServer = d }
 
+const dnsNSKey = "powerdns.nameservers"
+
 func (s *Server) powerDNSRoutes(mux *http.ServeMux) {
-	for _, path := range []string{"GET /api/platform/dns/logs", "GET /api/platform/dns", "PUT /api/platform/dns", "GET /api/platform/dns/zones", "POST /api/platform/dns/zones", "PATCH /api/platform/dns/zones", "POST /api/platform/dns/mail"} {
+	for _, path := range []string{"PUT /api/platform/dns/nameservers", "GET /api/platform/dns/logs", "GET /api/platform/dns", "PUT /api/platform/dns", "GET /api/platform/dns/zones", "POST /api/platform/dns/zones", "PATCH /api/platform/dns/zones", "POST /api/platform/dns/mail"} {
 		mux.HandleFunc(path, s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handlePowerDNS)))))
 	}
 }
@@ -47,12 +49,41 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, lines)
 		return
 	}
+	if r.URL.Path == "/api/platform/dns/nameservers" {
+		var input struct {
+			Hosts []string `json:"nameservers"`
+		}
+		if !readJSON(w, r, &input) {
+			return
+		}
+		for i, h := range input.Hosts {
+			input.Hosts[i] = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
+		}
+		if err := powerdns.ValidateNameservers(input.Hosts); err != nil {
+			invalid(w, err.Error())
+			return
+		}
+		value := strings.Join(input.Hosts, " ")
+		if err := s.store.SetSetting(ctx, dnsNSKey, value); err != nil {
+			s.internal(w, "save nameservers", err)
+			return
+		}
+		s.audit(r, "dns.nameservers", "powerdns", "", "", value)
+		writeJSON(w, 200, input)
+		return
+	}
 	if r.URL.Path == "/api/platform/dns" {
 		if r.Method == "GET" {
+			value, _, err := s.store.GetSetting(ctx, dnsNSKey)
+			if err != nil {
+				s.internal(w, "read nameservers", err)
+				return
+			}
 			writeJSON(w, 200, struct {
+				Hosts []string `json:"nameservers"`
 				powerdns.Status
 				Addresses []string `json:"server_addresses,omitempty"`
-			}{dns.Status(ctx), s.serverAddrs()})
+			}{Status: dns.Status(ctx), Hosts: strings.Fields(value), Addresses: s.serverAddrs()})
 			return
 		}
 		var input struct {
@@ -108,13 +139,12 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 				s.audit(r, "dns.mail", "zone", name, name, "")
 			}
 		} else {
-			var in struct {
-				IP string `json:"ip"`
-			}
-			if !readJSON(w, r, &in) {
+			value, _, e := s.store.GetSetting(ctx, dnsNSKey)
+			if e != nil {
+				s.internal(w, "read nameservers", e)
 				return
 			}
-			err = dns.Create(ctx, name, in.IP)
+			err = dns.Create(ctx, name, strings.Fields(value))
 			if err == nil {
 				s.audit(r, "dns.create", "zone", name, name, "")
 				if d, e := s.store.MailDomainByName(ctx, name); e == nil && !d.Pending {

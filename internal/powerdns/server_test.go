@@ -108,13 +108,18 @@ func TestZoneAPI(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Name != "example.org." || len(body.Nameservers) != 2 || len(body.Sets) != 3 || body.Sets[0].Type != "SOA" || body.Sets[1].Name != "ns1.example.org." || body.Sets[1].Records[0].Content != "192.0.2.1" {
+		if body.Name != "example.org." || len(body.Nameservers) != 2 || len(body.Sets) != 1 || body.Sets[0].Type != "SOA" || strings.Join(body.Nameservers, " ") != "ns.provider.test. ns2.provider.test." || !strings.HasPrefix(body.Sets[0].Records[0].Content, "ns.provider.test. ") {
 			t.Error(body)
 		}
 	}))
 	defer api.Close()
 	s.url = api.URL
-	if err := s.Create(t.Context(), "example.org", "192.0.2.1"); err != nil {
+	for _, hosts := range [][]string{nil, {"ns.example.org"}, {"example.org"}, {"192.0.2.1"}, {"ns.test", "ns.test"}, {"a.test", "b.test", "c.test"}} {
+		if s.Create(t.Context(), "example.org", hosts) == nil {
+			t.Fatal(hosts)
+		}
+	}
+	if err := s.Create(t.Context(), "example.org", []string{"ns.provider.test", "ns2.provider.test"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"badexample.org.", "example.org.evil.", "../example.org."} {

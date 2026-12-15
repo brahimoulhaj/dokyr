@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 
 	"panel/internal/mail"
@@ -37,24 +36,36 @@ func (s *Server) Read(ctx context.Context, name string) (Zone, error) {
 	return z, err
 }
 
-func (s *Server) Create(ctx context.Context, name, ip string) error {
-	addr, err := netip.ParseAddr(ip)
-	if !Valid(name) || len(name) > 249 || err != nil || !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.Zone() != "" {
-		return errors.New("enter a valid domain and public server IP")
+func ValidateNameservers(hosts []string) error {
+	if len(hosts) < 1 || len(hosts) > 2 {
+		return errors.New("configure one or two shared nameservers in Domains → PowerDNS")
+	}
+	for i, host := range hosts {
+		if !Valid(host) || (i > 0 && host == hosts[0]) {
+			return errors.New("enter distinct nameserver hostnames")
+		}
+	}
+	return nil
+}
+
+func (s *Server) Create(ctx context.Context, name string, hosts []string) error {
+	if !Valid(name) || len(name) > 249 {
+		return errors.New("enter a valid domain")
+	}
+	if err := ValidateNameservers(hosts); err != nil {
+		return err
+	}
+	var ns []string
+	for _, host := range hosts {
+		if inZone(host+".", name) {
+			return errors.New("keep the domain hosting your shared nameservers at its external DNS provider")
+		}
+		ns = append(ns, host+".")
 	}
 	s.edits.Lock()
 	defer s.edits.Unlock()
-	ns := []string{"ns1." + name + ".", "ns2." + name + "."}
-	typ := "A"
-	if addr.Unmap().Is6() {
-		typ = "AAAA"
-	}
-	// Give the zone a primary and contact under its own domain.
-	glue := []Set{{Name: name + ".", Type: "SOA", TTL: 3600, Records: []Record{{Content: ns[0] + " hostmaster." + name + ". 1 10800 3600 604800 300"}}}}
-	for _, host := range ns {
-		glue = append(glue, Set{Name: host, Type: typ, TTL: 3600, Records: []Record{{Content: addr.Unmap().String()}}})
-	}
-	return s.request(ctx, "POST", "", map[string]any{"kind": "Native", "name": name + ".", "nameservers": ns, "rrsets": glue, "soa_edit_api": "INCREASE"}, nil)
+	soa := Set{Name: name + ".", Type: "SOA", TTL: 3600, Records: []Record{{Content: ns[0] + " hostmaster." + name + ". 1 10800 3600 604800 300"}}}
+	return s.request(ctx, "POST", "", map[string]any{"kind": "Native", "name": name + ".", "nameservers": ns, "rrsets": []Set{soa}, "soa_edit_api": "INCREASE"}, nil)
 }
 
 func inZone(host, name string) bool {

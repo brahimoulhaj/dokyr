@@ -17,7 +17,7 @@ export function PowerDNSPanel() {
   const change = useMutation({
     mutationFn: (enabled: boolean) => api<DNSStatus>(dnsPath, { method: 'PUT', body: { enabled } }),
     onSuccess: status => {
-      qc.setQueryData(statusKey, status)
+      qc.setQueryData(statusKey, { ...data, ...status })
       qc.removeQueries({ queryKey: zoneKey })
     },
   })
@@ -31,10 +31,55 @@ export function PowerDNSPanel() {
     <div className="space-y-2 p-4 text-sm text-muted">
       <p className="text-fg">{data?.step ?? (data?.enabled ? 'Running' : data?.running ? 'Running · API unavailable' : 'Disabled')}</p>
       <p>Host authoritative DNS on this server. Enabling pulls the image in the background and publishes TCP and UDP port 53. Choose which domains to manage individually.</p>
+      {data && <SharedNameservers status={data} />}
       {logs && <PowerDNSLogs initial={logs} onClose={() => setLogs(null)} />}
       {failure && <ErrorNote>{failure}</ErrorNote>}
     </div>
   </Panel>
+}
+
+function SharedNameservers({ status }: { status: DNSStatus }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const hosts = status.nameservers ?? []
+  const [draft, setDraft] = useState<string[] | null>(null)
+  const save = useMutation({
+    mutationFn: (nameservers: string[]) => api<{ nameservers: string[] }>(dnsPath + '/nameservers', {
+      method: 'PUT', body: { nameservers },
+    }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: statusKey })
+      setDraft(null)
+    },
+  })
+  const editing = draft ?? hosts
+  return <section className="space-y-3 border-t border-line pt-4 text-fg">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="font-medium">{t.routing.sharedNS}</h3>
+      {!!hosts.length && <Button variant="ghost" disabled={save.isPending} onClick={() => {
+        save.reset()
+        setDraft(draft ? null : hosts)
+      }}>{draft ? t.common.cancel : t.common.edit}</Button>}
+    </div>
+    <p className="text-xs leading-relaxed text-muted">{t.routing.sharedHint}</p>
+    {!!status.server_addresses?.length && <p className="text-xs text-muted">{t.routing.dnsIP} · <code dir="ltr">{status.server_addresses.join(', ')}</code></p>}
+    {draft || !hosts.length ? <form className="space-y-3" onSubmit={e => {
+      e.preventDefault()
+      save.mutate(editing.map(h => h.trim()).filter(Boolean))
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[0, 1].map(i => <Field key={i} name={'ns' + i} label={i ? 'NS 2 (' + t.common.optional + ')' : 'NS 1'}
+          required={!i} dir="ltr" placeholder={i ? 'ns2.example.com' : 'ns.example.com'} disabled={save.isPending}
+          value={editing[i] ?? ''} onChange={e => {
+            const next = [...editing]
+            next[i] = e.target.value
+            setDraft(next)
+          }} />)}
+      </div>
+      {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+      <Button disabled={save.isPending || !editing[0]?.trim()}>{t.common.save}</Button>
+    </form> : hosts.map(host => <CopyDNSValue key={host} value={host} />)}
+  </section>
 }
 
 type RRSet = { name: string; type: string; ttl: number; records: { content: string; disabled: boolean }[] }
@@ -70,7 +115,7 @@ function RegistrarDetails({ name, sets }: { name: string; sets: RRSet[] }) {
   const tr = useT().routing
   const servers = readNameservers(name, sets)
   return <section className="space-y-3">
-    <h3 className="font-medium">{tr.registrarNS}</h3>
+
     {!servers.length ? <ErrorNote>{tr.noNS}</ErrorNote> : <>
       <div className="grid gap-3 lg:grid-cols-2">
         {servers.map(({ host, addresses }, i) => <div key={host} className="space-y-1 border border-line bg-bg p-3">
@@ -80,7 +125,7 @@ function RegistrarDetails({ name, sets }: { name: string; sets: RRSet[] }) {
           {!addresses.length && (host === name || host.endsWith('.' + name)) && <p className="text-xs text-danger">{tr.missingGlue}</p>}
         </div>)}
       </div>
-      <p className="text-xs leading-relaxed text-muted">{tr.delegation}</p>
+      <p className="text-xs leading-relaxed text-muted">{servers.some(s => s.host === name || s.host.endsWith('.' + name)) ? tr.delegation : tr.externalNS}</p>
     </>}
   </section>
 }
@@ -93,19 +138,18 @@ export function DomainSetup({ domain, onOpen }: { domain?: string; onOpen?: (nam
   const status = usePowerDNS()
   const zones = useZones()
   const [input, setInput] = useState(domain ?? '')
-  const [external, setExternal] = useState(false)
-  const [customIP, setCustomIP] = useState<string>()
-  const addresses = status.data?.server_addresses ?? []
-  const ip = customIP ?? addresses.find(a => !a.includes(':')) ?? addresses[0] ?? ''
+  const [external, setExternal] = useState(!domain)
+  const hosts = status.data?.nameservers ?? []
   const name = input.trim().toLowerCase().replace(/\.$/, '')
   const available = owner && status.data?.enabled
   const hosted = available && !external
   const validZone = name.length <= 249 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name)
   const valid = hosted ? validZone : /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(name)
+  const providerDomain = hosts.some(host => host === name || host.endsWith('.' + name))
   const existing = zones.data?.includes(name)
   const create = useMutation({
     mutationFn: () => api<{ warning?: string } | null>(dnsPath + '/zones?name=' + encodeURIComponent(name), {
-      method: 'POST', body: { ip: ip.trim() },
+      method: 'POST', body: {},
     }),
     onSuccess: async result => {
       if (result?.warning) toast.error(result.warning)
@@ -114,7 +158,7 @@ export function DomainSetup({ domain, onOpen }: { domain?: string; onOpen?: (nam
       onOpen?.(name, true)
     },
   })
-  const disabled = create.isPending || (owner && status.isPending) || !valid || (hosted && (!zones.data || (!existing && !ip.trim())))
+  const disabled = create.isPending || (owner && status.isPending) || !valid || (hosted && (!zones.data || (!existing && (!hosts.length || providerDomain))))
   return <form className="space-y-5 p-5" onSubmit={e => {
     e.preventDefault()
     if (disabled) return
@@ -127,17 +171,17 @@ export function DomainSetup({ domain, onOpen }: { domain?: string; onOpen?: (nam
     {name && !valid && <ErrorNote>{tr.invalidDomain}</ErrorNote>}
     {available && !domain && <CheckOption label={tr.hostDNS} checked={!external} disabled={create.isPending} onChange={v => setExternal(!v)} />}
     {hosted ? existing ? <p className="text-sm text-muted">{tr.alreadyHosted}</p> : <>
-      <Field name="ip" label={tr.dnsIP} dir="ltr" required placeholder="192.0.2.1" value={ip} disabled={create.isPending}
-        onChange={e => { create.reset(); setCustomIP(e.target.value) }} />
-      {valid && <div className="space-y-2 border border-line bg-bg p-4">
-        <p className="text-xs text-muted">{tr.plannedNS}</p>
-        {[1, 2].map(n => <p dir="ltr" className="break-all text-sm" key={n}>ns{n}.{name}</p>)}
-      </div>}
-      <p className="text-sm leading-relaxed text-muted">{tr.zoneHint}</p>
+      {!hosts.length ? <p className="text-sm text-muted">{tr.configureNS}</p>
+        : providerDomain ? <ErrorNote>{tr.providerDomain}</ErrorNote>
+        : <div className="space-y-2 border border-line bg-bg p-4">
+          <p className="text-xs text-muted">{tr.sharedNS}</p>
+          {hosts.map(host => <CopyDNSValue key={host} value={host} />)}
+          <p className="text-sm leading-relaxed text-muted">{tr.zoneHint}</p>
+        </div>}
       {zones.error && <ErrorNote>{zones.error.message}</ErrorNote>}
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
     </> : <p className="text-sm leading-relaxed text-muted">{tr.externalHint}</p>}
-    <Button disabled={disabled}>{create.isPending ? t.common.working : hosted ? existing ? tr.nameservers : tr.addDomain : tr.continueRoutes}</Button>
+    <Button disabled={disabled}>{create.isPending ? t.common.working : hosted ? existing ? tr.dnsRecords : domain ? tr.setupDNS : tr.addDomain : tr.continueRoutes}</Button>
   </form>
 }
 
@@ -145,6 +189,7 @@ export function ZonePanel({ name, mail }: { name: string; mail: boolean }) {
   const qc = useQueryClient()
   const status = usePowerDNS()
   const zones = useZones()
+  const tr = useT().routing
   const [draft, setDraft] = useState<RRSet | null>(null)
   const path = dnsPath + '/zones?name=' + encodeURIComponent(name)
   const active = !!zones.data?.includes(name)
@@ -174,7 +219,10 @@ export function ZonePanel({ name, mail }: { name: string; mail: boolean }) {
     {!active && zones.data && <DomainSetup domain={name} />}
     {zone.data && <>
       <div className="space-y-3 border-b border-line p-4 text-sm">
-        <RegistrarDetails name={name} sets={sets} />
+        <details>
+          <summary className="cursor-pointer text-accent">{tr.registrarNS}</summary>
+          <RegistrarDetails name={name} sets={sets} />
+        </details>
         {mail && <Button variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ action: 'mail' })}>Sync missing mail records</Button>}
       </div>
       <ul className="divide-y divide-line">{sets.map(set => <li key={set.name + set.type} className="flex flex-wrap items-center gap-3 p-4 text-sm">

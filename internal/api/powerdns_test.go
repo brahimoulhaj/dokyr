@@ -24,6 +24,13 @@ func TestPowerDNSOptIn(t *testing.T) {
 	admin.must(403, "GET", path+"/logs", nil)
 	admin.must(403, "GET", path+"/logs?operation=old", nil)
 	admin.must(403, "GET", path, nil)
+	ns := map[string]any{"nameservers": []string{"NS.Provider.test."}}
+	admin.must(403, "PUT", path+"/nameservers", ns)
+	e.must(200, "PUT", path+"/nameservers", ns)
+	e.must(422, "PUT", path+"/nameservers", map[string]any{"nameservers": []string{"ns.test", "NS.test."}})
+	if st := e.must(200, "GET", path, nil); st["nameservers"].([]any)[0] != "ns.provider.test" {
+		t.Fatal(st)
+	}
 	e.srv.serverAddrs = func() []string { return []string{"192.0.2.1"} }
 	if st := e.must(200, "GET", path, nil); st["enabled"] != false || st["server_addresses"].([]any)[0] != "192.0.2.1" {
 		t.Fatal(st)
