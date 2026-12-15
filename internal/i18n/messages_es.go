@@ -441,6 +441,7 @@ func init() {
 		"PowerDNS is not running":                                                                                                       "PowerDNS no está en ejecución",
 		"enter a valid domain":                                                                                                          "introduce un dominio válido",
 		"this operation log is no longer available":                                                                                     "el registro de esta operación ya no está disponible",
+		"this provisioning log is no longer available":                                                                                  "el registro de aprovisionamiento ya no está disponible",
 		"a mail server operation is already in progress":                                                                                "ya hay una operación en curso en el servidor de correo",
 	}
 }
