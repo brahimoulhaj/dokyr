@@ -87,11 +87,11 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 	}
 	fromStr := from.UTC().Format(time.RFC3339Nano)
 	err := s.db.QueryRowContext(ctx, `SELECT
-		COUNT(*),
-		COALESCE(SUM(input_tokens), 0),
-		COALESCE(SUM(output_tokens), 0),
-		COALESCE(SUM(total_tokens), 0),
-		COALESCE(SUM(cost_usd), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN input_tokens ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN output_tokens ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN total_tokens ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN cost_usd ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 429 THEN 1 ELSE 0 END), 0)
 	FROM agent_usage WHERE agent_id = ? AND created_at >= ?`, agentID, fromStr).
 		Scan(&out.Requests, &out.InputTokens, &out.OutputTokens, &out.TotalTokens, &out.CostUSD, &out.BlockedRequests)
@@ -117,7 +117,7 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 		COALESCE(SUM(total_tokens), 0),
 		COALESCE(SUM(cost_usd), 0)
 	FROM agent_usage
-	WHERE agent_id = ? AND created_at >= ? AND status <> 429
+	WHERE agent_id = ? AND created_at >= ? AND status >= 200 AND status < 300
 	GROUP BY m
 	ORDER BY SUM(cost_usd) DESC, SUM(total_tokens) DESC`, agentID, fromStr)
 	if err != nil {
@@ -141,7 +141,7 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 		COALESCE(SUM(total_tokens), 0),
 		COALESCE(SUM(cost_usd), 0)
 	FROM agent_usage
-	WHERE agent_id = ? AND created_at >= ? AND status <> 429
+	WHERE agent_id = ? AND created_at >= ? AND status >= 200 AND status < 300
 	GROUP BY d
 	ORDER BY d ASC`, agentID, fromStr)
 	if err != nil {

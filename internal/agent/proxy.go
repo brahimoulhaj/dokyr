@@ -225,11 +225,33 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	if json.Unmarshal(reqBody, &reqMeta) == nil && reqMeta.Model != "" {
 		reqModel = reqMeta.Model
 	}
-	if geminiOpenAI && len(reqBody) > 0 {
+	isChatCompletions := strings.HasSuffix(subpath, "/chat/completions")
+	if len(reqBody) > 0 && (geminiOpenAI || isChatCompletions) {
 		var obj map[string]any
 		if json.Unmarshal(reqBody, &obj) == nil {
-			if _, has := obj["thinking_config"]; has {
-				delete(obj, "thinking_config")
+			changed := false
+			if geminiOpenAI {
+				if _, has := obj["thinking_config"]; has {
+					delete(obj, "thinking_config")
+					changed = true
+				}
+			}
+			// OpenAI-compatible streaming endpoints (OpenAI, Gemini /openai, OpenRouter) omit
+			// token usage unless stream_options.include_usage is true. Inject it transparently.
+			if isChatCompletions {
+				if stream, _ := obj["stream"].(bool); stream {
+					opts, _ := obj["stream_options"].(map[string]any)
+					if opts == nil {
+						opts = map[string]any{}
+					}
+					if inc, _ := opts["include_usage"].(bool); !inc {
+						opts["include_usage"] = true
+						obj["stream_options"] = opts
+						changed = true
+					}
+				}
+			}
+			if changed {
 				if cleaned, err := json.Marshal(obj); err == nil {
 					reqBody = cleaned
 				}
