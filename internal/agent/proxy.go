@@ -188,6 +188,17 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	if !strings.HasPrefix(subpath, "/") {
 		subpath = "/" + subpath
 	}
+	geminiOpenAI := false
+	if a.Config.Provider == "gemini" {
+		if strings.Contains(subpath, "/openai/") || strings.HasSuffix(subpath, "/chat/completions") || strings.HasSuffix(subpath, "/embeddings") {
+			geminiOpenAI = true
+			if !strings.Contains(subpath, "/openai/") {
+				subpath = strings.TrimPrefix(subpath, "/v1beta")
+				subpath = strings.TrimPrefix(subpath, "/v1")
+				subpath = "/v1beta/openai" + subpath
+			}
+		}
+	}
 	targetURL, err := url.Parse(base + subpath)
 	if err != nil {
 		writeProxyError(w, http.StatusBadGateway, "bad_url", "invalid upstream URL")
@@ -196,7 +207,7 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	q := r.URL.Query()
 	q.Del("key")
 	realKey := strings.TrimSpace(secrets["api_key"])
-	if a.Config.Provider == "gemini" && realKey != "" {
+	if a.Config.Provider == "gemini" && !geminiOpenAI && realKey != "" {
 		q.Set("key", realKey)
 	}
 	targetURL.RawQuery = q.Encode()
@@ -230,7 +241,11 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 		case "anthropic":
 			upReq.Header.Set("x-api-key", realKey)
 		case "gemini":
-			upReq.Header.Set("x-goog-api-key", realKey)
+			if geminiOpenAI {
+				upReq.Header.Set("Authorization", "Bearer "+realKey)
+			} else {
+				upReq.Header.Set("x-goog-api-key", realKey)
+			}
 		default:
 			upReq.Header.Set("Authorization", "Bearer "+realKey)
 		}
