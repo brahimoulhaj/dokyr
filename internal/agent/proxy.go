@@ -318,6 +318,10 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	if cost == 0 && (parsed.input > 0 || parsed.output > 0) {
 		cost = EstimateCost(parsed.model, parsed.input, parsed.output)
 	}
+	if isChatCompletions {
+		s.log.Info("agent llm usage", "agent", a.Name, "provider", a.Config.Provider, "model", parsed.model,
+			"status", resp.StatusCode, "sse", isSSE, "in", parsed.input, "out", parsed.output, "cost_usd", cost)
+	}
 	_ = s.st.RecordAgentUsage(s.ctx, store.AgentUsage{
 		OrgID:        a.OrgID,
 		AgentID:      a.ID,
