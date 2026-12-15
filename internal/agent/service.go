@@ -63,6 +63,11 @@ type Service struct {
 	HTTPClient *http.Client
 	// UpstreamOverride lets tests redirect upstream LLM traffic to a local httptest server.
 	UpstreamOverride func(provider string) string
+	// PublicURL returns the panel's public HTTPS origin (e.g. "https://panel.wasel.ma")
+	// used to build each agent's fixed OAuth callback URL.
+	PublicURL func(context.Context) string
+	// OAuthTargetOverride lets tests redirect OAuth callbacks to a local httptest server.
+	OAuthTargetOverride func(agentID string) string
 }
 
 func New(ctx context.Context, st *store.Store, ex Host, log *slog.Logger) *Service {
@@ -266,6 +271,13 @@ func (s *Service) Create(ctx context.Context, in store.AgentInstance, secrets ma
 		}
 		savedSecrets["proxy_token"] = tok
 	}
+	if in.OAuthToken == "" {
+		tok, err := generateOAuthToken()
+		if err != nil {
+			return store.AgentInstance{}, err
+		}
+		in.OAuthToken = tok
+	}
 	a, err := s.st.CreateAgentInstance(ctx, in, savedSecrets)
 	if err != nil {
 		return store.AgentInstance{}, err
@@ -434,6 +446,13 @@ func (s *Service) provision(id, opID string) {
 	spec.CPUs = a.CPULimit
 	spec.MemoryMB = a.MemoryMB
 	spec.Restart = executor.RestartUnlessStopped
+	if spec.Env == nil {
+		spec.Env = map[string]string{}
+	}
+	if cb := s.OAuthCallbackURL(ctx, a); cb != "" {
+		spec.Env["DOKYR_OAUTH_CALLBACK_URL"] = cb
+		spec.Env["DOKYR_OAUTH_CALLBACK_PORT"] = fmt.Sprintf("%d", OAuthCallbackPort)
+	}
 
 	s.setStep(opID, "Pulling "+spec.Image+"…")
 	layers := map[string]executor.PullProgress{}

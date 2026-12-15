@@ -47,6 +47,8 @@ export type AgentInstance = {
   error: string
   host: string
   volume: string
+  oauth_callback_url?: string
+  oauth_callback_port: number
   configured_secrets: Record<string, boolean>
   created_at: string
   updated_at: string

@@ -42,18 +42,19 @@ type AgentInstance struct {
 	DesiredState string      `json:"desired_state"`
 	Status       string      `json:"status"`
 	Error        string      `json:"error"`
+	OAuthToken   string      `json:"-"` // never serialized raw; exposed via oauth_callback_url in API
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
 }
 
 const agentInstanceCols = `id, org_id, name, engine, version, config,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at`
+ cpu_limit, memory_mb, desired_state, status, error, oauth_token, created_at, updated_at`
 
 func scanAgentInstance(row scanner) (AgentInstance, error) {
 	var a AgentInstance
 	var cfgJSON, created, updated string
 	err := row.Scan(&a.ID, &a.OrgID, &a.Name, &a.Engine, &a.Version, &cfgJSON,
-		&a.CPULimit, &a.MemoryMB, &a.DesiredState, &a.Status, &a.Error, &created, &updated)
+		&a.CPULimit, &a.MemoryMB, &a.DesiredState, &a.Status, &a.Error, &a.OAuthToken, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -81,9 +82,9 @@ func (s *Store) CreateAgentInstance(ctx context.Context, in AgentInstance, secre
 	}
 	aid, ts, org := id.New(), now(), ownerOrg(ctx)
 	_, err = s.db.ExecContext(ctx, `INSERT INTO agent_instances
- (id, org_id, name, engine, version, config, secrets, cpu_limit, memory_mb, created_at, updated_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		aid, org, in.Name, in.Engine, in.Version, string(cfgBytes), sealed, in.CPULimit, in.MemoryMB, ts, ts)
+ (id, org_id, name, engine, version, config, secrets, cpu_limit, memory_mb, oauth_token, created_at, updated_at)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		aid, org, in.Name, in.Engine, in.Version, string(cfgBytes), sealed, in.CPULimit, in.MemoryMB, in.OAuthToken, ts, ts)
 	if err != nil {
 		return AgentInstance{}, conflict(err)
 	}
@@ -92,6 +93,17 @@ func (s *Store) CreateAgentInstance(ctx context.Context, in AgentInstance, secre
 
 func (s *Store) GetAgentInstance(ctx context.Context, aid string) (AgentInstance, error) {
 	return scanAgentInstance(s.db.QueryRowContext(ctx, `SELECT `+agentInstanceCols+` FROM agent_instances WHERE id = ?`, aid))
+}
+
+func (s *Store) GetAgentByOAuthToken(ctx context.Context, token string) (AgentInstance, error) {
+	if token == "" {
+		return AgentInstance{}, ErrNotFound
+	}
+	return scanAgentInstance(s.db.QueryRowContext(ctx, `SELECT `+agentInstanceCols+` FROM agent_instances WHERE oauth_token = ?`, token))
+}
+
+func (s *Store) SetAgentOAuthToken(ctx context.Context, aid, token string) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE agent_instances SET oauth_token = ?, updated_at = ? WHERE id = ?`, token, now(), aid))
 }
 
 func (s *Store) ListAgentInstances(ctx context.Context) ([]AgentInstance, error) {

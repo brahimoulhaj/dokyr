@@ -205,7 +205,36 @@ function AgentOverview({ a }: { a: AgentInstance }) {
           </div>
         </Panel>
       )}
+      {a.oauth_callback_url && <OAuthCallbackInfo url={a.oauth_callback_url} port={a.oauth_callback_port} />}
     </div>
+  )
+}
+
+function OAuthCallbackInfo({ url, port }: { url: string; port: number }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Panel title="Public OAuth callback URL">
+      <div className="space-y-3 p-4 text-xs text-muted">
+        <p>
+          Fixed, unguessable HTTPS callback for remote OAuth sign-ins (Composio, Notion, Linear, Slack, Teams, MCP OAuth 2.1). Works from your phone or teammates without signing into Dokyr. Forwards to port <code className="text-fg">{port}</code> inside this agent and is injected as <code className="text-fg">DOKYR_OAUTH_CALLBACK_URL</code>.
+        </p>
+        <div className="flex items-start gap-2">
+          <code dir="ltr" className="min-w-0 flex-1 break-all border border-line bg-bg p-2.5 text-xs text-fg select-all">{url}</code>
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(url)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 2000)
+              } catch { /* ignore */ }
+            }}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+      </div>
+    </Panel>
   )
 }
 

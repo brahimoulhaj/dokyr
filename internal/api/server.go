@@ -325,6 +325,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/agents/{id}/{action}", s.requireAuth(s.handleAgentAction))
 	// Internal LLM proxy called by agent containers (authenticated by per-agent proxy_token).
 	mux.HandleFunc("/api/agent-proxy/{id}/{path...}", s.handleAgentProxy)
+	// Public, tokenized OAuth callback for remote sign-ins (phone, Telegram, Teams).
+	mux.HandleFunc("GET /api/agent-oauth/{token}/callback", s.limit(s.hookRate, s.handleAgentOAuthCallback))
 	mux.HandleFunc("POST /api/projects", s.requireAuth(s.handleCreateProject))
 	mux.HandleFunc("GET /api/projects/{id}", s.requireAuth(s.handleGetProject))
 	mux.HandleFunc("PATCH /api/projects/{id}", s.requireAuth(s.handleUpdateProject))

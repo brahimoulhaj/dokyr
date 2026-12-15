@@ -14,7 +14,7 @@ CREATE TABLE agent_instances (
     status        TEXT NOT NULL DEFAULT 'provisioning',
     error         TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL, oauth_token TEXT NOT NULL DEFAULT '',
     UNIQUE (org_id, name)
 );
 
@@ -508,6 +508,8 @@ CREATE TABLE volume_backups (
     created_at       TEXT NOT NULL,
     finished_at      TEXT
 , org_id TEXT NOT NULL DEFAULT '');
+
+CREATE INDEX agent_instances_oauth_token ON agent_instances(oauth_token);
 
 CREATE INDEX agent_instances_org ON agent_instances(org_id);
 

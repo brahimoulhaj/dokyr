@@ -107,3 +107,60 @@ func TestProxyHidesRealKeyTracksUsageAndEnforcesBudget(t *testing.T) {
 		t.Fatalf("unexpected usage summary: %+v", summary)
 	}
 }
+
+func TestOAuthCallbackForwarding(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	host := &fakeHost{Fake: executortest.New()}
+	svc := New(ctx, st, host, nil)
+	svc.PublicURL = func(context.Context) string { return "https://panel.wasel.ma" }
+
+	var gotQuery string
+	agentListener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<h1>Authorized</h1>"))
+	}))
+	defer agentListener.Close()
+	svc.OAuthTargetOverride = func(string) string { return agentListener.URL }
+
+	a, err := svc.Create(ctx, store.AgentInstance{
+		Name:    "hermes-oauth",
+		Engine:  "hermes",
+		Version: "latest",
+		Config:  store.AgentConfig{Provider: "openrouter"},
+	}, map[string]string{"api_key": "sk-or-test"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	svc.Wait()
+
+	cbURL := svc.OAuthCallbackURL(ctx, a)
+	if !strings.HasPrefix(cbURL, "https://panel.wasel.ma/api/agent-oauth/dkr_oa_") || !strings.HasSuffix(cbURL, "/callback") {
+		t.Fatalf("unexpected callback url: %q", cbURL)
+	}
+	if host.Specs[0].Env["DOKYR_OAUTH_CALLBACK_URL"] != cbURL {
+		t.Fatalf("expected DOKYR_OAUTH_CALLBACK_URL injected, got %q", host.Specs[0].Env["DOKYR_OAUTH_CALLBACK_URL"])
+	}
+
+	// Unknown token -> 404.
+	rec404 := httptest.NewRecorder()
+	svc.ServeOAuthCallback(rec404, httptest.NewRequest(http.MethodGet, "/api/agent-oauth/bad/callback?code=1", nil), "bad")
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec404.Code)
+	}
+
+	// Missing code/error -> 400.
+	rec400 := httptest.NewRecorder()
+	svc.ServeOAuthCallback(rec400, httptest.NewRequest(http.MethodGet, "/api/agent-oauth/"+a.OAuthToken+"/callback", nil), a.OAuthToken)
+	if rec400.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec400.Code)
+	}
+
+	// Valid callback -> forwarded to agent listener.
+	rec := httptest.NewRecorder()
+	svc.ServeOAuthCallback(rec, httptest.NewRequest(http.MethodGet, "/api/agent-oauth/"+a.OAuthToken+"/callback?code=abc&state=xyz", nil), a.OAuthToken)
+	if rec.Code != http.StatusOK || gotQuery != "code=abc&state=xyz" {
+		t.Fatalf("expected 200 and forwarded query, got %d query=%q", rec.Code, gotQuery)
+	}
+}

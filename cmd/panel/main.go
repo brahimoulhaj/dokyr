@@ -415,6 +415,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	apiSrv.SetDatabases(databases)
 	agents := agent.New(ctx, st, ex, log)
 	agents.ProxyBaseURL = "http://" + panelUpstream(cfg) + "/api/agent-proxy"
+	agents.PublicURL = func(ctx context.Context) string {
+		if domain, ok, err := st.GetSetting(ctx, store.SettingPanelDomain); err == nil && ok && domain != "" {
+			return "https://" + domain
+		}
+		return cfg.PublicURL
+	}
 	if err := agents.Recover(ctx); err != nil {
 		log.Warn("agent recovery", "error", err)
 	}

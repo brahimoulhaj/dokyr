@@ -76,6 +76,7 @@ var scopeRules = []scopeRule{
 	{"/api/hooks/deploy/{token}", "token", kindName}, // a credential, outside requireAuth
 	{"/api/agent-proxy/{id}", "id", kindName},         // per-agent proxy_token, outside requireAuth
 	{"/api/agent-proxy/{id}/{path...}", "path", kindName},
+	{"/api/agent-oauth/{token}", "token", kindName}, // per-agent oauth_token, outside requireAuth
 }
 
 // platformPrefixes are the server's own: its shell, scheduled jobs, updates, backups of

@@ -20,13 +20,17 @@ type agentJSON struct {
 	Host              string          `json:"host"`
 	Volume            string          `json:"volume"`
 	Runtime           string          `json:"runtime"`
+	OAuthCallbackURL  string          `json:"oauth_callback_url,omitempty"`
+	OAuthCallbackPort int             `json:"oauth_callback_port"`
 	ConfiguredSecrets map[string]bool `json:"configured_secrets"`
 }
 
 func (s *Server) agentJSON(ctx context.Context, a store.AgentInstance) agentJSON {
 	runtime := "unavailable"
+	oauthURL := ""
 	if s.agents != nil {
 		runtime = s.agents.Runtime(ctx, a.ID)
+		oauthURL = s.agents.OAuthCallbackURL(ctx, a)
 	}
 	configured := map[string]bool{}
 	if sec, err := s.store.AgentInstanceSecrets(ctx, a.ID); err == nil {
@@ -41,6 +45,8 @@ func (s *Server) agentJSON(ctx context.Context, a store.AgentInstance) agentJSON
 		Host:              agent.ContainerName(a.ID),
 		Volume:            agent.VolumeName(a.ID),
 		Runtime:           runtime,
+		OAuthCallbackURL:  oauthURL,
+		OAuthCallbackPort: agent.OAuthCallbackPort,
 		ConfiguredSecrets: configured,
 	}
 }
@@ -281,4 +287,13 @@ func (s *Server) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.agents.ServeProxy(w, r, r.PathValue("id"), r.PathValue("path"))
+}
+
+// handleAgentOAuthCallback is a public, tokenized HTTPS callback endpoint so remote browsers
+// (phone, Telegram, Teams) can complete OAuth redirects to an agent without a Dokyr session.
+func (s *Server) handleAgentOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgents(w) {
+		return
+	}
+	s.agents.ServeOAuthCallback(w, r, r.PathValue("token"))
 }
