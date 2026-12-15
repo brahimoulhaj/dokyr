@@ -40,7 +40,7 @@ function useAllApps() {
  * apps, and unscoped everything. Routes a scope leaves out are counted under their hostname.
  * Hostnames are typed with the route; there is nothing to add first.
  */
-export function RoutingBoard({ appId, projectId, intro, domain }: { domain?: string; appId?: string; projectId?: string; intro: ReactNode }) {
+export function RoutingBoard({ appId, projectId, intro }: { appId?: string; projectId?: string; intro: ReactNode }) {
   const t = useT()
   const tr = t.routing
   const routes = useQuery(routesQuery)
@@ -52,7 +52,6 @@ export function RoutingBoard({ appId, projectId, intro, domain }: { domain?: str
   const q = fold(query.trim())
   const matches = (r: Route) => q === '' || [addressOf(r), r.app_name, r.project_name].some((s) => fold(s).includes(q))
   const hosts = all
-    .filter(h => !domain || h.hostname === domain || h.hostname.endsWith(`.${domain}`))
     .map((h) => ({ hostname: h.hostname, total: h.routes.length, own: h.routes.filter(inScope) }))
     .filter((h) => h.own.length > 0)
   const shown = hosts.map((h) => ({ ...h, routes: h.own.filter(matches) })).filter((h) => h.routes.length > 0)
@@ -62,14 +61,14 @@ export function RoutingBoard({ appId, projectId, intro, domain }: { domain?: str
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <p className="max-w-2xl text-sm text-muted">{intro}</p>
-        <Button onClick={() => setDraft({ hostname: domain })}>{tr.add}</Button>
+        <Button onClick={() => setDraft({})}>{tr.add}</Button>
       </div>
       <QueryState loading={routes.isPending} error={routes.error} what={tr.what} />
       {routes.data && hosts.length === 0 && (
         <Panel>
           <Empty title={scoped ? tr.appNone : tr.none}>
             <p>{appId ? tr.appNoneHint : tr.noneHint}</p>
-            {!domain && <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>}
+            <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>
           </Empty>
         </Panel>
       )}
@@ -110,8 +109,8 @@ const rowAction = 'h-7 border border-transparent px-2 text-xs text-muted transit
 
 /** One hostname: a line with where its DNS points and how it is served, then its paths.
  * total counts every route of the hostname, hidden those this view leaves out. */
-function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
-  hostname: string; routes: Route[]; total: number; hidden: number; target: Target; onRoute: (r?: Route) => void
+export function HostSection({ hostname, routes, total, hidden, target, onRoute, expanded }: {
+  hostname: string; routes: Route[]; total: number; hidden: number; expanded?: boolean; target: Target; onRoute: (r?: Route) => void
 }) {
   const t = useT()
   const tr = t.routing
@@ -140,8 +139,8 @@ function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
         <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
           {/* The hostname in the body font: the pixel font of panel titles has no lowercase. */}
           <a href={hostHref(hostname, httpOnly)} target="_blank" rel="noreferrer" dir="ltr"
-            className="text-sm font-medium leading-tight text-fg [overflow-wrap:anywhere] hover:text-accent">{hostname}</a>
-          <DnsBadge state={state} />
+            className="text-sm font-medium leading-tight text-fg [overflow-wrap:anywhere] hover:text-accent">{expanded ? tr.openSite + ' ↗' : hostname}</a>
+          {!expanded && <DnsBadge state={state} />}
           {httpOnly && <Badge tone="muted">{t.common.httpOnly}</Badge>}
           <DnsRecords dns={dns} />
         </div>
@@ -228,7 +227,7 @@ function RouteRow({ route, target, onEdit }: { route: Route; target: Target; onE
 }
 
 /** One address field does it: "shop.example.com" or "shop.example.com/api", then the app. */
-function RouteForm({ draft, appId, projectId, known, onDone }: { draft: Draft; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
+export function RouteForm({ draft, appId, projectId, known, onDone }: { draft: Draft; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
   const t = useT()
   const tr = t.routing
   const refresh = useRefreshRoutes()

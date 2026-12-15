@@ -7,11 +7,15 @@ import { mailServerQuery } from './mail'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@yusufceng1z/ding-react'
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ConfirmDialog } from '../components/confirm-dialog'
-import { RoutingBoard } from '../components/routing'
+import { DomainHosts } from '../components/domain-hosts'
+import { GlobeHemisphereWest } from '@phosphor-icons/react/dist/csr/GlobeHemisphereWest'
+import { TreeStructure } from '@phosphor-icons/react/dist/csr/TreeStructure'
+import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
+import { ArrowsLeftRight } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight'
 import { Sheet, SheetActions } from '../components/sheet'
-import { Badge, Button, CheckOption, ErrorNote, Field, PageHeader, Panel } from '../components/ui'
+import { Badge, Button, CheckOption, cx, ErrorNote, Field, PageHeader, Panel } from '../components/ui'
 import { api, routesQuery, routesByHost, hostHref, objectStoreQuery, panelSettingsQuery, registrySettingsQuery } from '../lib/api'
 import { useT } from '../lib/i18n'
 
@@ -49,9 +53,9 @@ function useDomainInventory() {
   add(panel?.domain, t.routing.panel)
   if (registry?.enabled) add(registry.domain, t.routing.registry)
   if (storage?.enabled) add(storage.domain, t.routing.storage)
-  if (server?.enabled) add(server.hostname, 'Mail server')
+  if (server?.enabled) add(server.hostname, t.routing.mailServer)
   const error = routes.error ?? redirects.error ?? mail.error ?? (enabled && zones.error)
-  return { groups: groupDomains(hosts, counts), hosts, counts, error, loading: routes.isLoading, owner, server, mail: mail.data }
+  return { groups: groupDomains(hosts, counts), hosts, routes, redirects: redirects.data, error, loading: routes.isLoading, owner, server, mail: mail.data }
 }
 
 export function DomainsPage() {
@@ -96,17 +100,31 @@ export function RoutingPage() {
   return <DomainDetail key={hostname} hostname={hostname} />
 }
 
+function belongsTo(host: string, domain: string) {
+  return host === domain || (host.endsWith('.' + domain) && rootDomain(host) === rootDomain(domain))
+}
+
 function DomainDetail({ hostname }: { hostname: string }) {
   const t = useT()
-  const { groups, hosts, counts, owner, server, mail: mailDomains } = useDomainInventory()
+  const tr = t.routing
+  const { hosts, routes, redirects, owner, server, mail: mailDomains, error } = useDomainInventory()
   const root = rootDomain(hostname)
-  const children = groups.get(root)?.children.filter(h => h.endsWith('.' + hostname)).sort() ?? []
+  const search = useSearch({ from: '/app/domains/$hostname' })
+  const canDNS = owner && !hostname.startsWith('*.') && hostname.includes('.')
+  const tab = search.tab === 'dns' && !canDNS ? undefined : search.tab
+  const inDomain = (host: string) => belongsTo(host, hostname)
+  const names = [...hosts.keys()].filter(inDomain).sort((a, b) => a === hostname ? -1 : b === hostname ? 1 : a.localeCompare(b))
+  const tabs = [
+    { id: undefined, label: tr.hosts, icon: TreeStructure, count: names.length },
+    ...(canDNS ? [{ id: 'dns' as const, label: tr.dnsRecords, icon: Stack, count: undefined }] : []),
+    { id: 'redirects' as const, label: tr.redirects, icon: ArrowsLeftRight, count: redirects?.filter(r => inDomain(r.hostname)).length },
+  ]
   const qc = useQueryClient()
   const addMail = useMutation({
     mutationFn: () => api<{ dns_warning?: string }>('/mail/domains', { method: 'POST', body: { name: hostname } }),
     onSuccess: result => {
       if (result.dns_warning) toast.error(result.dns_warning)
-      else toast.success('Mail enabled')
+      else toast.success(tr.mailEnabled)
       void qc.invalidateQueries({ queryKey: ['mail', 'domains'] })
       void qc.invalidateQueries({ queryKey: ['powerdns', 'zones', hostname] })
     },
@@ -114,28 +132,33 @@ function DomainDetail({ hostname }: { hostname: string }) {
   })
   const mail = mailDomains?.find(d => d.name === hostname)
   return (
-    <div className="space-y-6">
-      <PageHeader title={<span dir="ltr" className="break-all">{hostname}</span>} crumbs={root === hostname ? <Link to="/domains" className="hover:text-accent">← {t.routing.domains}</Link>
-        : <Link to="/domains/$hostname" params={{ hostname: root }} className="hover:text-accent">← {root}</Link>}
+    <div className="space-y-5">
+      <PageHeader title={<span className="flex min-w-0 items-center gap-3 font-mono text-xl font-semibold normal-case">
+        <GlobeHemisphereWest size={24} className="shrink-0 text-accent" aria-hidden />
+        <span dir="ltr" className="break-all">{hostname}</span>
+      </span>} crumbs={<div className="mb-3 flex flex-wrap items-center gap-2">
+        <Link to="/domains" className="hover:text-accent">← {tr.domains}</Link>
+        {root !== hostname && <><span>/</span><Link to="/domains/$hostname" params={{ hostname: root }} className="hover:text-accent">{root}</Link></>}
+      </div>}
         actions={mail ? <Link to="/mail" search={{ domain: mail.id }} className="text-sm text-accent">Mail →</Link>
-          : owner && server?.enabled && server.hostname !== hostname && !hostname.startsWith('*.') && hostname.includes('.') &&
-            <ConfirmDialog tone="primary" label="Enable mail" title="Enable mail for this domain?" message="Add this domain to the mail server and publish missing mail records if PowerDNS manages its zone." confirm="Enable mail" pending={addMail.isPending} onConfirm={() => addMail.mutate()} />} />
-      {children.length > 0 && <Panel title={`Subdomains (${children.length})`}>
-        <div className="divide-y divide-line">
-          {children.map(host => <Link key={host} to="/domains/$hostname" params={{ hostname: host }} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-raised">
-            <span dir="ltr" className="min-w-0 grow break-all">{host}</span>
-            <span className="flex flex-wrap justify-end gap-2">
-              {counts.has(host) && <Badge tone="muted">{counts.get(host)} {t.routing.what}</Badge>}
-              {[...hosts.get(host)!].map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
-            </span>
-            <span className="text-accent">→</span>
-          </Link>)}
-        </div>
-      </Panel>}
-      <RoutingBoard domain={hostname} intro="Routes for this hostname and its subdomains. Each path can point to a different app." />
-      {owner && !hostname.startsWith('*.') && hostname.includes('.') && <ZonePanel name={hostname} mail={!!mail && !mail.pending} />}
-      <Redirects domain={hostname} />
-      <BuiltInHosts domain={hostname} />
+          : canDNS && server?.enabled && server.hostname !== hostname &&
+            <ConfirmDialog tone="primary" label={tr.enableMail} title={tr.mailConfirm} message={tr.mailHint} confirm={tr.enableMail} pending={addMail.isPending} onConfirm={() => addMail.mutate()} />} />
+      <nav aria-label={hostname} className="flex gap-2 overflow-x-auto border-b border-line sm:gap-5">
+        {tabs.map(({ id, label, icon: Icon, count }) => <Link key={label} to="/domains/$hostname" params={{ hostname }} search={id ? { tab: id } : {}}
+          aria-current={tab === id ? 'page' : undefined}
+          className={cx('flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-sm', tab === id ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg')}>
+          <Icon size={16} aria-hidden className={cx('hidden sm:block', tab === id && 'text-accent')} />
+          {label}
+          {!!count && <span className="text-xs text-muted">{count}</span>}
+        </Link>)}
+      </nav>
+      {tab === 'dns' ? <ZonePanel name={hostname} mail={!!mail && !mail.pending} />
+        : tab === 'redirects' ? <Redirects domain={hostname} />
+          : <>
+            {error && <ErrorNote>{error.message}</ErrorNote>}
+            <DomainHosts domain={hostname} names={names} labels={hosts} routes={routes.data ?? []} loading={routes.isPending} />
+            <BuiltInHosts domain={hostname} />
+          </>}
     </div>
   )
 }
@@ -185,7 +208,7 @@ function Redirects({ domain }: { domain: string }) {
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const redirects = useQuery({ queryKey: redirectsKey, queryFn: () => api<Redirect[]>('/redirects') })
-  const scoped = redirects.data?.filter(r => r.hostname === domain || r.hostname.endsWith(`.${domain}`))
+  const scoped = redirects.data?.filter(r => belongsTo(r.hostname, domain))
   const remove = useMutation({
     mutationFn: (id: string) => api<void>(`/redirects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => { toast.success(tr.redirectRemoved) },

@@ -186,7 +186,13 @@ const routingRoute = createRoute({
   beforeLoad: () => { throw redirect({ to: '/domains' }) },
 })
 const domainsRoute = createRoute({ getParentRoute: () => appRoute, path: '/domains', component: DomainsPage })
-const domainRoute = createRoute({ getParentRoute: () => appRoute, path: '/domains/$hostname', component: RoutingPage })
+const domainRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/domains/$hostname',
+  component: RoutingPage,
+  validateSearch: (s: Record<string, unknown>): { tab?: 'dns' | 'redirects' } =>
+    s.tab === 'dns' || s.tab === 'redirects' ? { tab: s.tab } : {},
+})
 const storageRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/storage',
