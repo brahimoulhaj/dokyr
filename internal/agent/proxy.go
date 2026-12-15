@@ -230,11 +230,8 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 		var obj map[string]any
 		if json.Unmarshal(reqBody, &obj) == nil {
 			changed := false
-			if geminiOpenAI {
-				if _, has := obj["thinking_config"]; has {
-					delete(obj, "thinking_config")
-					changed = true
-				}
+			if geminiOpenAI && stripKeyRecursive(obj, "thinking_config") {
+				changed = true
 			}
 			// OpenAI-compatible streaming endpoints (OpenAI, Gemini /openai, OpenRouter) omit
 			// token usage unless stream_options.include_usage is true. Inject it transparently.
@@ -491,4 +488,27 @@ func writeProxyError(w http.ResponseWriter, status int, code, msg string) {
 			"code":    code,
 		},
 	})
+}
+
+func stripKeyRecursive(v any, key string) bool {
+	removed := false
+	switch t := v.(type) {
+	case map[string]any:
+		if _, ok := t[key]; ok {
+			delete(t, key)
+			removed = true
+		}
+		for _, child := range t {
+			if stripKeyRecursive(child, key) {
+				removed = true
+			}
+		}
+	case []any:
+		for _, item := range t {
+			if stripKeyRecursive(item, key) {
+				removed = true
+			}
+		}
+	}
+	return removed
 }
