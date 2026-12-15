@@ -1,3 +1,4 @@
+import { groupDomains, rootDomain } from '../lib/domain-groups'
 import { useCan } from '../lib/roles'
 import { useZones, usePowerDNS } from '../lib/powerdns'
 import { PowerDNSPanel, ZonePanel } from '../components/powerdns'
@@ -18,11 +19,8 @@ function useMailDomains() {
   return useQuery({ queryKey: ['mail', 'domains'], queryFn: () => api<{ name: string; id: string; pending: boolean }[]>('/mail/domains') })
 }
 
-export function DomainsPage() {
+function useDomainInventory() {
   const t = useT()
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [filter, setFilter] = useState('')
   const routes = useQuery(routesQuery)
   const redirects = useQuery({ queryKey: redirectsKey, queryFn: () => api<Redirect[]>('/redirects') })
   const mail = useMailDomains()
@@ -34,12 +32,17 @@ export function DomainsPage() {
   const owner = useCan().serverOwner
   const enabled = usePowerDNS().data?.enabled
   const hosts = new Map<string, Set<string>>()
-  function add(host: string | undefined, label: string) {
+  const counts = new Map<string, number>()
+  function add(host: string | undefined, label?: string) {
     if (!host) return
     const labels = hosts.get(host) ?? new Set<string>()
-    hosts.set(host, labels.add(label))
+    if (label) labels.add(label)
+    hosts.set(host, labels)
   }
-  for (const group of routesByHost(routes.data ?? [])) add(group.hostname, group.routes.length + ' ' + t.routing.what)
+  for (const group of routesByHost(routes.data ?? [])) {
+    add(group.hostname)
+    counts.set(group.hostname, group.routes.length)
+  }
   for (const r of redirects.data ?? []) add(r.hostname, t.routing.redirects)
   for (const d of mail.data ?? []) add(d.name, 'Mail')
   if (owner && enabled) for (const zone of zones.data ?? []) add(zone, 'PowerDNS')
@@ -47,9 +50,19 @@ export function DomainsPage() {
   if (registry?.enabled) add(registry.domain, t.routing.registry)
   if (storage?.enabled) add(storage.domain, t.routing.storage)
   if (server?.enabled) add(server.hostname, 'Mail server')
-  const shown = [...hosts.keys()].filter(h => h.includes(filter.trim().toLowerCase())).sort()
-  const hostname = name.toLowerCase().trim().replace(/\.$/, '')
   const error = routes.error ?? redirects.error ?? mail.error ?? (enabled && zones.error)
+  return { groups: groupDomains(hosts, counts), hosts, counts, error, loading: routes.isLoading, owner, server, mail: mail.data }
+}
+
+export function DomainsPage() {
+  const t = useT()
+  const navigate = useNavigate()
+  const [name, setName] = useState('')
+  const [filter, setFilter] = useState('')
+  const { groups, error, loading, owner } = useDomainInventory()
+  const query = filter.trim().toLowerCase()
+  const shown = [...groups.keys()].filter(h => h.includes(query) || groups.get(h)!.children.some(child => child.includes(query))).sort()
+  const hostname = name.toLowerCase().trim().replace(/\.$/, '')
   return <div className="space-y-6">
     <PageHeader title={t.routing.domains} subtitle="Select a domain to manage routes, redirects and DNS records." />
     <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
@@ -60,14 +73,18 @@ export function DomainsPage() {
       <Button disabled={!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(hostname)}>Open domain →</Button>
     </form>
     {error && <ErrorNote>{error.message}</ErrorNote>}
-    <Panel title={t.routing.domains + ' (' + hosts.size + ')'} actions={hosts.size > 6 && <SearchBox label="Filter domains" value={filter} onChange={setFilter} />}>
+    <Panel title={t.routing.domains + ' (' + groups.size + ')'} actions={(groups.size > 6 || !!filter) && <SearchBox label="Filter domains" value={filter} onChange={setFilter} />}>
       <div className="divide-y divide-line">
         {shown.map(host => <Link key={host} to="/domains/$hostname" params={{ hostname: host }} className="flex items-center gap-4 px-4 py-4 text-sm hover:bg-raised">
           <span dir="ltr" className="grow break-all">{host}</span>
-          <span className="flex flex-wrap justify-end gap-2">{[...hosts.get(host)!].map(label => <Badge tone="muted" key={label}>{label}</Badge>)}</span>
+          <span className="flex flex-wrap justify-end gap-2">
+            {!!groups.get(host)!.children.length && <Badge tone="muted">{groups.get(host)!.children.length} subdomains</Badge>}
+            {!!groups.get(host)!.routes && <Badge tone="muted">{groups.get(host)!.routes} {t.routing.what}</Badge>}
+            {[...groups.get(host)!.labels].filter(label => label === 'Mail' || label === 'PowerDNS').map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
+          </span>
           <span className="text-accent">→</span>
         </Link>)}
-        {!shown.length && <p className="p-5 text-sm text-muted">{routes.isLoading ? 'Loading…' : filter ? 'No matching domains.' : 'Open a domain above and add a route or DNS zone to save it here.'}</p>}
+        {!shown.length && <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : filter ? 'No matching domains.' : 'Open a domain above and add a route or DNS zone to save it here.'}</p>}
       </div>
     </Panel>
     {owner && <PowerDNSPanel />}
@@ -81,9 +98,10 @@ export function RoutingPage() {
 
 function DomainDetail({ hostname }: { hostname: string }) {
   const t = useT()
-  const owner = useCan().serverOwner
+  const { groups, hosts, counts, owner, server, mail: mailDomains } = useDomainInventory()
+  const root = rootDomain(hostname)
+  const children = groups.get(root)?.children.filter(h => h.endsWith('.' + hostname)).sort() ?? []
   const qc = useQueryClient()
-  const server = useQuery(mailServerQuery).data
   const addMail = useMutation({
     mutationFn: () => api<{ dns_warning?: string }>('/mail/domains', { method: 'POST', body: { name: hostname } }),
     onSuccess: result => {
@@ -94,13 +112,26 @@ function DomainDetail({ hostname }: { hostname: string }) {
     },
     onError: error => toast.error(error.message),
   })
-  const mail = useMailDomains().data?.find(d => d.name === hostname)
+  const mail = mailDomains?.find(d => d.name === hostname)
   return (
     <div className="space-y-6">
-      <PageHeader title={<span dir="ltr" className="break-all">{hostname}</span>} crumbs={<Link to="/domains" className="hover:text-accent">← {t.routing.domains}</Link>}
+      <PageHeader title={<span dir="ltr" className="break-all">{hostname}</span>} crumbs={root === hostname ? <Link to="/domains" className="hover:text-accent">← {t.routing.domains}</Link>
+        : <Link to="/domains/$hostname" params={{ hostname: root }} className="hover:text-accent">← {root}</Link>}
         actions={mail ? <Link to="/mail" search={{ domain: mail.id }} className="text-sm text-accent">Mail →</Link>
           : owner && server?.enabled && server.hostname !== hostname && !hostname.startsWith('*.') && hostname.includes('.') &&
             <ConfirmDialog tone="primary" label="Enable mail" title="Enable mail for this domain?" message="Add this domain to the mail server and publish missing mail records if PowerDNS manages its zone." confirm="Enable mail" pending={addMail.isPending} onConfirm={() => addMail.mutate()} />} />
+      {children.length > 0 && <Panel title={`Subdomains (${children.length})`}>
+        <div className="divide-y divide-line">
+          {children.map(host => <Link key={host} to="/domains/$hostname" params={{ hostname: host }} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-raised">
+            <span dir="ltr" className="min-w-0 grow break-all">{host}</span>
+            <span className="flex flex-wrap justify-end gap-2">
+              {counts.has(host) && <Badge tone="muted">{counts.get(host)} {t.routing.what}</Badge>}
+              {[...hosts.get(host)!].map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
+            </span>
+            <span className="text-accent">→</span>
+          </Link>)}
+        </div>
+      </Panel>}
       <RoutingBoard domain={hostname} intro="Routes for this hostname and its subdomains. Each path can point to a different app." />
       {owner && !hostname.startsWith('*.') && hostname.includes('.') && <ZonePanel name={hostname} mail={!!mail && !mail.pending} />}
       <Redirects domain={hostname} />

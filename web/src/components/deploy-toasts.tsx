@@ -1,3 +1,7 @@
+import { usePowerDNS, type DNSOperation } from '../lib/powerdns'
+import { useCan } from '../lib/roles'
+import { ServiceOperationCard, useServiceOperation } from './service-operation'
+import { PowerDNSLogs } from './powerdns'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Popover } from '@base-ui/react/popover'
@@ -133,22 +137,37 @@ function DeployStack({
   onViewMail: () => void
 }) {
   const t = useT()
+  const owner = useCan().serverOwner
+  const status = usePowerDNS().data
+  const [showDNS, setShowDNS] = useState(false)
+  const dns = useServiceOperation(owner && status?.operation
+    ? { ...status.operation, running: !status.operation.finished_at, step: status.step }
+    : null, 'powerdns')
   const cards = [
+    ...(dns.operation ? [{ kind: 'powerdns' as const, op: dns.operation }] : []),
     ...active.map((d) => ({ kind: 'deployment' as const, d, end: null as Deployment | null })),
     ...ended.filter((e) => !active.some((d) => d.id === e.d.id)).map((e) => ({ kind: 'deployment' as const, d: e.d, end: e.done })),
     ...databaseOperations.map((op) => ({ kind: 'database' as const, op })),
     ...(mailOperation ? [{ kind: 'mail' as const, op: mailOperation }] : []),
   ].sort((a, b) => startedAt(a).localeCompare(startedAt(b)))
-  if (cards.length === 0) return null
+  const logs = owner && showDNS && <PowerDNSLogs initial="provisioning" onClose={() => setShowDNS(false)} />
+  if (cards.length === 0) return logs
   // The queue runs in the order of the list; the running ones are not in line.
   let place = 0
   return (
-    <ol
+    <>{logs}<ol
       aria-label={t.overview.toasts}
       aria-live="polite"
       className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[26rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 transition-[bottom] duration-200 [body:has(.tst-slot)_&]:bottom-24 [body:has(.bulk-bar)_&]:bottom-24"
     >
       {cards.map((card) => {
+        if (card.kind === 'powerdns') {
+          const { op } = card
+          const title = op.running ? (op.enable ? 'Starting PowerDNS' : 'Stopping PowerDNS')
+            : op.error ? (op.enable ? 'PowerDNS failed to start' : 'PowerDNS failed to stop')
+              : op.enable ? 'PowerDNS is ready' : 'PowerDNS stopped'
+          return <ServiceOperationCard key={op.id} op={op} title={title} onView={() => setShowDNS(true)} onDismiss={dns.dismiss} />
+        }
         if (card.kind === 'database') return <DatabaseOperationCard key={card.op.id} op={card.op} onView={onViewDatabase} onDismiss={onDismissDatabase} />
         if (card.kind === 'mail') return <MailOperationCard key={`mail-${card.op.id}`} op={card.op} onView={onViewMail} onDismiss={onDismissMail} />
         const { d, end } = card
@@ -214,11 +233,11 @@ function DeployStack({
           </li>
         )
       })}
-    </ol>
+    </ol></>
   )
 }
 
-function startedAt(card: { kind: 'deployment'; d: ActiveDeployment } | { kind: 'database'; op: DatabaseOperation } | { kind: 'mail'; op: MailOperation }) {
+function startedAt(card: { kind: 'deployment'; d: ActiveDeployment } | { kind: 'database'; op: DatabaseOperation } | { kind: 'mail'; op: MailOperation } | { kind: 'powerdns'; op: DNSOperation }) {
   return card.kind === 'deployment' ? card.d.created_at : card.kind === 'database' ? card.op.created_at : card.op.started_at
 }
 

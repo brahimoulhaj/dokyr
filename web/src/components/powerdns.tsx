@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from '@yusufceng1z/ding-react'
 import { api } from '../lib/api'
 import { dnsPath, statusKey, zoneKey, usePowerDNS, useZones, type DNSStatus } from '../lib/powerdns'
@@ -11,6 +11,7 @@ import { Sheet, SheetActions } from './sheet'
 export function PowerDNSPanel() {
   const qc = useQueryClient()
   const { data, error } = usePowerDNS()
+  const [logs, setLogs] = useState<'container' | 'provisioning' | null>(null)
   const change = useMutation({
     mutationFn: (enabled: boolean) => api<DNSStatus>(dnsPath, { method: 'PUT', body: { enabled } }),
     onSuccess: status => {
@@ -20,12 +21,15 @@ export function PowerDNSPanel() {
   })
   const failure = change.error?.message ?? error?.message ?? data?.error
   return <Panel title="PowerDNS" actions={<div className="flex flex-wrap gap-2">
+    {data?.operation && <Button variant="ghost" onClick={() => setLogs('provisioning')}>Provisioning log</Button>}
+    <Button variant="ghost" onClick={() => setLogs('container')}>PowerDNS logs</Button>
     {data?.running && <ConfirmDialog label="Disable" title="Stop PowerDNS?" message="Delegated domains may stop resolving. Move them to another provider first. Zone data will be kept." confirm="Disable" pending={change.isPending} onConfirm={() => change.mutate(false)} />}
     {!data?.enabled && <Button disabled={!data || !!data.step || change.isPending} onClick={() => change.mutate(true)}>{data?.running ? 'Retry connection' : 'Enable PowerDNS'}</Button>}
   </div>}>
     <div className="space-y-2 p-4 text-sm text-muted">
       <p className="text-fg">{data?.step ?? (data?.enabled ? 'Running' : data?.running ? 'Running · API unavailable' : 'Disabled')}</p>
       <p>Host authoritative DNS on this server. Enabling pulls the image in the background and publishes TCP and UDP port 53. Choose which domains to manage individually.</p>
+      {logs && <PowerDNSLogs initial={logs} onClose={() => setLogs(null)} />}
       {failure && <ErrorNote>{failure}</ErrorNote>}
     </div>
   </Panel>
@@ -134,4 +138,42 @@ function RecordForm({ name, initial, sets, pending, error, submit }: {
     {error && <ErrorNote>{error.message}</ErrorNote>}
     <SheetActions><Button disabled={pending || duplicate || !values.trim()}>Save records</Button></SheetActions>
   </form>
+}
+
+type DNSLine = { at: string; text: string }
+
+export function PowerDNSLogs({ initial, onClose }: { initial: 'container' | 'provisioning'; onClose: () => void }) {
+  const [source, setSource] = useState(initial)
+  const status = usePowerDNS().data
+  const op = status?.operation
+  const provisioning = source === 'provisioning'
+  const box = useRef<HTMLPreElement>(null)
+  const follow = useRef(true)
+  const log = useQuery({
+    queryKey: ['powerdns', 'logs', source, op?.id],
+    queryFn: () => api<DNSLine[]>(dnsPath + '/logs' + (provisioning ? '?operation=' + encodeURIComponent(op!.id) : '')),
+    enabled: !provisioning || !!op,
+    retry: false,
+    refetchInterval: provisioning ? status?.step ? 1000 : false : 2500,
+  })
+  useEffect(() => {
+    if (follow.current && box.current) box.current.scrollTop = box.current.scrollHeight
+  }, [log.data])
+  return <Sheet open onOpenChange={open => { if (!open) onClose() }} title="PowerDNS logs">
+    <div className="min-h-0">
+      <div className="flex gap-2 border-b border-line p-3">
+        <Button variant={provisioning ? 'primary' : 'ghost'} disabled={!op} onClick={() => { follow.current = true; setSource('provisioning') }}>Provisioning</Button>
+        <Button variant={!provisioning ? 'primary' : 'ghost'} onClick={() => { follow.current = true; setSource('container') }}>Container</Button>
+      </div>
+      <p className="px-4 py-2 text-xs text-muted">{provisioning ? status?.step ?? 'Last operation' : 'Last 200 lines · refreshes automatically'}</p>
+      {log.error && <ErrorNote>{log.error.message}</ErrorNote>}
+      <pre ref={box} dir="ltr" aria-live="polite" onScroll={e => {
+        const el = e.currentTarget
+        follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24
+      }} className="min-h-0 flex-1 overflow-auto bg-bg p-4 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+        {log.data?.length ? log.data.map((line, index) => <div key={index}><span className="text-muted">{new Date(line.at).toLocaleTimeString()}  </span>{line.text}</div>)
+          : log.isLoading ? 'Loading…' : 'No log entries yet.'}
+      </pre>
+    </div>
+  </Sheet>
 }

@@ -23,13 +23,16 @@ const Image = "powerdns/pdns-auth-50:latest"
 const Resource = "powerdns"
 
 type Status struct {
-	Enabled bool   `json:"enabled"` // API ready for zone management
-	Running bool   `json:"running"`
-	Step    string `json:"step,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Operation *Operation `json:"operation,omitempty"`
+	Enabled   bool       `json:"enabled"` // API ready for zone management
+	Running   bool       `json:"running"`
+	Step      string     `json:"step,omitempty"`
+	Error     string     `json:"error,omitempty"`
 }
 
 type Server struct {
+	op                 Operation
+	lines              []LogLine
 	ex                 executor.Executor
 	name, keyPath, url string
 	mu                 sync.Mutex
@@ -56,7 +59,7 @@ func (s *Server) inspect(ctx context.Context) (executor.Container, error) {
 func (s *Server) Status(ctx context.Context) Status {
 	s.mu.Lock()
 	stopFailed := s.stopFailed
-	st := Status{Step: s.step, Error: s.failure}
+	st := s.snapshotLocked()
 	s.mu.Unlock()
 	if st.Step != "" {
 		return st
@@ -79,7 +82,7 @@ func (s *Server) Status(ctx context.Context) Status {
 }
 
 // Start returns immediately. Only one lifecycle change may run at a time.
-func (s *Server) Start(enable bool) (Status, bool) {
+func (s *Server) Start(enable bool, addresses ...string) (Status, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.step != "" {
@@ -87,25 +90,36 @@ func (s *Server) Start(enable bool) (Status, bool) {
 	}
 	s.step = "Stopping PowerDNS"
 	if enable {
-		s.step = "Pulling " + Image
+		s.step = "Preparing PowerDNS"
 	}
 	s.failure = ""
+	s.op = Operation{ID: rand.Text(), Enable: enable, StartedAt: time.Now().UTC()}
+	s.lines = nil
+	s.appendLocked(s.step)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		err := s.apply(ctx, enable)
+		err := s.apply(ctx, enable, addresses...)
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		now := time.Now().UTC()
+		s.op.FinishedAt = &now
 		s.step = ""
 		s.stopFailed = !enable && err != nil
 		if err != nil {
 			s.failure = err.Error()
+			s.op.Error = s.failure
+			s.appendLocked("Failed: " + s.failure)
+		} else if enable {
+			s.appendLocked("PowerDNS is ready")
+		} else {
+			s.appendLocked("PowerDNS stopped")
 		}
 	}()
-	return Status{Step: s.step}, true
+	return s.snapshotLocked(), true
 }
 
-func (s *Server) apply(ctx context.Context, enable bool) error {
+func (s *Server) apply(ctx context.Context, enable bool, addresses ...string) error {
 	s.edits.Lock()
 	defer s.edits.Unlock()
 	c, err := s.inspect(ctx)
@@ -121,12 +135,11 @@ func (s *Server) apply(ctx context.Context, enable bool) error {
 	if c.Running {
 		return s.waitReady(ctx)
 	}
-	if err = s.ex.PullImage(ctx, Image, nil, nil); err != nil {
+	s.progress("Pulling " + Image)
+	if err = s.ex.PullImage(ctx, Image, nil, s.pullProgress); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.step = "Starting PowerDNS"
-	s.mu.Unlock()
+	s.progress("Preparing the PowerDNS container")
 	if c.ID != "" {
 		if err = s.ex.RemoveContainer(ctx, c.ID, true); err != nil {
 			return err
@@ -136,16 +149,29 @@ func (s *Server) apply(ctx context.Context, enable bool) error {
 	if err = os.WriteFile(s.keyPath, []byte(key), 0600); err != nil {
 		return err
 	}
+	// Wildcard bindings overlap the host resolver on 127.0.0.53. Keep
+	// wildcard publication only for hosts behind NAT with no public address.
+	if len(addresses) == 0 {
+		addresses = []string{""}
+	}
+	var ports []executor.PortBinding
+	for _, address := range addresses {
+		for _, protocol := range []string{"tcp", "udp"} {
+			ports = append(ports, executor.PortBinding{HostIP: address, HostPort: 53, ContainerPort: 53, Protocol: protocol})
+		}
+	}
+	s.progress("Publishing TCP and UDP port 53 on " + strings.Join(addresses, ", "))
 	id, err := s.ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name: s.name, Image: Image, Kind: executor.KindService, ResourceID: Resource,
 		Env:     map[string]string{"PDNS_AUTH_API_KEY": key},
-		Ports:   []executor.PortBinding{{HostPort: 53, ContainerPort: 53, Protocol: "tcp"}, {HostPort: 53, ContainerPort: 53, Protocol: "udp"}},
+		Ports:   ports,
 		Mounts:  []executor.Mount{{Volume: s.name + "-data", Target: "/var/lib/powerdns"}},
 		Restart: executor.RestartUnlessStopped,
 	})
 	if err != nil {
 		return err
 	}
+	s.progress("Starting PowerDNS")
 	if err = s.ex.StartContainer(ctx, id); err != nil {
 		return err
 	}
@@ -153,9 +179,7 @@ func (s *Server) apply(ctx context.Context, enable bool) error {
 }
 
 func (s *Server) waitReady(ctx context.Context) error {
-	s.mu.Lock()
-	s.step = "Checking the PowerDNS API"
-	s.mu.Unlock()
+	s.progress("Checking the PowerDNS API")
 	ready, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	for {

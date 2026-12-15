@@ -17,7 +17,7 @@ import (
 func (s *Server) SetPowerDNS(d *powerdns.Server) { s.dnsServer = d }
 
 func (s *Server) powerDNSRoutes(mux *http.ServeMux) {
-	for _, path := range []string{"GET /api/platform/dns", "PUT /api/platform/dns", "GET /api/platform/dns/zones", "POST /api/platform/dns/zones", "PATCH /api/platform/dns/zones", "POST /api/platform/dns/mail"} {
+	for _, path := range []string{"GET /api/platform/dns/logs", "GET /api/platform/dns", "PUT /api/platform/dns", "GET /api/platform/dns/zones", "POST /api/platform/dns/zones", "PATCH /api/platform/dns/zones", "POST /api/platform/dns/mail"} {
 		mux.HandleFunc(path, s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handlePowerDNS)))))
 	}
 }
@@ -29,6 +29,24 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if r.URL.Path == "/api/platform/dns/logs" {
+		if id := r.URL.Query().Get("operation"); id != "" {
+			lines := dns.ProvisioningLog(id)
+			if lines == nil {
+				writeError(w, 404, "not_found", "this provisioning log is no longer available")
+				return
+			}
+			writeJSON(w, 200, lines)
+			return
+		}
+		lines, err := dns.ContainerLog(ctx)
+		if err != nil {
+			s.internal(w, "PowerDNS logs", err)
+			return
+		}
+		writeJSON(w, 200, lines)
+		return
+	}
 	if r.URL.Path == "/api/platform/dns" {
 		if r.Method == "GET" {
 			writeJSON(w, 200, dns.Status(ctx))
@@ -44,7 +62,7 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 			invalid(w, "enabled is required")
 			return
 		}
-		status, ok := dns.Start(*input.Enabled)
+		status, ok := dns.Start(*input.Enabled, s.serverAddrs()...)
 		if !ok {
 			writeError(w, 409, "busy", "PowerDNS is busy")
 			return

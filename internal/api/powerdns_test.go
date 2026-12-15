@@ -16,6 +16,13 @@ func TestPowerDNSOptIn(t *testing.T) {
 	const path = "/api/platform/dns"
 	e.must(401, "GET", path, nil)
 	e.signIn()
+	e.must(404, "GET", path+"/logs?operation=old", nil)
+	if lines := e.list(path + "/logs"); len(lines) != 0 {
+		t.Fatal(lines)
+	}
+	admin := e.join("admin@example.test", "admin")
+	admin.must(403, "GET", path+"/logs", nil)
+	admin.must(403, "GET", path+"/logs?operation=old", nil)
 	if st := e.must(200, "GET", path, nil); st["enabled"] != false {
 		t.Fatal(st)
 	}

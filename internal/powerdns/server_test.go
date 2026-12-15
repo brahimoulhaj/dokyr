@@ -39,8 +39,9 @@ func TestOptInLifecycle(t *testing.T) {
 	}))
 	defer api.Close()
 	s.url = api.URL
-	st, ok := s.Start(true)
-	if !ok || st.Step == "" {
+	addresses := []string{"203.0.113.5", "2001:db8::5"}
+	st, ok := s.Start(true, addresses...)
+	if !ok || st.Step == "" || st.Operation == nil || st.Operation.FinishedAt != nil {
 		t.Fatal(st)
 	}
 	_, duplicate := s.Start(true)
@@ -55,6 +56,16 @@ func TestOptInLifecycle(t *testing.T) {
 	if st = s.Status(ctx); !st.Enabled || st.Error != "" || st.Step != "" {
 		t.Fatal(st)
 	}
+	id := st.Operation.ID
+	log := fmt.Sprint(s.ProvisioningLog(id))
+	if st.Operation.FinishedAt == nil || !strings.Contains(log, "Pull complete") || !strings.Contains(log, "PowerDNS is ready") {
+		t.Fatal(log)
+	}
+	ex.AddLog(s.name, "stderr", "startup "+ex.Specs[0].Env["PDNS_AUTH_API_KEY"])
+	lines, err := s.ContainerLog(ctx)
+	if err != nil || len(lines) != 1 || lines[0].Text != "startup [redacted]" {
+		t.Fatal("expected redacted container log", err)
+	}
 	s.ex = failedRemoval{ex}
 	if _, ok := s.Start(false); !ok {
 		t.Fatal("stop rejected")
@@ -62,13 +73,18 @@ func TestOptInLifecycle(t *testing.T) {
 	for s.Status(ctx).Step != "" && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if st := s.Status(ctx); !st.Enabled || st.Error != "stop failed" {
+	if st := s.Status(ctx); !st.Enabled || st.Error != "stop failed" || st.Operation.Error != st.Error || s.ProvisioningLog(id) != nil || !strings.Contains(fmt.Sprint(s.ProvisioningLog(st.Operation.ID)), "Failed: stop failed") {
 		t.Fatal(st)
 	}
 	s.ex = ex
 	spec := ex.Specs[0]
-	if len(spec.Ports) != 2 || spec.Ports[0].HostPort != 53 || spec.Ports[1].Protocol != "udp" || spec.Mounts[0].Volume == "" {
+	if len(spec.Ports) != 4 || spec.Ports[0].HostPort != 53 || spec.Ports[1].Protocol != "udp" || spec.Mounts[0].Volume == "" {
 		t.Fatal("incorrect DNS bindings")
+	}
+	for i, port := range spec.Ports {
+		if port.HostIP != addresses[i/2] || port.Protocol != []string{"tcp", "udp"}[i%2] || port.HostPort != 53 || port.ContainerPort != 53 {
+			t.Fatal(port)
+		}
 	}
 	if err := s.apply(ctx, false); err != nil || s.Status(ctx).Enabled {
 		t.Fatal("disable", err)
