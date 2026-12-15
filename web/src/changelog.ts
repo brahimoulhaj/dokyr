@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.45.0',
+    date: '2026-12-15',
+    changes: {
+      en: [
+        'Group routes by domain and manage DNS records in the panel with optional PowerDNS hosting.',
+        'Sync mail records to PowerDNS. Automatic publication waits for both DKIM keys and skips conflicting batches.',
+        'Follow mail server setup and shutdown in the background and open the log to see each step.',
+      ],
+      fr: [
+        'Retrouvez les routes par domaine et gérez les enregistrements DNS dans le panneau avec l’hébergement PowerDNS facultatif.',
+        'Synchronisez les enregistrements de messagerie avec PowerDNS. La publication automatique attend les deux clés DKIM et ignore les lots en conflit.',
+        'Suivez la configuration et l’arrêt du serveur de messagerie en arrière-plan et consultez chaque étape dans le journal.',
+      ],
+      ar: [
+        'تصفّح المسارات حسب النطاق وأدِر سجلات DNS من اللوحة عبر استضافة PowerDNS الاختيارية.',
+        'زامن سجلات البريد مع PowerDNS. ينتظر النشر التلقائي توفر مفتاحَي DKIM ويتخطى المجموعة كاملة عند وجود تعارض.',
+        'تابع إعداد خادم البريد وإيقافه في الخلفية وافتح السجل للاطلاع على كل خطوة.',
+      ],
+      es: [
+        'Consulta las rutas por dominio y gestiona los registros DNS desde el panel con el alojamiento opcional de PowerDNS.',
+        'Sincroniza los registros de correo con PowerDNS. La publicación automática espera a que estén disponibles ambas claves DKIM y omite los lotes con conflictos.',
+        'Sigue la configuración y el apagado del servidor de correo en segundo plano y consulta cada paso en el registro.',
+      ],
+    },
+  },
+  {
     version: '0.44.0',
     date: '2026-12-10',
     changes: {
