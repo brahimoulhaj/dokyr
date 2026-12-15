@@ -301,39 +301,36 @@ function NewAgent({ onDone }: { onDone: () => void }) {
 
       <div className="space-y-3 border-t border-line pt-4">
         <p className="text-xs font-medium text-muted">2. Identity &amp; resources</p>
-        <Field label="Agent name" hint="Lowercase letters, digits and hyphens (e.g. hermes-studio).">
-          <input
-            required
-            pattern="[a-z][a-z0-9-]{0,47}"
-            placeholder="hermes-main"
-            className="h-9 w-full border border-line bg-bg px-3 text-sm"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
+        <Field
+          label="Agent name"
+          hint="Lowercase letters, digits and hyphens (e.g. hermes-studio)."
+          required
+          pattern="[a-z][a-z0-9-]{0,47}"
+          placeholder="hermes-main"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="CPU limit (cores)" hint="0 = unlimited">
-            <input
-              type="number"
-              min="0"
-              max="1024"
-              step="0.5"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={cpu}
-              onChange={(e) => setCpu(e.target.value)}
-            />
-          </Field>
-          <Field label="Memory limit (MiB)" hint="2048 MiB standard · 4096 MiB for video/browser">
-            <input
-              type="number"
-              min="256"
-              max="1048576"
-              step="256"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={memory}
-              onChange={(e) => setMemory(e.target.value)}
-            />
-          </Field>
+          <Field
+            label="CPU limit (cores)"
+            hint="0 = unlimited"
+            type="number"
+            min="0"
+            max="1024"
+            step="0.5"
+            value={cpu}
+            onChange={(e) => setCpu(e.target.value)}
+          />
+          <Field
+            label="Memory limit (MiB)"
+            hint="2048 MiB standard · 4096 MiB for video/browser"
+            type="number"
+            min="256"
+            max="1048576"
+            step="256"
+            value={memory}
+            onChange={(e) => setMemory(e.target.value)}
+          />
         </div>
         <div className="flex flex-wrap gap-1.5 text-xs">
           {[
@@ -366,58 +363,53 @@ function NewAgent({ onDone }: { onDone: () => void }) {
           </select>
         </label>
         {provider === 'custom' && (
-          <Field label="Base URL" hint="OpenAI-compatible API endpoint (e.g. http://ollama:11434/v1)">
-            <input
-              required
-              placeholder="https://api.example.com/v1"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-            />
-          </Field>
-        )}
-        <Field label="API key" hint="Stored encrypted with the panel key and injected into the container.">
-          <input
+          <Field
+            label="Base URL"
+            hint="OpenAI-compatible API endpoint (e.g. http://ollama:11434/v1)"
             required
-            type="password"
-            autoComplete="off"
-            placeholder={providerMeta.placeholder}
-            className="h-9 w-full border border-line bg-bg px-3 text-sm"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="https://api.example.com/v1"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
           />
-        </Field>
-        <Field label="Default model (optional)" hint={providerMeta.modelHint}>
-          <input
-            placeholder="Leave blank for engine default"
-            className="h-9 w-full border border-line bg-bg px-3 text-sm"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-          />
-        </Field>
+        )}
+        <Field
+          label="API key"
+          hint="Stored encrypted with the panel key. Never exposed inside the container."
+          required
+          type="password"
+          autoComplete="off"
+          placeholder={providerMeta.placeholder}
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
+        <Field
+          label="Default model (optional)"
+          hint={providerMeta.modelHint}
+          placeholder="Leave blank for engine default"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Daily budget (USD, optional)" hint="0 or blank = unlimited">
-            <input
-              type="number"
-              min="0"
-              step="0.5"
-              placeholder="e.g. 5"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={dailyBudget}
-              onChange={(e) => setDailyBudget(e.target.value)}
-            />
-          </Field>
-          <Field label="Monthly budget (USD, optional)" hint="0 or blank = unlimited">
-            <input
-              type="number"
-              min="0"
-              step="1"
-              placeholder="e.g. 50"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={monthlyBudget}
-              onChange={(e) => setMonthlyBudget(e.target.value)}
-            />
-          </Field>
+          <Field
+            label="Daily budget (USD, optional)"
+            hint="0 or blank = unlimited"
+            type="number"
+            min="0"
+            step="0.5"
+            placeholder="e.g. 5"
+            value={dailyBudget}
+            onChange={(e) => setDailyBudget(e.target.value)}
+          />
+          <Field
+            label="Monthly budget (USD, optional)"
+            hint="0 or blank = unlimited"
+            type="number"
+            min="0"
+            step="1"
+            placeholder="e.g. 50"
+            value={monthlyBudget}
+            onChange={(e) => setMonthlyBudget(e.target.value)}
+          />
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
           <input type="checkbox" checked={stopOnBudget} onChange={(e) => setStopOnBudget(e.target.checked)} />
@@ -435,25 +427,23 @@ function NewAgent({ onDone }: { onDone: () => void }) {
           </label>
           {telegramEnabled && (
             <div className="space-y-3 border-t border-line pt-3">
-              <Field label="Telegram bot token" hint="Create a bot with @BotFather on Telegram and paste the token here.">
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  placeholder="123456789:ABC-DEF…"
-                  className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                  value={telegramToken}
-                  onChange={(e) => setTelegramToken(e.target.value)}
-                />
-              </Field>
-              <Field label="Allowed Telegram user IDs" hint="Comma-separated numeric IDs (get yours from @userinfobot). Recommended so only you can message the agent.">
-                <input
-                  placeholder="123456789, 987654321"
-                  className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                  value={telegramUsers}
-                  onChange={(e) => setTelegramUsers(e.target.value)}
-                />
-              </Field>
+              <Field
+                label="Telegram bot token"
+                hint="Create a bot with @BotFather on Telegram and paste the token here."
+                required
+                type="password"
+                autoComplete="off"
+                placeholder="123456789:ABC-DEF…"
+                value={telegramToken}
+                onChange={(e) => setTelegramToken(e.target.value)}
+              />
+              <Field
+                label="Allowed Telegram user IDs"
+                hint="Comma-separated numeric IDs (get yours from @userinfobot). Recommended so only you can message the agent."
+                placeholder="123456789, 987654321"
+                value={telegramUsers}
+                onChange={(e) => setTelegramUsers(e.target.value)}
+              />
               <div className="flex flex-wrap gap-4 text-xs text-muted">
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={requireMention} onChange={(e) => setRequireMention(e.target.checked)} />
@@ -475,16 +465,14 @@ function NewAgent({ onDone }: { onDone: () => void }) {
           </label>
           {discordEnabled && (
             <div className="border-t border-line pt-3">
-              <Field label="Discord bot token">
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                  value={discordToken}
-                  onChange={(e) => setDiscordToken(e.target.value)}
-                />
-              </Field>
+              <Field
+                label="Discord bot token"
+                required
+                type="password"
+                autoComplete="off"
+                value={discordToken}
+                onChange={(e) => setDiscordToken(e.target.value)}
+              />
             </div>
           )}
         </div>
@@ -496,26 +484,22 @@ function NewAgent({ onDone }: { onDone: () => void }) {
           </label>
           {slackEnabled && (
             <div className="space-y-3 border-t border-line pt-3">
-              <Field label="Slack bot token (xoxb-…)">
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                  value={slackBotToken}
-                  onChange={(e) => setSlackBotToken(e.target.value)}
-                />
-              </Field>
-              <Field label="Slack app token (xapp-…)">
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                  value={slackAppToken}
-                  onChange={(e) => setSlackAppToken(e.target.value)}
-                />
-              </Field>
+              <Field
+                label="Slack bot token (xoxb-…)"
+                required
+                type="password"
+                autoComplete="off"
+                value={slackBotToken}
+                onChange={(e) => setSlackBotToken(e.target.value)}
+              />
+              <Field
+                label="Slack app token (xapp-…)"
+                required
+                type="password"
+                autoComplete="off"
+                value={slackAppToken}
+                onChange={(e) => setSlackAppToken(e.target.value)}
+              />
             </div>
           )}
         </div>

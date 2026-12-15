@@ -294,59 +294,45 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
             </select>
           </label>
           {provider === 'custom' && (
-            <Field label="Base URL">
-              <input
-                required
-                className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-              />
-            </Field>
+            <Field label="Base URL" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           )}
           <Field
             label="API key"
             hint={a.configured_secrets.api_key ? 'Already configured — leave blank to keep the existing key.' : 'Enter your provider API key.'}
-          >
-            <input
-              type="password"
-              autoComplete="off"
-              placeholder={a.configured_secrets.api_key ? '•••••••• (unchanged)' : providerMeta.placeholder}
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-          </Field>
-          <Field label="Default model" hint={providerMeta.modelHint}>
-            <input
-              placeholder="Engine default"
-              className="h-9 w-full border border-line bg-bg px-3 text-sm"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-          </Field>
+            type="password"
+            autoComplete="off"
+            placeholder={a.configured_secrets.api_key ? '•••••••• (unchanged)' : providerMeta.placeholder}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+          <Field
+            label="Default model"
+            hint={providerMeta.modelHint}
+            placeholder="Engine default"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Daily budget (USD)" hint="0 or blank = unlimited">
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                placeholder="Unlimited"
-                className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                value={dailyBudget}
-                onChange={(e) => setDailyBudget(e.target.value)}
-              />
-            </Field>
-            <Field label="Monthly budget (USD)" hint="0 or blank = unlimited">
-              <input
-                type="number"
-                min="0"
-                step="1"
-                placeholder="Unlimited"
-                className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                value={monthlyBudget}
-                onChange={(e) => setMonthlyBudget(e.target.value)}
-              />
-            </Field>
+            <Field
+              label="Daily budget (USD)"
+              hint="0 or blank = unlimited"
+              type="number"
+              min="0"
+              step="0.5"
+              placeholder="Unlimited"
+              value={dailyBudget}
+              onChange={(e) => setDailyBudget(e.target.value)}
+            />
+            <Field
+              label="Monthly budget (USD)"
+              hint="0 or blank = unlimited"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Unlimited"
+              value={monthlyBudget}
+              onChange={(e) => setMonthlyBudget(e.target.value)}
+            />
           </div>
           <label className="flex items-center gap-2 text-xs text-muted">
             <input type="checkbox" checked={stopOnBudget} onChange={(e) => setStopOnBudget(e.target.checked)} />
@@ -367,23 +353,18 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
                 <Field
                   label="Telegram bot token"
                   hint={a.configured_secrets.telegram_bot_token ? 'Configured — leave blank to keep.' : 'Paste token from @BotFather.'}
-                >
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder={a.configured_secrets.telegram_bot_token ? '•••••••• (unchanged)' : '123456789:ABC…'}
-                    className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                    value={telegramToken}
-                    onChange={(e) => setTelegramToken(e.target.value)}
-                  />
-                </Field>
-                <Field label="Allowed Telegram user IDs" hint="Comma-separated numeric IDs.">
-                  <input
-                    className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                    value={telegramUsers}
-                    onChange={(e) => setTelegramUsers(e.target.value)}
-                  />
-                </Field>
+                  type="password"
+                  autoComplete="off"
+                  placeholder={a.configured_secrets.telegram_bot_token ? '•••••••• (unchanged)' : '123456789:ABC…'}
+                  value={telegramToken}
+                  onChange={(e) => setTelegramToken(e.target.value)}
+                />
+                <Field
+                  label="Allowed Telegram user IDs"
+                  hint="Comma-separated numeric IDs."
+                  value={telegramUsers}
+                  onChange={(e) => setTelegramUsers(e.target.value)}
+                />
                 <div className="flex flex-wrap gap-4 text-xs text-muted">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={requireMention} onChange={(e) => setRequireMention(e.target.checked)} />
@@ -405,16 +386,14 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
             </label>
             {discordEnabled && (
               <div className="border-t border-line pt-3">
-                <Field label="Discord bot token">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder={a.configured_secrets.discord_bot_token ? '•••••••• (unchanged)' : 'Bot token'}
-                    className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                    value={discordToken}
-                    onChange={(e) => setDiscordToken(e.target.value)}
-                  />
-                </Field>
+                <Field
+                  label="Discord bot token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={a.configured_secrets.discord_bot_token ? '•••••••• (unchanged)' : 'Bot token'}
+                  value={discordToken}
+                  onChange={(e) => setDiscordToken(e.target.value)}
+                />
               </div>
             )}
           </div>
@@ -426,26 +405,22 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
             </label>
             {slackEnabled && (
               <div className="space-y-3 border-t border-line pt-3">
-                <Field label="Slack bot token">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder={a.configured_secrets.slack_bot_token ? '•••••••• (unchanged)' : 'xoxb-…'}
-                    className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                    value={slackBotToken}
-                    onChange={(e) => setSlackBotToken(e.target.value)}
-                  />
-                </Field>
-                <Field label="Slack app token">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder={a.configured_secrets.slack_app_token ? '•••••••• (unchanged)' : 'xapp-…'}
-                    className="h-9 w-full border border-line bg-bg px-3 text-sm"
-                    value={slackAppToken}
-                    onChange={(e) => setSlackAppToken(e.target.value)}
-                  />
-                </Field>
+                <Field
+                  label="Slack bot token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={a.configured_secrets.slack_bot_token ? '•••••••• (unchanged)' : 'xoxb-…'}
+                  value={slackBotToken}
+                  onChange={(e) => setSlackBotToken(e.target.value)}
+                />
+                <Field
+                  label="Slack app token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={a.configured_secrets.slack_app_token ? '•••••••• (unchanged)' : 'xapp-…'}
+                  value={slackAppToken}
+                  onChange={(e) => setSlackAppToken(e.target.value)}
+                />
               </div>
             )}
           </div>
@@ -455,22 +430,20 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
       <Panel title="Resources &amp; advanced config.yaml">
         <div className="max-w-xl space-y-4 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="CPU limit (cores)">
-              <input type="number" min="0" max="1024" step="0.5" className="h-9 w-full border border-line bg-bg px-3 text-sm" value={cpu} onChange={(e) => setCpu(e.target.value)} />
-            </Field>
-            <Field label="Memory limit (MiB)">
-              <input type="number" min="256" max="1048576" step="256" className="h-9 w-full border border-line bg-bg px-3 text-sm" value={memory} onChange={(e) => setMemory(e.target.value)} />
-            </Field>
+            <Field label="CPU limit (cores)" type="number" min="0" max="1024" step="0.5" value={cpu} onChange={(e) => setCpu(e.target.value)} />
+            <Field label="Memory limit (MiB)" type="number" min="256" max="1048576" step="256" value={memory} onChange={(e) => setMemory(e.target.value)} />
           </div>
-          <Field label="Extra config.yaml (optional)" hint="Appended to /opt/data/config.yaml inside the container.">
+          <label className="block space-y-1.5">
+            <span className="text-xs text-muted">Extra config.yaml (optional)</span>
             <textarea
               rows={5}
               spellCheck={false}
-              className="w-full border border-line bg-bg p-3 font-mono text-xs"
+              className="w-full border border-line bg-bg p-3 font-mono text-xs text-fg focus:border-accent focus:outline-none"
               value={extraYaml}
               onChange={(e) => setExtraYaml(e.target.value)}
             />
-          </Field>
+            <p className="text-xs text-muted">Appended to /opt/data/config.yaml inside the container.</p>
+          </label>
         </div>
       </Panel>
 
@@ -682,14 +655,12 @@ function RemoveAgent({ a, busy }: { a: AgentInstance; busy: boolean }) {
         <p className="text-xs text-muted">
           Stops and removes the container. The persistent data volume <code className="text-fg">{a.volume}</code> is kept on disk so nothing is lost accidentally.
         </p>
-        <Field label={`Type "${a.name}" to confirm`}>
-          <input
-            required
-            className="h-9 w-full border border-line bg-bg px-3 text-sm"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </Field>
+        <Field
+          label={`Type "${a.name}" to confirm`}
+          required
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
         {remove.error && <ErrorNote>{remove.error.message}</ErrorNote>}
         <Button variant="danger" type="submit" disabled={busy || remove.isPending || confirm !== a.name}>
           Remove agent
