@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.47.0',
+    date: '2026-12-15',
+    changes: {
+      en: [
+        'See each host, its destination and DNS status in one row. Expand it to manage routes and check IP addresses.',
+        'Search by hostname, app or path, filter apps and services, or jump straight to DNS records and redirects in their own tabs.',
+      ],
+      fr: [
+        'Chaque ligne affiche un hôte, sa destination et son état DNS. Dépliez-la pour gérer les routes et consulter les adresses IP.',
+        'Recherchez un hôte, une application ou un chemin, filtrez les applications et services, ou ouvrez les onglets des enregistrements DNS et des redirections.',
+      ],
+      ar: [
+        'يعرض كل صف اسم المضيف ووجهته وحالة DNS. وسّع الصف لإدارة المسارات والتحقق من عناوين IP.',
+        'ابحث باسم المضيف أو التطبيق أو المسار، وصفِّ النتائج حسب التطبيقات والخدمات، أو انتقل إلى علامتَي تبويب سجلات DNS وإعادة التوجيه.',
+      ],
+      es: [
+        'Cada fila muestra un host, su destino y el estado del DNS. Despliégala para gestionar rutas y consultar las direcciones IP.',
+        'Busca por host, aplicación o ruta, filtra por aplicaciones y servicios o abre las pestañas de registros DNS y redirecciones.',
+      ],
+    },
+  },
+  {
     version: '0.46.0',
     date: '2026-12-15',
     changes: {
