@@ -1,7 +1,7 @@
 import { groupDomains, rootDomain } from '../lib/domain-groups'
 import { useCan } from '../lib/roles'
 import { useZones, usePowerDNS } from '../lib/powerdns'
-import { PowerDNSPanel, ZonePanel } from '../components/powerdns'
+import { PowerDNSPanel, ZonePanel, DomainSetup } from '../components/powerdns'
 import { SearchBox } from '../components/list-controls'
 import { mailServerQuery } from './mail'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../components/confirm-dialog'
 import { DomainHosts } from '../components/domain-hosts'
 import { GlobeHemisphereWest } from '@phosphor-icons/react/dist/csr/GlobeHemisphereWest'
 import { TreeStructure } from '@phosphor-icons/react/dist/csr/TreeStructure'
+import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
 import { ArrowsLeftRight } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight'
 import { Sheet, SheetActions } from '../components/sheet'
@@ -55,40 +56,45 @@ function useDomainInventory() {
   if (storage?.enabled) add(storage.domain, t.routing.storage)
   if (server?.enabled) add(server.hostname, t.routing.mailServer)
   const error = routes.error ?? redirects.error ?? mail.error ?? (enabled && zones.error)
-  return { groups: groupDomains(hosts, counts), hosts, routes, redirects: redirects.data, error, loading: routes.isLoading, owner, server, mail: mail.data }
+  return { dnsEnabled: owner && enabled, zoneNames: zones.data, groups: groupDomains(hosts, counts), hosts, routes, redirects: redirects.data, error, loading: routes.isLoading, owner, server, mail: mail.data }
 }
 
 export function DomainsPage() {
   const t = useT()
   const navigate = useNavigate()
-  const [name, setName] = useState('')
+  const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('')
-  const { groups, error, loading, owner } = useDomainInventory()
+  const { groups, error, loading, owner, dnsEnabled, zoneNames } = useDomainInventory()
   const query = filter.trim().toLowerCase()
   const shown = [...groups.keys()].filter(h => h.includes(query) || groups.get(h)!.children.some(child => child.includes(query))).sort()
-  const hostname = name.toLowerCase().trim().replace(/\.$/, '')
   return <div className="space-y-6">
-    <PageHeader title={t.routing.domains} subtitle="Select a domain to manage routes, redirects and DNS records." />
-    <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
-      e.preventDefault()
-      void navigate({ to: '/domains/$hostname', params: { hostname } })
-    }}>
-      <Field label="New domain" name="domain" required dir="ltr" placeholder="example.com" value={name} onChange={e => setName(e.target.value)} />
-      <Button disabled={!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(hostname)}>Open domain →</Button>
-    </form>
+    <PageHeader title={t.routing.domains} subtitle="Manage routes, redirects and DNS records."
+      actions={<Button onClick={() => setAdding(true)}><Plus weight="bold" aria-hidden />{t.routing.addDomain}</Button>} />
+    <Sheet open={adding} onOpenChange={setAdding} title={t.routing.addDomain}>
+      {adding && <DomainSetup onOpen={(hostname, dns) => {
+        setAdding(false)
+        void navigate({ to: '/domains/$hostname', params: { hostname }, search: dns ? { tab: 'dns' } : {} })
+      }} />}
+    </Sheet>
     {error && <ErrorNote>{error.message}</ErrorNote>}
     <Panel title={t.routing.domains + ' (' + groups.size + ')'} actions={(groups.size > 6 || !!filter) && <SearchBox label="Filter domains" value={filter} onChange={setFilter} />}>
       <div className="divide-y divide-line">
-        {shown.map(host => <Link key={host} to="/domains/$hostname" params={{ hostname: host }} className="flex items-center gap-4 px-4 py-4 text-sm hover:bg-raised">
-          <span dir="ltr" className="grow break-all">{host}</span>
-          <span className="flex flex-wrap justify-end gap-2">
-            {!!groups.get(host)!.children.length && <Badge tone="muted">{groups.get(host)!.children.length} subdomains</Badge>}
-            {!!groups.get(host)!.routes && <Badge tone="muted">{groups.get(host)!.routes} {t.routing.what}</Badge>}
-            {[...groups.get(host)!.labels].filter(label => label === 'Mail' || label === 'PowerDNS').map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
-          </span>
-          <span className="text-accent">→</span>
-        </Link>)}
-        {!shown.length && <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : filter ? 'No matching domains.' : 'Open a domain above and add a route or DNS zone to save it here.'}</p>}
+        {shown.map(host => <div key={host} className="flex flex-wrap items-center gap-x-4 px-4 hover:bg-raised">
+          <Link to="/domains/$hostname" params={{ hostname: host }} className="flex min-w-0 flex-1 flex-wrap items-center gap-3 py-4 text-sm">
+            <span dir="ltr" className="grow break-all">{host}</span>
+            <span className="flex flex-wrap justify-end gap-2">
+              {!!groups.get(host)!.children.length && <Badge tone="muted">{groups.get(host)!.children.length} subdomains</Badge>}
+              {!!groups.get(host)!.routes && <Badge tone="muted">{groups.get(host)!.routes} {t.routing.what}</Badge>}
+              {[...groups.get(host)!.labels].filter(label => label === 'Mail' || label === 'PowerDNS').map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
+            </span>
+            <span className="text-accent">→</span>
+          </Link>
+          {dnsEnabled && host.includes('.') && <Link to="/domains/$hostname" params={{ hostname: host }} search={{ tab: 'dns' }}
+            className="my-2 inline-flex items-center gap-2 border border-line bg-surface px-3 py-2 text-xs text-accent hover:border-accent">
+            <Stack size={15} aria-hidden />{zoneNames?.includes(host) ? t.routing.nameservers : t.routing.setupDNS}
+          </Link>}
+        </div>)}
+        {!shown.length && <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : filter ? 'No matching domains.' : 'Choose Add domain to create a DNS zone or connect an app.'}</p>}
       </div>
     </Panel>
     {owner && <PowerDNSPanel />}

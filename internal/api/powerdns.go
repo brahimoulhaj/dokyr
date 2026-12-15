@@ -49,7 +49,10 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/platform/dns" {
 		if r.Method == "GET" {
-			writeJSON(w, 200, dns.Status(ctx))
+			writeJSON(w, 200, struct {
+				powerdns.Status
+				Addresses []string `json:"server_addresses,omitempty"`
+			}{dns.Status(ctx), s.serverAddrs()})
 			return
 		}
 		var input struct {

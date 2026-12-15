@@ -23,7 +23,9 @@ func TestPowerDNSOptIn(t *testing.T) {
 	admin := e.join("admin@example.test", "admin")
 	admin.must(403, "GET", path+"/logs", nil)
 	admin.must(403, "GET", path+"/logs?operation=old", nil)
-	if st := e.must(200, "GET", path, nil); st["enabled"] != false {
+	admin.must(403, "GET", path, nil)
+	e.srv.serverAddrs = func() []string { return []string{"192.0.2.1"} }
+	if st := e.must(200, "GET", path, nil); st["enabled"] != false || st["server_addresses"].([]any)[0] != "192.0.2.1" {
 		t.Fatal(st)
 	}
 	e.must(409, "GET", path+"/zones", nil)
