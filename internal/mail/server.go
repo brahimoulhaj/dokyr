@@ -68,6 +68,7 @@ type Server struct {
 	forwardSieve *string
 	// sendLimit is the sending limit set on the server last, by this process.
 	sendLimit *int
+	ops       operations
 }
 
 func New(opts Options) (*Server, error) {
@@ -120,25 +121,40 @@ func (s *Server) clientLocked(user, secret string) *Client {
 
 // Install turns the server on with its hostname; Apply then sets it up.
 func (s *Server) Install(ctx context.Context, hostname string) (store.MailServerSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return cfg, err
 	}
+	if err := configureInstall(&cfg, hostname); err != nil {
+		return cfg, err
+	}
+	return cfg, s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+func configureInstall(cfg *store.MailServerSettings, hostname string) error {
+	if cfg.AdminUser != "" && cfg.Hostname != hostname {
+		return errors.New("the mail server's hostname cannot change after it is installed")
+	}
 	if cfg.AdminUser == "" {
 		cfg.Hostname = hostname // fixed by the first setup
 		if cfg.RecoverySecret == "" {
+			var err error
 			if cfg.RecoverySecret, err = randomSecret(); err != nil {
-				return cfg, err
+				return err
 			}
 		}
 		cfg.Status = store.MailInstalling
 	}
 	cfg.Enabled, cfg.LastError = true, ""
-	return cfg, s.opts.Store.SetMailServer(ctx, cfg)
+	return nil
 }
 
 // Disable stops the server; its volumes, and so the mail, stay.
 func (s *Server) Disable(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
@@ -159,19 +175,90 @@ func randomSecret() (string, error) {
 // first start in bootstrap mode, first setup, restart as itself, the submission
 // listener, the certificate. Each step is saved, so a failed Apply goes on from there.
 func (s *Server) Apply(ctx context.Context) error {
+	return s.Run(ctx, "")
+}
+
+// Run chooses and completes the operation under the same lock as the settings
+// writers. Reconciliation without a requested action still exposes setup retries.
+func (s *Server) Run(ctx context.Context, action string) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg, err := s.opts.Store.GetMailServer(ctx)
 	if err != nil {
 		return err
 	}
+	if action != "" && (action == ActionDisable) == cfg.Enabled {
+		return errors.New("mail action superseded by newer settings")
+	}
+	if cfg.Enabled && cfg.Status == store.MailInstalling {
+		action = ActionInstall
+	}
+	if action != "" {
+		s.begin(action)
+		defer func() { s.finish(action, err) }()
+	}
+	return s.reconcile(ctx, cfg)
+}
+
+// Change is one accepted PUT. Omitted settings retain their value at execution.
+type Change struct {
+	Action, Hostname string
+	Webmail          *bool
+	HourlyLimit      *int
+}
+
+// RunChange commits the settings and reconciles them under one service lock.
+func (s *Server) RunChange(ctx context.Context, change Change, proxy func(context.Context) bool) (err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.opts.Store.GetMailServer(ctx)
+	if err != nil {
+		return err
+	}
+	action := change.Action
+	if action != ActionDisable && (!cfg.Enabled || cfg.Status == store.MailInstalling) {
+		action = ActionEnable
+		if cfg.AdminUser == "" || cfg.Status == store.MailInstalling {
+			action = ActionInstall
+		}
+	}
+	if action != "" {
+		s.begin(action)
+		defer func() { s.finish(action, err) }()
+	}
+	if action == ActionDisable {
+		cfg.Enabled = false
+	} else {
+		if change.Hostname == "" {
+			change.Hostname = cfg.Hostname
+		}
+		if err := configureInstall(&cfg, change.Hostname); err != nil {
+			return err
+		}
+		if change.Webmail != nil {
+			if err := configureWebmail(&cfg, *change.Webmail); err != nil {
+				return err
+			}
+		}
+		if change.HourlyLimit != nil {
+			cfg.HourlyLimit = *change.HourlyLimit
+		}
+	}
+	if err := s.opts.Store.SetMailServer(ctx, cfg); err != nil {
+		return err
+	}
+	proxy(ctx)
+	return s.reconcile(ctx, cfg)
+}
+
+func (s *Server) reconcile(ctx context.Context, cfg store.MailServerSettings) (err error) {
 	err = s.apply(ctx, &cfg)
 	if !cfg.Enabled {
 		return err
 	}
 	status, msg := store.MailReady, ""
 	switch {
-	case err != nil && cfg.AdminUser == "":
+	case err != nil && (cfg.AdminUser == "" || cfg.Status == store.MailInstalling):
 		status, msg = store.MailInstalling, err.Error()
 	case err != nil:
 		status, msg = store.MailFailed, err.Error()
@@ -205,6 +292,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		}
 		if found {
 			s.opts.Log.Info("mail server turned off; removing its container (the mail stays in its volumes)")
+			s.step("Removing the container %s", s.opts.Name)
 			return ex.RemoveContainer(ctx, c.ID, true)
 		}
 		return nil
@@ -219,6 +307,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		if err := s.bootstrap(ctx, cfg); err != nil {
 			return err
 		}
+		s.step("Restarting the mail server out of setup mode")
 		// Recreated without the recovery admin: it leaves bootstrap mode.
 		c, err := ex.InspectContainer(ctx, s.opts.Name)
 		if err != nil {
@@ -229,10 +318,12 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 		}
 	}
 	cl := s.clientLocked(cfg.AdminUser, cfg.AdminSecret)
+	s.step("Waiting for the mail server to answer")
 	if err := waitReady(ctx, cl); err != nil {
 		return err
 	}
 	if !cfg.Submission {
+		s.step("Opening port 587 for apps that send mail")
 		if err := s.addSubmission(ctx, cl); err != nil {
 			return err
 		}
@@ -241,6 +332,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 			return err
 		}
 		// A new listener starts with the server.
+		s.step("Restarting the mail server")
 		if err := s.restart(ctx); err != nil {
 			return err
 		}
@@ -248,6 +340,7 @@ func (s *Server) apply(ctx context.Context, cfg *store.MailServerSettings) error
 			return err
 		}
 	}
+	s.step("Applying the certificate, relay, forwards and sending limit")
 	if err := s.syncCertificate(ctx, cl, cfg); err != nil {
 		return err
 	}
@@ -282,11 +375,14 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if found {
 		if c.Labels[specLabel] == spec.Labels[specLabel] {
 			if c.Running {
+				s.step("The container %s is running", spec.Name)
 				return nil
 			}
+			s.step("Starting the container %s", spec.Name)
 			return ex.StartContainer(ctx, c.ID)
 		}
 		s.opts.Log.Info("mail server configuration changed; recreating its container")
+		s.step("The configuration of %s changed; recreating its container", spec.Name)
 		if err := ex.RemoveContainer(ctx, c.ID, true); err != nil {
 			return err
 		}
@@ -294,10 +390,11 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if err := ex.EnsureNetwork(ctx); err != nil {
 		return err
 	}
+	s.step("Creating the container %s", spec.Name)
 	id, err := ex.CreateContainer(ctx, spec)
 	if errors.Is(err, executor.ErrNotFound) {
 		s.opts.Log.Info("pulling mail server image", "image", spec.Image)
-		if err := ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
+		if err := s.pull(ctx, spec.Image); err != nil {
 			return err
 		}
 		id, err = ex.CreateContainer(ctx, spec)
@@ -305,9 +402,31 @@ func (s *Server) ensure(ctx context.Context, c executor.Container, found bool, s
 	if err != nil {
 		return err
 	}
+	s.step("Starting the container %s", spec.Name)
 	if err := ex.StartContainer(ctx, id); err != nil {
 		_ = ex.RemoveContainer(context.WithoutCancel(ctx), id, true)
 		return err
+	}
+	return nil
+}
+
+// pull pulls an image, logging one line per layer per status change.
+func (s *Server) pull(ctx context.Context, image string) error {
+	s.step("Pulling the image %s", image)
+	last := map[string]string{}
+	err := s.opts.Executor.PullImage(ctx, image, nil, func(p executor.PullProgress) {
+		if p.Status == "" || last[p.Layer] == p.Status {
+			return
+		}
+		last[p.Layer] = p.Status
+		if p.Layer == "" {
+			s.step("  %s", p.Status)
+		} else {
+			s.step("  %s: %s", p.Layer, p.Status)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("pulling %s: %w", image, err)
 	}
 	return nil
 }
@@ -382,9 +501,11 @@ func waitReady(ctx context.Context, cl *Client) error {
 
 func (s *Server) bootstrap(ctx context.Context, cfg *store.MailServerSettings) error {
 	cl := &Client{BaseURL: s.adminURL(), User: "admin", Password: cfg.RecoverySecret, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	s.step("Waiting for the mail server to answer")
 	if err := waitReady(ctx, cl); err != nil {
 		return err
 	}
+	s.step("Running the first setup")
 	// The server's own domain is its hostname: the admin is admin@<hostname>, and no
 	// organisation's domain is taken by the setup.
 	user, secret, err := cl.Bootstrap(ctx, cfg.Hostname, cfg.Hostname)

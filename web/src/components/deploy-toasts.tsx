@@ -1,3 +1,7 @@
+import { usePowerDNS, type DNSOperation } from '../lib/powerdns'
+import { useCan } from '../lib/roles'
+import { ServiceOperationCard, useServiceOperation } from './service-operation'
+import { PowerDNSLogs } from './powerdns'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Popover } from '@base-ui/react/popover'
@@ -13,6 +17,7 @@ import { Button } from './ui'
 import type { DatabaseOperation } from '../lib/databases'
 import { databaseOperationActive } from '../lib/database-operations'
 import { poll } from '../lib/live'
+import { MailOperationCard, type MailOperation } from './mail-operation'
 
 // ding's built-in tones: success rises, error falls, info is one note; loading stays silent.
 // Browsers hold audio until the first click or key press on the page.
@@ -30,7 +35,12 @@ const endedMs: Partial<Record<Deployment['status'], number>> = { succeeded: 8_00
  * failure when its deployment ends and the others stay where they are. It follows the same
  * list the overview alert polls, so an end is noticed within one poll.
  */
-export function DeployToasts({ databaseOperations, onDismissDatabase }: { databaseOperations: DatabaseOperation[]; onDismissDatabase: (id: string) => void }) {
+export function DeployToasts({ databaseOperations, onDismissDatabase, mailOperation, onDismissMail }: {
+  databaseOperations: DatabaseOperation[]
+  onDismissDatabase: (id: string) => void
+  mailOperation: MailOperation | null
+  onDismissMail: (id: string) => void
+}) {
   const t = useT()
   const theme = useTheme()
   const navigate = useNavigate()
@@ -82,6 +92,9 @@ export function DeployToasts({ databaseOperations, onDismissDatabase }: { databa
         onCancel={(d, anchor) => setConfirm({ d, anchor })}
         databaseOperations={databaseOperations}
         onDismissDatabase={onDismissDatabase}
+        mailOperation={mailOperation}
+        onDismissMail={onDismissMail}
+        onViewMail={() => navigate({ to: '/mail', search: { tab: 'server' } })}
         onViewDatabase={(op) => {
           if (op.action === 'delete') navigate({ to: '/databases' })
           else navigate({ to: '/databases/$databaseId', params: { databaseId: op.instance_id }, search: { tab: ['database_create', 'user_create', 'grant_update', 'database_delete', 'user_delete', 'password_rotate'].includes(op.action) ? 'access' : 'logs' } })
@@ -107,6 +120,9 @@ function DeployStack({
   databaseOperations,
   onDismissDatabase,
   onViewDatabase,
+  mailOperation,
+  onDismissMail,
+  onViewMail,
 }: {
   active: ActiveDeployment[]
   ended: Ended[]
@@ -116,24 +132,44 @@ function DeployStack({
   databaseOperations: DatabaseOperation[]
   onDismissDatabase: (id: string) => void
   onViewDatabase: (op: DatabaseOperation) => void
+  mailOperation: MailOperation | null
+  onDismissMail: (id: string) => void
+  onViewMail: () => void
 }) {
   const t = useT()
+  const owner = useCan().serverOwner
+  const status = usePowerDNS().data
+  const [showDNS, setShowDNS] = useState(false)
+  const dns = useServiceOperation(owner && status?.operation
+    ? { ...status.operation, running: !status.operation.finished_at, step: status.step }
+    : null, 'powerdns')
   const cards = [
+    ...(dns.operation ? [{ kind: 'powerdns' as const, op: dns.operation }] : []),
     ...active.map((d) => ({ kind: 'deployment' as const, d, end: null as Deployment | null })),
     ...ended.filter((e) => !active.some((d) => d.id === e.d.id)).map((e) => ({ kind: 'deployment' as const, d: e.d, end: e.done })),
     ...databaseOperations.map((op) => ({ kind: 'database' as const, op })),
-  ].sort((a, b) => (a.kind === 'database' ? a.op.created_at : a.d.created_at).localeCompare(b.kind === 'database' ? b.op.created_at : b.d.created_at))
-  if (cards.length === 0) return null
+    ...(mailOperation ? [{ kind: 'mail' as const, op: mailOperation }] : []),
+  ].sort((a, b) => startedAt(a).localeCompare(startedAt(b)))
+  const logs = owner && showDNS && <PowerDNSLogs initial="provisioning" onClose={() => setShowDNS(false)} />
+  if (cards.length === 0) return logs
   // The queue runs in the order of the list; the running ones are not in line.
   let place = 0
   return (
-    <ol
+    <>{logs}<ol
       aria-label={t.overview.toasts}
       aria-live="polite"
       className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[26rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 transition-[bottom] duration-200 [body:has(.tst-slot)_&]:bottom-24 [body:has(.bulk-bar)_&]:bottom-24"
     >
       {cards.map((card) => {
+        if (card.kind === 'powerdns') {
+          const { op } = card
+          const title = op.running ? (op.enable ? 'Starting PowerDNS' : 'Stopping PowerDNS')
+            : op.error ? (op.enable ? 'PowerDNS failed to start' : 'PowerDNS failed to stop')
+              : op.enable ? 'PowerDNS is ready' : 'PowerDNS stopped'
+          return <ServiceOperationCard key={op.id} op={op} title={title} onView={() => setShowDNS(true)} onDismiss={dns.dismiss} />
+        }
         if (card.kind === 'database') return <DatabaseOperationCard key={card.op.id} op={card.op} onView={onViewDatabase} onDismiss={onDismissDatabase} />
+        if (card.kind === 'mail') return <MailOperationCard key={`mail-${card.op.id}`} op={card.op} onView={onViewMail} onDismiss={onDismissMail} />
         const { d, end } = card
         const running = !end && d.status === 'running'
         const version = deploymentVersion(d).replace(/^—$/, '')
@@ -197,8 +233,12 @@ function DeployStack({
           </li>
         )
       })}
-    </ol>
+    </ol></>
   )
+}
+
+function startedAt(card: { kind: 'deployment'; d: ActiveDeployment } | { kind: 'database'; op: DatabaseOperation } | { kind: 'mail'; op: MailOperation } | { kind: 'powerdns'; op: DNSOperation }) {
+  return card.kind === 'deployment' ? card.d.created_at : card.kind === 'database' ? card.op.created_at : card.op.started_at
 }
 
 function DatabaseOperationCard({ op, onView, onDismiss }: { op: DatabaseOperation; onView: (op: DatabaseOperation) => void; onDismiss: (id: string) => void }) {

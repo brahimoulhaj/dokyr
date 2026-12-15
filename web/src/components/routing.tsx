@@ -109,8 +109,8 @@ const rowAction = 'h-7 border border-transparent px-2 text-xs text-muted transit
 
 /** One hostname: a line with where its DNS points and how it is served, then its paths.
  * total counts every route of the hostname, hidden those this view leaves out. */
-function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
-  hostname: string; routes: Route[]; total: number; hidden: number; target: Target; onRoute: (r?: Route) => void
+export function HostSection({ hostname, routes, total, hidden, target, onRoute, expanded }: {
+  hostname: string; routes: Route[]; total: number; hidden: number; expanded?: boolean; target: Target; onRoute: (r?: Route) => void
 }) {
   const t = useT()
   const tr = t.routing
@@ -139,8 +139,8 @@ function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
         <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
           {/* The hostname in the body font: the pixel font of panel titles has no lowercase. */}
           <a href={hostHref(hostname, httpOnly)} target="_blank" rel="noreferrer" dir="ltr"
-            className="text-sm font-medium leading-tight text-fg [overflow-wrap:anywhere] hover:text-accent">{hostname}</a>
-          <DnsBadge state={state} />
+            className="text-sm font-medium leading-tight text-fg [overflow-wrap:anywhere] hover:text-accent">{expanded ? tr.openSite + ' ↗' : hostname}</a>
+          {!expanded && <DnsBadge state={state} />}
           {httpOnly && <Badge tone="muted">{t.common.httpOnly}</Badge>}
           <DnsRecords dns={dns} />
         </div>
@@ -159,7 +159,7 @@ function HostSection({ hostname, routes, total, hidden, target, onRoute }: {
         {routes.map((r) => <RouteRow key={r.id} route={r} target={target} onEdit={() => onRoute(r)} />)}
         {hidden > 0 && (
           <li className="py-1 ps-5 pe-3 text-xs text-muted">
-            <Link to="/routing" className="underline decoration-dotted underline-offset-2 hover:text-fg">{tr.others(hidden)}</Link>
+            <Link to="/domains/$hostname" params={{ hostname }} className="underline decoration-dotted underline-offset-2 hover:text-fg">{tr.others(hidden)}</Link>
           </li>
         )}
       </ul>
@@ -227,7 +227,7 @@ function RouteRow({ route, target, onEdit }: { route: Route; target: Target; onE
 }
 
 /** One address field does it: "shop.example.com" or "shop.example.com/api", then the app. */
-function RouteForm({ draft, appId, projectId, known, onDone }: { draft: Draft; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
+export function RouteForm({ draft, appId, projectId, known, onDone }: { draft: Draft; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
   const t = useT()
   const tr = t.routing
   const refresh = useRefreshRoutes()

@@ -18,7 +18,7 @@ import { Package } from '@phosphor-icons/react/dist/csr/Package'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour'
 import type { Icon } from '@phosphor-icons/react'
-import { gitSourcesQuery, objectStoreQuery, projectsQuery, registriesQuery, registrySettingsQuery, routesByHost, routesQuery, type Project } from '../lib/api'
+import { gitSourcesQuery, objectStoreQuery, projectsQuery, registriesQuery, registrySettingsQuery, type Project } from '../lib/api'
 import { useCan } from '../lib/roles'
 import { databasesQuery } from '../lib/databases'
 import { agentsQuery, agentShownStatus } from '../lib/agents'
@@ -43,7 +43,6 @@ export function Sidebar() {
   const agents = useQuery(agentsQuery)
   const store = useQuery({ ...objectStoreQuery, retry: false })
   const registries = useQuery(registriesQuery)
-  const routes = useQuery(routesQuery)
   const builtin = useQuery({ ...registrySettingsQuery, retry: false })
   const gitSources = useQuery({ ...gitSourcesQuery, retry: false })
   const can = useCan()
@@ -105,7 +104,7 @@ export function Sidebar() {
       </Group>
 
       <Group label={ts.groupInfrastructure}>
-        <NavItem to="/routing" icon={Globe} label={t.routing.title} trailing={<Count n={routes.data && routesByHost(routes.data).length} />} />
+        <NavItem to="/domains" icon={Globe} label={t.routing.domains} />
         <NavItem to="/mail" icon={EnvelopeSimple} label={t.mail.title} />
         <NavItem to="/storage" icon={HardDrives} label={ts.storage} trailing={store.data && <StorageState enabled={store.data.enabled} state={store.data.state} />} />
         <NavItem to="/registry" icon={Package} label={ts.registry} trailing={<Count n={registries.isSuccess ? registryCount : undefined} />} />
@@ -152,7 +151,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/agents' | '/storage' | '/routing' | '/git' | '/backups' | '/tokens' | '/cron'
+type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/agents' | '/storage' | '/domains' | '/git' | '/backups' | '/tokens' | '/cron'
 
 // Each item's icon is drawn outlined, and solid (fill weight) while its page is open.
 function NavItem({ to, icon: ItemIcon, label, exact, trailing }: { to: To; icon: Icon; label: string; exact?: boolean; trailing?: ReactNode }) {

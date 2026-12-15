@@ -19,15 +19,14 @@ import (
 
 // MailServer runs the panel's mail server (internal/mail).
 type MailServer interface {
-	Install(ctx context.Context, hostname string) (store.MailServerSettings, error)
-	Disable(ctx context.Context) error
 	Apply(ctx context.Context) error
 	State(ctx context.Context) string
 	Client(ctx context.Context) (*mail.Client, error)
 	Host() string
-	SetWebmail(ctx context.Context, on bool) error
 	SetRelay(ctx context.Context, r store.MailRelay) error
-	SetSendLimit(ctx context.Context, perHour int) error
+	RunChange(context.Context, mail.Change, func(context.Context) bool) error
+	Operation() (mail.Operation, bool)
+	OperationLog(id string) []mail.LogLine
 }
 
 func (s *Server) SetMail(m MailServer) { s.mail = m }
@@ -106,6 +105,10 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "mail server settings", err)
 		return
 	}
+	s.writeMailServer(w, ctx, cfg)
+}
+
+func (s *Server) writeMailServer(w http.ResponseWriter, ctx context.Context, cfg store.MailServerSettings) {
 	out := mailServerJSON{Enabled: cfg.Enabled, Status: cfg.Status, State: s.mail.State(ctx), Hostname: cfg.Hostname,
 		LastError: cfg.LastError, Ports: mail.Ports, InternalHost: s.mail.Host()}
 	if cfg.Hostname != "" {
@@ -152,6 +155,11 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if !s.mailChange.TryLock() {
+		writeError(w, http.StatusConflict, "busy", "a mail server operation is already in progress")
+		return
+	}
+	defer s.mailChange.Unlock()
 	ctx := r.Context()
 	cfg, err := s.store.GetMailServer(ctx)
 	if err != nil {
@@ -159,17 +167,15 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.Enabled {
-		if err := s.mail.Disable(ctx); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		s.runMail(mail.Change{Action: mail.ActionDisable})
 		s.audit(r, "mail.server.disable", "mail_server", "", cfg.Hostname, "")
-		s.applyMail()
-		s.applyProxy(ctx)
-		s.handleGetMailServer(w, r)
+		cfg.Enabled = false
+		s.writeMailServer(w, ctx, cfg)
 		return
 	}
 	in.Hostname = strings.ToLower(strings.TrimSpace(in.Hostname))
+	// Keep omission in the queue. The current hostname is only for validation and the response.
+	change := mail.Change{Hostname: in.Hostname, Webmail: in.Webmail, HourlyLimit: in.HourlyLimit}
 	if in.Hostname == "" {
 		in.Hostname = cfg.Hostname
 	}
@@ -197,34 +203,30 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !cfg.Enabled {
-		if _, err := s.mail.Install(ctx, in.Hostname); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
+	if in.HourlyLimit != nil && (*in.HourlyLimit < 0 || *in.HourlyLimit > 1000000) {
+		invalid(w, "hourly_limit must be between 0 (no limit) and 1000000")
+		return
+	}
+	if !cfg.Enabled || cfg.Status == store.MailInstalling {
+		change.Action = mail.ActionEnable
+		if cfg.AdminUser == "" || cfg.Status == store.MailInstalling {
+			change.Action = mail.ActionInstall
+			cfg.Status = store.MailInstalling
 		}
 		s.audit(r, "mail.server.install", "mail_server", "", in.Hostname, "")
 	}
 	if in.HourlyLimit != nil && *in.HourlyLimit != cfg.HourlyLimit {
-		if *in.HourlyLimit < 0 || *in.HourlyLimit > 1000000 {
-			invalid(w, "hourly_limit must be between 0 (no limit) and 1000000")
-			return
-		}
-		if err := s.mail.SetSendLimit(ctx, *in.HourlyLimit); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		cfg.HourlyLimit = *in.HourlyLimit
 		s.audit(r, "mail.limit.set", "mail_server", "", in.Hostname, strconv.Itoa(*in.HourlyLimit))
 	}
 	if in.Webmail != nil && *in.Webmail != cfg.Webmail {
-		if err := s.mail.SetWebmail(ctx, *in.Webmail); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		cfg.Webmail = *in.Webmail
 		s.audit(r, map[bool]string{true: "mail.webmail.enable", false: "mail.webmail.disable"}[*in.Webmail], "mail_server", "", in.Hostname, "")
 	}
-	s.applyProxy(ctx) // the mail host gets its certificate from the proxy
-	s.applyMail()
-	s.handleGetMailServer(w, r)
+	s.runMail(change)
+	// Return the requested settings while the worker converges.
+	cfg.Enabled, cfg.Hostname, cfg.LastError = true, in.Hostname, ""
+	s.writeMailServer(w, ctx, cfg)
 }
 
 // handlePutMailRelay sends outside mail through another provider's SMTP server (Amazon
@@ -309,6 +311,49 @@ func (s *Server) applyMail() {
 			s.log.Warn("mail server", "error", err)
 		}
 	}()
+}
+
+// runMail appends under mailChange. Only workers wait for earlier changes.
+func (s *Server) runMail(change mail.Change) {
+	previous, done := s.mailTail, make(chan struct{})
+	s.mailTail = done
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := s.mail.RunChange(ctx, change, s.applyProxy); err != nil {
+			s.log.Warn("mail server", "action", change.Action, "error", err)
+		}
+	}()
+}
+
+// handleGetMailOperation answers the last install or turn-off of the mail server, or null.
+func (s *Server) handleGetMailOperation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	op, ok := s.mail.Operation()
+	if !ok {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, op)
+}
+
+// handleGetMailOperationLog answers the last operation's log.
+func (s *Server) handleGetMailOperationLog(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMail(w) {
+		return
+	}
+	lines := s.mail.OperationLog(r.URL.Query().Get("id"))
+	if lines == nil {
+		writeError(w, http.StatusNotFound, "not_found", "this operation log is no longer available")
+		return
+	}
+	writeJSON(w, http.StatusOK, lines)
 }
 
 // ---- domains
@@ -400,15 +445,19 @@ func (s *Server) handleCreateMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.audit(r, "mail.domain.add", "mail_domain", d.ID, d.Name, "")
+	warning := s.autoPublishMail(r, d)
 	s.applyMail() // the forwards' sender script follows
-	writeJSON(w, http.StatusCreated, d)
+	writeJSON(w, http.StatusCreated, struct {
+		store.MailDomain
+		Warning string `json:"dns_warning,omitempty"`
+	}{d, warning})
 }
 
 // mailProofWindow is how long a team has to prove a domain before another may add it.
 const mailProofWindow = 7 * 24 * time.Hour
 
 // needsDomainProof: on a panel shared by teams, a domain added by someone other than a
-// platform admin waits for its MX record to point at the mail server.
+// platform admin waits for both routing and claim-specific DNS proof.
 func (s *Server) needsDomainProof(ctx context.Context) bool {
 	return s.multiTenant && !userFrom(ctx).PlatformAdmin
 }
@@ -416,15 +465,19 @@ func (s *Server) needsDomainProof(ctx context.Context) bool {
 // pendingDomain refuses what needs the domain on the mail server while it is not proven.
 func pendingDomain(w http.ResponseWriter, d store.MailDomain) bool {
 	if d.Pending {
-		writeError(w, http.StatusConflict, "conflict", "verify this domain first: point its MX record at the mail server")
+		writeError(w, http.StatusConflict, "conflict", "verify this domain first with its MX and TXT records")
 		return true
 	}
 	return false
 }
 
-// proofRecord is the record that proves a pending domain: its MX on the mail server.
-func proofRecord(name, host string) mail.Record {
-	return mail.Record{Name: name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true}
+// The MX routes mail, but can outlive a previous claim. The TXT value
+// binds control of DNS to this pending domain's unique ID.
+func proofRecords(d store.MailDomain, host string) []mail.Record {
+	return []mail.Record{
+		{Name: d.Name, Type: "MX", Value: host, Priority: 10, Purpose: "mx", Required: true},
+		{Name: d.Name, Type: "TXT", Value: "dokyr-mail-verification=" + d.ID, Purpose: "verification", Required: true},
+	}
 }
 
 // serverDomain puts the domain on the mail server. A domain left there by an earlier
@@ -438,8 +491,7 @@ func (s *Server) serverDomain(ctx context.Context, cl *mail.Client, name string)
 	return sid, made, err
 }
 
-// handleVerifyMailDomain proves a pending domain: when its MX record points at the mail
-// server, the domain goes on the server and its other records follow.
+// handleVerifyMailDomain proves a pending domain: when both DNS records match, the domain goes on the server and its other records follow.
 func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	d, err := s.store.GetMailDomain(ctx, r.PathValue("id"))
@@ -460,11 +512,12 @@ func (s *Server) handleVerifyMailDomain(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	status, _ := s.mailDNS(cctx, proofRecord(d.Name, cfg.Hostname))
-	cancel()
-	if status != "ok" {
-		writeError(w, http.StatusUnprocessableEntity, "not_verified", "the domain's MX record does not point at the mail server yet")
-		return
+	defer cancel()
+	for _, rec := range proofRecords(d, cfg.Hostname) {
+		if status, _ := s.mailDNS(cctx, rec); status != "ok" {
+			writeError(w, http.StatusUnprocessableEntity, "not_verified", "the required MX and verification TXT records were not found")
+			return
+		}
 	}
 	sid, made, err := s.serverDomain(ctx, cl, d.Name)
 	if err != nil {
@@ -503,13 +556,17 @@ func (s *Server) handleGetMailDomain(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, "mail server settings", err)
 			return
 		}
-		item := mailRecordJSON{Record: proofRecord(d.Name, cfg.Hostname)}
-		if check {
-			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			item.Status, item.Found = s.mailDNS(cctx, item.Record)
-			cancel()
+		out := mailDomainJSON{MailDomain: d}
+		for _, rec := range proofRecords(d, cfg.Hostname) {
+			item := mailRecordJSON{Record: rec}
+			if check {
+				cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				item.Status, item.Found = s.mailDNS(cctx, rec)
+				cancel()
+			}
+			out.Records = append(out.Records, item)
 		}
-		writeJSON(w, http.StatusOK, mailDomainJSON{MailDomain: d, Records: []mailRecordJSON{item}})
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	sd, err := cl.Domain(ctx, d.StalwartID)
@@ -563,6 +620,8 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	s.mailDNSWrite.Lock()
+	defer s.mailDNSWrite.Unlock()
 	if !d.Pending { // a pending domain was never on the mail server
 		if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
 			s.mailError(w, "delete mail domain", err)
@@ -599,6 +658,13 @@ func lookupMailRecord(ctx context.Context, res *net.Resolver, rec mail.Record) (
 		txts, err = res.LookupTXT(ctx, rec.Name)
 		squash := strings.NewReplacer(" ", "", "\t", "")
 		for _, t := range txts {
+			if rec.Purpose == "verification" {
+				if t == rec.Value {
+					match = true
+					found = append(found, t)
+				}
+				continue
+			}
 			// Only the records of the same kind: a name has other TXT records too.
 			if kind, _, _ := strings.Cut(rec.Value, ";"); !strings.HasPrefix(t, strings.Fields(kind)[0]) {
 				continue

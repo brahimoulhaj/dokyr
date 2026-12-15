@@ -1,7 +1,9 @@
+import { toast } from '@yusufceng1z/ding-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ConfirmModal } from '../components/confirm-dialog'
+import { MailOperationLog, mailOperationQuery, watchMailOperation } from '../components/mail-operation'
 import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api } from '../lib/api'
@@ -25,7 +27,7 @@ export type MailServer = {
   hourly_limit: number
 }
 type MailRelay = { host: string; port: number; tls: boolean; username?: string; has_password: boolean }
-type MailDomain = { id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
+type MailDomain = { dns_warning?: string; id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
 type MailRecord = {
   name: string
   type: string
@@ -71,6 +73,8 @@ export function MailPage() {
       return d?.enabled && (d.status !== 'ready' || (d.webmail && d.webmail_state !== 'running')) ? poll(3000)() : false
     },
   })
+  const operation = useQuery({ ...mailOperationQuery, enabled: can.mailOperations }).data
+  const turningOff = can.mailOperations && operation?.running && operation.action === 'disable'
   const [installing, setInstalling] = useState(false)
   const data = server.data
   const tabs = mailTabs.filter((name) => name !== 'queue' || can.admin)
@@ -90,20 +94,32 @@ export function MailPage() {
       {!data ? (
         <QueryState loading={server.isPending} error={server.error} what={tm.what} />
       ) : !data.enabled ? (
-        <Panel>
-          <Empty title={tm.notInstalled}>
-            <p className="mx-auto max-w-prose text-sm text-muted">{tm.notInstalledHint}</p>
-            {can.serverOwner
-              ? <Button type="button" className="mt-4" onClick={() => setInstalling(true)}>{tm.install}</Button>
-              : <p className="mt-3 text-xs text-muted">{tm.onlyAdmins}</p>}
-          </Empty>
-        </Panel>
+        <>
+          <Panel>
+            {turningOff ? (
+              <Empty title={tm.turningOff}>
+                <p className="text-sm text-muted">{tm.turningOffHint}</p>
+              </Empty>
+            ) : (
+              <Empty title={tm.notInstalled}>
+                <p className="mx-auto max-w-prose text-sm text-muted">{tm.notInstalledHint}</p>
+                {can.serverOwner
+                  ? <Button type="button" className="mt-4" onClick={() => setInstalling(true)}>{tm.install}</Button>
+                  : <p className="mt-3 text-xs text-muted">{tm.onlyAdmins}</p>}
+              </Empty>
+            )}
+          </Panel>
+          {can.mailOperations && <MailOperationLog key={operation?.id} open={turningOff} />}
+        </>
       ) : data.status !== 'ready' ? (
-        <Panel>
-          <Empty title={data.status === 'failed' ? tm.failed : tm.installing}>
-            <p className="text-sm text-muted">{data.last_error || tm.installingHint}</p>
-          </Empty>
-        </Panel>
+        <>
+          <Panel>
+            <Empty title={data.status === 'failed' ? tm.failed : tm.installing}>
+              <p className="text-sm text-muted">{data.last_error || tm.installingHint}</p>
+            </Empty>
+          </Panel>
+          {can.mailOperations && <MailOperationLog key={operation?.id} open />}
+        </>
       ) : (
         <>
           <TabBar<MailTab>
@@ -153,6 +169,7 @@ function InstallForm({ server, onDone }: { server: MailServer; onDone: () => voi
     mutationFn: () => api<MailServer>('/mail/server', { method: 'PUT', body: { enabled: true, hostname: hostname.trim(), webmail } }),
     onSuccess: (next) => {
       qc.setQueryData(mailServerQuery.queryKey, next)
+      watchMailOperation(qc)
       onDone()
     },
   })
@@ -184,7 +201,10 @@ function ServerTab({ server }: { server: MailServer }) {
   const [confirmOff, setConfirmOff] = useState(false)
   const put = useMutation({
     mutationFn: (body: { enabled: boolean; webmail?: boolean }) => api<MailServer>('/mail/server', { method: 'PUT', body }),
-    onSuccess: (next) => qc.setQueryData(mailServerQuery.queryKey, next),
+    onSuccess: (next, body) => {
+      qc.setQueryData(mailServerQuery.queryKey, next)
+      if (!body.enabled) watchMailOperation(qc)
+    },
   })
   return (
     <>
@@ -224,6 +244,8 @@ function ServerTab({ server }: { server: MailServer }) {
           <p className="text-xs text-muted">{tm.username}</p>
         </div>
       </Panel>
+
+      {can.mailOperations && <MailOperationLog />}
 
       {can.serverOwner && (
         <Panel title={tm.dangerZone}>
@@ -525,6 +547,7 @@ function AddDomain({ onDone }: { onDone: (id?: string) => void }) {
     mutationFn: () => api<MailDomain>('/mail/domains', { method: 'POST', body: { name: name.trim(), forward_only: forwardOnly } }),
     onSuccess: (d) => {
       void qc.invalidateQueries({ queryKey: domainsKey })
+      if (d.dns_warning) toast.error(d.dns_warning)
       onDone(d.id)
     },
   })
@@ -552,7 +575,7 @@ function Domain({ domain }: { domain: MailDomain }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as MailSearch
-  // A domain waiting for its MX record has only that record to show.
+  // A pending domain shows only its proof records.
   const views = domain.pending ? (['dns'] as DomainView[]) : domainViews.filter((v) => !(domain.forward_only && v === 'mailboxes'))
   const fallback: DomainView = domain.pending ? 'dns' : domain.forward_only ? 'forwards' : 'mailboxes'
   const view: DomainView = search.view && views.includes(search.view) ? search.view : fallback

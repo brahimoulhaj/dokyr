@@ -4,7 +4,7 @@ import { Shell } from './components/shell'
 import { meQuery, metaQuery, onboardingQuery } from './lib/api'
 import { ActivityPage } from './routes/activity'
 import { RegistryPage } from './routes/registries'
-import { RoutingPage } from './routes/routing'
+import { DomainsPage, RoutingPage } from './routes/routing'
 import { BuiltinRegistryPage, builtinTabs, type BuiltinTab } from './routes/registry-builtin'
 import { AppPage, appTabs, type AppTab } from './routes/app'
 import { LoginPage } from './routes/login'
@@ -188,14 +188,17 @@ const mailRoute = createRoute({
   }),
   component: MailPage,
 })
-const routingRoute = createRoute({ getParentRoute: () => appRoute, path: '/routing', component: RoutingPage })
-// Routing used to be the Domains page; old links and bookmarks still say /domains.
-const domainsRoute = createRoute({
+const routingRoute = createRoute({
+  getParentRoute: () => appRoute, path: '/routing',
+  beforeLoad: () => { throw redirect({ to: '/domains' }) },
+})
+const domainsRoute = createRoute({ getParentRoute: () => appRoute, path: '/domains', component: DomainsPage })
+const domainRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: '/domains',
-  beforeLoad: () => {
-    throw redirect({ to: '/routing' })
-  },
+  path: '/domains/$hostname',
+  component: RoutingPage,
+  validateSearch: (s: Record<string, unknown>): { tab?: 'dns' | 'redirects' } =>
+    s.tab === 'dns' || s.tab === 'redirects' ? { tab: s.tab } : {},
 })
 const storageRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -263,7 +266,7 @@ const routeTree = rootRoute.addChildren([
   cliAuthorizeRoute,
   oauthAuthorizeRoute,
   onboardingRoute,
-  appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, mailRoute, routingRoute, domainsRoute,
+  appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, mailRoute, routingRoute, domainsRoute, domainRoute,
     builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute, agentsRoute, agentRoute]),
 ])
 

@@ -16,6 +16,7 @@ import (
 	"panel/internal/database"
 	"panel/internal/gitsource"
 	"panel/internal/mail"
+	"panel/internal/powerdns"
 	"panel/internal/proxy"
 	"panel/internal/storage"
 	"panel/internal/store"
@@ -58,7 +59,11 @@ type Server struct {
 	notifier       Notifier
 	panelBackups   PanelBackups
 	objectStore    ObjectStore
+	dnsServer      *powerdns.Server
 	mail           MailServer
+	mailChange     sync.Mutex // protects the mail queue tail
+	mailTail       chan struct{}
+	mailDNSWrite   sync.Mutex // excludes domain removal during DNS writes
 	authPublicURL  string
 	loginFlows     loginFlows
 	cliGrants      cliGrants    // remote CLI sign-ins waiting for their exchange
@@ -208,8 +213,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/registries", s.requireAuth(s.handleListRegistries))
 	mux.HandleFunc("POST /api/registries", s.requireAuth(s.handleAddRegistry))
 	mux.HandleFunc("DELETE /api/registries/{id}", s.requireAuth(s.handleDeleteRegistry))
+	s.powerDNSRoutes(mux)
 	mux.HandleFunc("GET /api/mail/server", s.requireAuth(s.handleGetMailServer))
 	mux.HandleFunc("PUT /api/mail/server", s.requireAuth(sessionOnly(serverOwnerOnly(s.handlePutMailServer))))
+	mux.HandleFunc("GET /api/mail/server/operation", s.requireAuth(adminOnly(s.handleGetMailOperation)))
+	mux.HandleFunc("GET /api/mail/server/operation/log", s.requireAuth(adminOnly(s.handleGetMailOperationLog)))
 	mux.HandleFunc("PUT /api/mail/relay", s.requireAuth(sessionOnly(serverOwnerOnly(s.handlePutMailRelay))))
 	mux.HandleFunc("DELETE /api/mail/relay", s.requireAuth(sessionOnly(serverOwnerOnly(s.handleDeleteMailRelay))))
 	mux.HandleFunc("GET /api/mail/queue", s.requireAuth(adminOnly(s.handleListMailQueue)))

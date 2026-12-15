@@ -42,6 +42,7 @@ import (
 	containermetrics "panel/internal/metrics"
 	"panel/internal/notify"
 	"panel/internal/objectstore"
+	"panel/internal/powerdns"
 	"panel/internal/proxy"
 	"panel/internal/registry"
 	"panel/internal/secret"
@@ -416,6 +417,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	agents.ProxyBaseURL = "http://" + panelUpstream(cfg) + "/api/agent-proxy"
 	apiSrv.SetAgents(agents)
 	apiSrv.SetMail(mailServer)
+	apiSrv.SetPowerDNS(powerdns.New(ex, brand.Slug+"-powerdns", filepath.Join(cfg.DataDir, "powerdns.key")))
 	apiSrv.SetBuildDefaults(buildDefaults)
 	apiSrv.SetWeakPasswords(cfg.WeakPasswords)
 	if cfg.WeakPasswords {
@@ -543,7 +545,7 @@ func knownResource(st *store.Store) func(ctx context.Context, kind executor.Kind
 			_, err := st.GetAgentInstance(ctx, id)
 			return err == nil || !errors.Is(err, store.ErrNotFound)
 		}
-		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id)
+		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id) || (kind == executor.KindService && id == powerdns.Resource)
 	}
 }
 

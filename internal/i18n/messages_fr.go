@@ -209,8 +209,9 @@ func init() {
 		"not found":                             "introuvable",
 		"notifications are starting up":         "les notifications démarrent",
 		"only the server's owner can do this":   "seul le propriétaire du serveur peut faire cela",
-		"verify this domain first: point its MX record at the mail server":                "vérifiez d’abord ce domaine : faites pointer son enregistrement MX vers le serveur mail",
-		"the domain's MX record does not point at the mail server yet":                    "l’enregistrement MX du domaine ne pointe pas encore vers le serveur mail",
+
+		"verify this domain first with its MX and TXT records":                            "vérifiez d’abord ce domaine avec ses enregistrements MX et TXT",
+		"the required MX and verification TXT records were not found":                     "les enregistrements MX et TXT de vérification requis sont introuvables",
 		"host must be the relay's SMTP server, like smtp-relay.brevo.com":                 "host doit être le serveur SMTP du relais, comme smtp-relay.brevo.com",
 		"the username or password is too long or has a line break":                        "l’identifiant ou le mot de passe est trop long ou contient un saut de ligne",
 		"give the relay's password":                                                       "indiquez le mot de passe du relais",
@@ -262,7 +263,9 @@ func init() {
 		"security must be starttls, tls or none":                                          "security doit être starttls, tls ou none",
 		"select a completed backup":                                                       "sélectionnez une sauvegarde terminée",
 		"select a completed whole-instance backup":                                        "sélectionnez une sauvegarde terminée de l’instance entière",
+
 		"select a project": "sélectionnez un projet",
+
 		"server must be a registry host like ghcr.io or registry.example.com:5000 (docker.io for Docker Hub)": "server doit être un hôte de registre comme ghcr.io ou registry.example.com:5000 (docker.io pour Docker Hub)",
 		"service %s: %s":    "service %s : %s",
 		"session not found": "session introuvable",
@@ -432,5 +435,13 @@ func init() {
 		"from_name must be at most 100 characters, without < > or quotes":                                                               "from_name doit faire au plus 100 caractères, sans < > ni guillemets",
 		"this address is an alias of %s: send as that mailbox":                                                                          "cette adresse est un alias de %s : envoyez depuis cette boîte",
 		"name the device or app, in at most 64 characters":                                                                              "nommez l’appareil ou l’application, en 64 caractères au plus",
+		"PowerDNS is not configured":                                                                                                    "PowerDNS n’est pas configuré",
+		"enabled is required":                                                                                                           "le champ enabled est obligatoire",
+		"PowerDNS is busy":                                                                                                              "PowerDNS est occupé",
+		"PowerDNS is not running":                                                                                                       "PowerDNS n’est pas en cours d’exécution",
+		"enter a valid domain":                                                                                                          "saisissez un nom de domaine valide",
+		"this operation log is no longer available":                                                                                     "le journal de cette opération n’est plus disponible",
+		"this provisioning log is no longer available":                                                                                  "le journal de configuration n’est plus disponible",
+		"a mail server operation is already in progress":                                                                                "une opération est déjà en cours sur le serveur mail",
 	}
 }
