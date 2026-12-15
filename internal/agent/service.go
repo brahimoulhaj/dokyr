@@ -487,6 +487,15 @@ func (s *Service) provision(id, opID string) {
 	s.setStep(opID, "Writing configuration…")
 	if err := drv.SyncFiles(ctx, s.ex, cid, a, secrets, s.ProxyBaseURL); err != nil {
 		s.log.Warn("agent config sync", "agent", a.Name, "error", err)
+	} else {
+		// Restart once so the agent's entrypoint/supervision boots with the freshly synced
+		// /opt/data/config.yaml and /opt/data/.env from the very start.
+		s.setStep(opID, "Reloading agent with configuration…")
+		_ = s.ex.StopContainer(ctx, cid, 10*time.Second)
+		if err := s.ex.StartContainer(ctx, cid); err != nil {
+			s.fail(id, opID, a.DesiredState, "failed to reload agent container", err)
+			return
+		}
 	}
 	_ = s.st.SetAgentInstanceState(ctx, id, "running", "running", "")
 	s.finishOp(opID, "")

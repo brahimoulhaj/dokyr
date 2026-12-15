@@ -77,7 +77,7 @@ func (hermes) SyncFiles(ctx context.Context, ex executor.CommandExecutor, cid st
 	}); err != nil {
 		return fmt.Errorf("write hermes .env: %w", err)
 	}
-	yamlContent := formatHermesYAML(a.Config)
+	yamlContent := formatHermesYAML(a, proxyBaseURL)
 	if err := ex.Exec(ctx, cid, executor.Command{
 		Args:  []string{"sh", "-c", "mkdir -p /opt/data && cat > /opt/data/config.yaml"},
 		Input: yamlContent,
@@ -107,12 +107,24 @@ func formatDotEnv(env map[string]string) string {
 	return b.String()
 }
 
-func formatHermesYAML(cfg store.AgentConfig) string {
+func formatHermesYAML(a store.AgentInstance, proxyBaseURL string) string {
+	cfg := a.Config
 	var b strings.Builder
 	b.WriteString("# Managed by Dokyr — edit from the Agent Configuration tab.\n")
+	modelBase := ProxyModelBaseURL(proxyBaseURL, a.ID, cfg.Provider)
+	provider := cfg.Provider
+	if provider == "" {
+		provider = "openrouter"
+	}
+	b.WriteString("model:\n")
+	b.WriteString("  provider: " + yamlQuote(provider) + "\n")
 	if m := strings.TrimSpace(cfg.Model); m != "" {
-		b.WriteString("model:\n")
 		b.WriteString("  default: " + yamlQuote(m) + "\n")
+	}
+	if modelBase != "" {
+		b.WriteString("  base_url: " + yamlQuote(modelBase) + "\n")
+	} else if provider == "custom" && strings.TrimSpace(cfg.BaseURL) != "" {
+		b.WriteString("  base_url: " + yamlQuote(strings.TrimSpace(cfg.BaseURL)) + "\n")
 	}
 	if cfg.TelegramEnabled {
 		b.WriteString("messaging:\n")

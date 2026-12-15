@@ -25,6 +25,23 @@ func generateProxyToken() (string, error) {
 	return "dkr_ag_" + base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
+// ProxyModelBaseURL returns the provider-appropriate base URL for an agent's LLM proxy.
+func ProxyModelBaseURL(proxyBaseURL, agentID, provider string) string {
+	base := strings.TrimRight(strings.TrimSpace(proxyBaseURL), "/")
+	if base == "" {
+		return ""
+	}
+	agentBase := base + "/" + agentID
+	switch provider {
+	case "anthropic":
+		return agentBase
+	case "gemini":
+		return agentBase + "/v1beta"
+	default: // openrouter, openai, custom
+		return agentBase + "/v1"
+	}
+}
+
 // ProxyEnv returns provider API key and base URL environment variables for ANY agent engine
 // (Hermes, OpenClaw, etc.). When proxyBaseURL and a proxy_token are available, the container
 // receives only the per-agent proxy token and routes through Dokyr — the real LLM API key
@@ -36,24 +53,27 @@ func ProxyEnv(proxyBaseURL string, a store.AgentInstance, secrets map[string]str
 	realKey := strings.TrimSpace(secrets["api_key"])
 
 	if base != "" && proxyTok != "" {
-		agentBase := base + "/" + a.ID
+		modelBase := ProxyModelBaseURL(base, a.ID, a.Config.Provider)
 		switch a.Config.Provider {
 		case "anthropic":
 			env["ANTHROPIC_API_KEY"] = proxyTok
-			env["ANTHROPIC_BASE_URL"] = agentBase
+			env["ANTHROPIC_BASE_URL"] = modelBase
 		case "openai":
 			env["OPENAI_API_KEY"] = proxyTok
-			env["OPENAI_BASE_URL"] = agentBase + "/v1"
+			env["OPENAI_BASE_URL"] = modelBase
 		case "gemini":
 			env["GEMINI_API_KEY"] = proxyTok
-			env["GEMINI_API_BASE"] = agentBase
+			env["GOOGLE_API_KEY"] = proxyTok
+			env["GEMINI_BASE_URL"] = modelBase
+			env["GOOGLE_GEMINI_BASE_URL"] = modelBase
+			env["GEMINI_API_BASE"] = modelBase
 		case "custom":
 			env["OPENAI_API_KEY"] = proxyTok
-			env["OPENAI_BASE_URL"] = agentBase + "/v1"
+			env["OPENAI_BASE_URL"] = modelBase
 		default: // openrouter
 			env["OPENROUTER_API_KEY"] = proxyTok
-			env["OPENROUTER_BASE_URL"] = agentBase + "/v1"
-			env["OPENAI_BASE_URL"] = agentBase + "/v1"
+			env["OPENROUTER_BASE_URL"] = modelBase
+			env["OPENAI_BASE_URL"] = modelBase
 		}
 		return env
 	}
