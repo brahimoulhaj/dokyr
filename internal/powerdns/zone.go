@@ -158,6 +158,16 @@ func mailChanges(name string, z Zone, records []mail.Record) (Zone, []string) {
 }
 
 func (s *Server) SyncMail(ctx context.Context, name string, records []mail.Record) error {
+	return s.syncMail(ctx, name, records, false)
+}
+
+// PublishMail only publishes a complete batch. Manual Sync can still add
+// non-conflicting records while the owner reviews existing policy.
+func (s *Server) PublishMail(ctx context.Context, name string, records []mail.Record) error {
+	return s.syncMail(ctx, name, records, true)
+}
+
+func (s *Server) syncMail(ctx context.Context, name string, records []mail.Record, automatic bool) error {
 	s.edits.Lock()
 	defer s.edits.Unlock()
 	zone, err := s.Read(ctx, name)
@@ -165,7 +175,7 @@ func (s *Server) SyncMail(ctx context.Context, name string, records []mail.Recor
 		return err
 	}
 	changes, conflicts := mailChanges(name, zone, records)
-	if len(changes.Sets) > 0 {
+	if len(changes.Sets) > 0 && (!automatic || len(conflicts) == 0) {
 		if err = s.request(ctx, "PATCH", "/"+name+".", changes, nil); err != nil {
 			return err
 		}

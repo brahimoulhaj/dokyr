@@ -43,7 +43,8 @@ const recentMs = 15_000
  */
 export function useMailOperation(enabled: boolean) {
   const qc = useQueryClient()
-  const op = useQuery({ ...mailOperationQuery, enabled }).data ?? null
+  const query = useQuery({ ...mailOperationQuery, enabled })
+  const op = enabled ? query.data ?? null : null
   const seen = useRef(new Set<string>()) // seen running on this page
   const ended = useRef(new Set<string>()) // their end is handled
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -58,11 +59,11 @@ export function useMailOperation(enabled: boolean) {
     }
     if (ended.current.has(op.id)) return
     ended.current.add(op.id)
+    qc.invalidateQueries({ queryKey: ['mail'] })
     const wasSeen = seen.current.has(op.id)
     if (!wasSeen && Date.now() - new Date(op.finished_at ?? 0).getTime() > recentMs) return
     if (wasSeen) {
       chime(op.error ? 'error' : 'success', 0.5)
-      qc.invalidateQueries({ queryKey: ['mail'] })
     }
     setEndShown(op.id)
     if (!op.error) {
@@ -123,7 +124,7 @@ export function MailOperationLog({ open: openFirst = false }: { open?: boolean }
   const box = useRef<HTMLPreElement>(null)
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [log.data])
+  }, [log.data, log.error])
   if (!op) return null
   const state = op.running ? tm.operationRunning[op.action] : op.error ? tm.operationFailed[op.action] : tm.operationDone[op.action]
   return (
@@ -138,14 +139,15 @@ export function MailOperationLog({ open: openFirst = false }: { open?: boolean }
       </p>
       {open && (
         <pre ref={box} dir="ltr" aria-live="polite" className="max-h-80 overflow-auto border-t border-line bg-bg px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
-          {log.error ? log.error.message : log.data?.length
+          {log.data?.length
             ? log.data.map((l, i) => (
                 <div key={i}>
                   <span className="text-muted select-none">{time.format(new Date(l.at))}  </span>
                   {l.text}
                 </div>
               ))
-            : <span className="text-muted">{log.isPending ? '…' : tm.logEmpty}</span>}
+            : !log.error && <span className="text-muted">{log.isPending ? '…' : tm.logEmpty}</span>}
+          {log.error && <div className="text-danger">{log.error.message}</div>}
         </pre>
       )}
     </Panel>

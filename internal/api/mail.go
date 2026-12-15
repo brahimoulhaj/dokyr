@@ -19,17 +19,12 @@ import (
 
 // MailServer runs the panel's mail server (internal/mail).
 type MailServer interface {
-	Install(ctx context.Context, hostname string) (store.MailServerSettings, error)
-	Disable(ctx context.Context) error
 	Apply(ctx context.Context) error
 	State(ctx context.Context) string
 	Client(ctx context.Context) (*mail.Client, error)
 	Host() string
-	SetWebmail(ctx context.Context, on bool) error
 	SetRelay(ctx context.Context, r store.MailRelay) error
-	SetSendLimit(ctx context.Context, perHour int) error
-	// Run applies the settings as an operation shown with its log.
-	Run(ctx context.Context, action string) error
+	RunChange(context.Context, mail.Change, func(context.Context) bool) error
 	Operation() (mail.Operation, bool)
 	OperationLog(id string) []mail.LogLine
 }
@@ -110,6 +105,10 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "mail server settings", err)
 		return
 	}
+	s.writeMailServer(w, ctx, cfg)
+}
+
+func (s *Server) writeMailServer(w http.ResponseWriter, ctx context.Context, cfg store.MailServerSettings) {
 	out := mailServerJSON{Enabled: cfg.Enabled, Status: cfg.Status, State: s.mail.State(ctx), Hostname: cfg.Hostname,
 		LastError: cfg.LastError, Ports: mail.Ports, InternalHost: s.mail.Host()}
 	if cfg.Hostname != "" {
@@ -160,16 +159,7 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "busy", "a mail server operation is already in progress")
 		return
 	}
-	// Reserve the requested settings until Run finishes, including the gap
-	// between saving them and the background worker acquiring the service lock.
-	var queued string
-	defer func() {
-		if queued == "" {
-			s.mailChange.Unlock()
-		} else {
-			s.runMail(queued)
-		}
-	}()
+	defer s.mailChange.Unlock()
 	ctx := r.Context()
 	cfg, err := s.store.GetMailServer(ctx)
 	if err != nil {
@@ -177,17 +167,15 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.Enabled {
-		if err := s.mail.Disable(ctx); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		s.runMail(mail.Change{Action: mail.ActionDisable})
 		s.audit(r, "mail.server.disable", "mail_server", "", cfg.Hostname, "")
-		queued = mail.ActionDisable
-		s.applyProxy(ctx)
-		s.handleGetMailServer(w, r)
+		cfg.Enabled = false
+		s.writeMailServer(w, ctx, cfg)
 		return
 	}
 	in.Hostname = strings.ToLower(strings.TrimSpace(in.Hostname))
+	// Keep omission in the queue. The current hostname is only for validation and the response.
+	change := mail.Change{Hostname: in.Hostname, Webmail: in.Webmail, HourlyLimit: in.HourlyLimit}
 	if in.Hostname == "" {
 		in.Hostname = cfg.Hostname
 	}
@@ -215,43 +203,30 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	action := ""
+	if in.HourlyLimit != nil && (*in.HourlyLimit < 0 || *in.HourlyLimit > 1000000) {
+		invalid(w, "hourly_limit must be between 0 (no limit) and 1000000")
+		return
+	}
 	if !cfg.Enabled || cfg.Status == store.MailInstalling {
-		action = mail.ActionEnable
+		change.Action = mail.ActionEnable
 		if cfg.AdminUser == "" || cfg.Status == store.MailInstalling {
-			action = mail.ActionInstall
-		}
-		if _, err := s.mail.Install(ctx, in.Hostname); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
+			change.Action = mail.ActionInstall
+			cfg.Status = store.MailInstalling
 		}
 		s.audit(r, "mail.server.install", "mail_server", "", in.Hostname, "")
 	}
 	if in.HourlyLimit != nil && *in.HourlyLimit != cfg.HourlyLimit {
-		if *in.HourlyLimit < 0 || *in.HourlyLimit > 1000000 {
-			invalid(w, "hourly_limit must be between 0 (no limit) and 1000000")
-			return
-		}
-		if err := s.mail.SetSendLimit(ctx, *in.HourlyLimit); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		cfg.HourlyLimit = *in.HourlyLimit
 		s.audit(r, "mail.limit.set", "mail_server", "", in.Hostname, strconv.Itoa(*in.HourlyLimit))
 	}
 	if in.Webmail != nil && *in.Webmail != cfg.Webmail {
-		if err := s.mail.SetWebmail(ctx, *in.Webmail); err != nil {
-			s.internal(w, "mail server settings", err)
-			return
-		}
+		cfg.Webmail = *in.Webmail
 		s.audit(r, map[bool]string{true: "mail.webmail.enable", false: "mail.webmail.disable"}[*in.Webmail], "mail_server", "", in.Hostname, "")
 	}
-	s.applyProxy(ctx) // the mail host gets its certificate from the proxy
-	if action != "" {
-		queued = action
-	} else {
-		s.applyMail()
-	}
-	s.handleGetMailServer(w, r)
+	s.runMail(change)
+	// Return the requested settings while the worker converges.
+	cfg.Enabled, cfg.Hostname, cfg.LastError = true, in.Hostname, ""
+	s.writeMailServer(w, ctx, cfg)
 }
 
 // handlePutMailRelay sends outside mail through another provider's SMTP server (Amazon
@@ -338,15 +313,19 @@ func (s *Server) applyMail() {
 	}()
 }
 
-// runMail is applyMail as an operation: the panel shows it in a toast, with its log, until
-// it ends, also on a page opened while it runs.
-func (s *Server) runMail(action string) {
+// runMail appends under mailChange. Only workers wait for earlier changes.
+func (s *Server) runMail(change mail.Change) {
+	previous, done := s.mailTail, make(chan struct{})
+	s.mailTail = done
 	go func() {
-		defer s.mailChange.Unlock()
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		if err := s.mail.Run(ctx, action); err != nil {
-			s.log.Warn("mail server", "action", action, "error", err)
+		if err := s.mail.RunChange(ctx, change, s.applyProxy); err != nil {
+			s.log.Warn("mail server", "action", change.Action, "error", err)
 		}
 	}()
 }
@@ -641,6 +620,8 @@ func (s *Server) handleDeleteMailDomain(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	s.mailDNSWrite.Lock()
+	defer s.mailDNSWrite.Unlock()
 	if !d.Pending { // a pending domain was never on the mail server
 		if err := cl.DeleteDomain(ctx, d.StalwartID); err != nil && !mail.IsType(err, "notFound") {
 			s.mailError(w, "delete mail domain", err)

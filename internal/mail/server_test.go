@@ -312,11 +312,18 @@ func TestRunKeepsOperationAndLog(t *testing.T) {
 	if _, err := ex.CreateContainer(ctx, executor.ContainerSpec{Name: "p-mail", Kind: executor.KindApp, ResourceID: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Install(ctx, "mail.example.com"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Run(ctx, ActionInstall); err == nil {
+	on, limit := true, 200
+	change := Change{Action: ActionInstall, Hostname: "mail.example.com", Webmail: &on, HourlyLimit: &limit}
+	applied := false
+	if err := s.RunChange(ctx, change, func(ctx context.Context) bool {
+		cfg, err := st.GetMailServer(ctx)
+		applied = err == nil && cfg.Enabled && cfg.Hostname == change.Hostname && cfg.HourlyLimit == limit && cfg.Webmail && len(cfg.WebmailKey) == 24
+		return applied
+	}); err == nil {
 		t.Fatal("took over a container it does not manage")
+	}
+	if !applied {
+		t.Fatal("proxy did not receive the combined settings")
 	}
 	if op, _ := s.Operation(); op.Action != ActionInstall || op.Running || !strings.Contains(op.Error, "not managed by this panel") {
 		t.Fatalf("operation = %+v", op)

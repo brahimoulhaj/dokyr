@@ -34,6 +34,7 @@ type Server struct {
 	name, keyPath, url string
 	mu                 sync.Mutex
 	step, failure      string
+	stopFailed         bool
 	edits              sync.Mutex
 }
 
@@ -54,6 +55,7 @@ func (s *Server) inspect(ctx context.Context) (executor.Container, error) {
 
 func (s *Server) Status(ctx context.Context) Status {
 	s.mu.Lock()
+	stopFailed := s.stopFailed
 	st := Status{Step: s.step, Error: s.failure}
 	s.mu.Unlock()
 	if st.Step != "" {
@@ -68,7 +70,9 @@ func (s *Server) Status(ctx context.Context) Status {
 			st.Error = err.Error()
 		} else {
 			st.Enabled = true
-			st.Error = ""
+			if !stopFailed {
+				st.Error = ""
+			}
 		}
 	}
 	return st
@@ -93,6 +97,7 @@ func (s *Server) Start(enable bool) (Status, bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.step = ""
+		s.stopFailed = !enable && err != nil
 		if err != nil {
 			s.failure = err.Error()
 		}

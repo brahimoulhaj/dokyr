@@ -40,7 +40,7 @@ export function Shell() {
   const t = useT()
   const qc = useQueryClient()
   const mayOpen = !!me && me.role !== 'maintainer'
-  const mailOperation = useMailOperation(useCan().admin)
+  const mailOperation = useMailOperation(useCan().mailOperations)
   const hostTerminal = useQuery({ ...hostTerminalQuery, enabled: mayOpen })
   const canTerminal = mayOpen && hostTerminal.data?.enabled !== false
   // What waits for the password: the host terminal asks for it again before a shell opens.

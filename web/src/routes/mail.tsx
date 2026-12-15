@@ -73,8 +73,8 @@ export function MailPage() {
       return d?.enabled && (d.status !== 'ready' || (d.webmail && d.webmail_state !== 'running')) ? poll(3000)() : false
     },
   })
-  const operation = useQuery({ ...mailOperationQuery, enabled: can.admin }).data
-  const turningOff = operation?.running && operation.action === 'disable'
+  const operation = useQuery({ ...mailOperationQuery, enabled: can.mailOperations }).data
+  const turningOff = can.mailOperations && operation?.running && operation.action === 'disable'
   const [installing, setInstalling] = useState(false)
   const data = server.data
   const tabs = mailTabs.filter((name) => name !== 'queue' || can.admin)
@@ -109,7 +109,7 @@ export function MailPage() {
               </Empty>
             )}
           </Panel>
-          {can.admin && <MailOperationLog key={operation?.id} open={turningOff} />}
+          {can.mailOperations && <MailOperationLog key={operation?.id} open={turningOff} />}
         </>
       ) : data.status !== 'ready' ? (
         <>
@@ -118,7 +118,7 @@ export function MailPage() {
               <p className="text-sm text-muted">{data.last_error || tm.installingHint}</p>
             </Empty>
           </Panel>
-          {can.admin && <MailOperationLog key={operation?.id} open />}
+          {can.mailOperations && <MailOperationLog key={operation?.id} open />}
         </>
       ) : (
         <>
@@ -245,7 +245,7 @@ function ServerTab({ server }: { server: MailServer }) {
         </div>
       </Panel>
 
-      {can.admin && <MailOperationLog />}
+      {can.mailOperations && <MailOperationLog />}
 
       {can.serverOwner && (
         <Panel title={tm.dangerZone}>

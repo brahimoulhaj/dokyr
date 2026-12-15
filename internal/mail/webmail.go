@@ -37,6 +37,13 @@ func (s *Server) SetWebmail(ctx context.Context, on bool) error {
 	if err != nil {
 		return err
 	}
+	if err := configureWebmail(&cfg, on); err != nil {
+		return err
+	}
+	return s.opts.Store.SetMailServer(ctx, cfg)
+}
+
+func configureWebmail(cfg *store.MailServerSettings, on bool) error {
 	cfg.Webmail = on
 	if on && cfg.WebmailKey == "" {
 		// Roundcube's des_key is 24 characters.
@@ -46,7 +53,7 @@ func (s *Server) SetWebmail(ctx context.Context, on bool) error {
 		}
 		cfg.WebmailKey = k[:24]
 	}
-	return s.opts.Store.SetMailServer(ctx, cfg)
+	return nil
 }
 
 func (s *Server) webmailSpec(cfg store.MailServerSettings) executor.ContainerSpec {

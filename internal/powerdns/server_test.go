@@ -16,6 +16,12 @@ import (
 	"panel/internal/mail"
 )
 
+type failedRemoval struct{ *executortest.Fake }
+
+func (failedRemoval) RemoveContainer(context.Context, string, bool) error {
+	return fmt.Errorf("stop failed")
+}
+
 func TestOptInLifecycle(t *testing.T) {
 	ex := executortest.New()
 	s := New(ex, "test-dns", filepath.Join(t.TempDir(), "key"))
@@ -49,6 +55,17 @@ func TestOptInLifecycle(t *testing.T) {
 	if st = s.Status(ctx); !st.Enabled || st.Error != "" || st.Step != "" {
 		t.Fatal(st)
 	}
+	s.ex = failedRemoval{ex}
+	if _, ok := s.Start(false); !ok {
+		t.Fatal("stop rejected")
+	}
+	for s.Status(ctx).Step != "" && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if st := s.Status(ctx); !st.Enabled || st.Error != "stop failed" {
+		t.Fatal(st)
+	}
+	s.ex = ex
 	spec := ex.Specs[0]
 	if len(spec.Ports) != 2 || spec.Ports[0].HostPort != 53 || spec.Ports[1].Protocol != "udp" || spec.Mounts[0].Volume == "" {
 		t.Fatal("incorrect DNS bindings")
@@ -150,6 +167,10 @@ func TestMailSPFReplacement(t *testing.T) {
 	}))
 	defer api.Close()
 	s.url = api.URL
+	batch := append(want, mail.Record{Name: "example.org", Type: "MX", Value: "mail.example.org", Required: true})
+	if err := s.PublishMail(t.Context(), "example.org", batch); err == nil {
+		t.Fatal("accepted a partial automatic batch")
+	}
 	if err := s.SyncMail(t.Context(), "example.org", want); err == nil || !strings.Contains(err.Error(), "example.org. TXT") {
 		t.Fatal(err)
 	}

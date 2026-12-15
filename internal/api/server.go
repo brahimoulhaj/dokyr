@@ -59,7 +59,9 @@ type Server struct {
 	objectStore    ObjectStore
 	dnsServer      *powerdns.Server
 	mail           MailServer
-	mailChange     sync.Mutex // reserve a settings change through its background operation
+	mailChange     sync.Mutex // protects the mail queue tail
+	mailTail       chan struct{}
+	mailDNSWrite   sync.Mutex // excludes domain removal during DNS writes
 	authPublicURL  string
 	loginFlows     loginFlows
 	cliGrants      cliGrants    // remote CLI sign-ins waiting for their exchange

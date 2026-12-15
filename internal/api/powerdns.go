@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"panel/internal/account"
@@ -96,7 +97,7 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				s.audit(r, "dns.create", "zone", name, name, "")
 				if d, e := s.store.MailDomainByName(ctx, name); e == nil && !d.Pending {
-					if e = s.publishMail(ctx, name); e != nil {
+					if e = s.publishDomain(ctx, d, true); e != nil {
 						result = map[string]string{"warning": e.Error()}
 					}
 				}
@@ -115,15 +116,57 @@ func (s *Server) publishMail(ctx context.Context, name string) error {
 	if err != nil || d.Pending || s.mail == nil {
 		return errors.New("enable mail for this domain first")
 	}
+	return s.publishDomain(ctx, d, false)
+}
+
+func (s *Server) publishDomain(ctx context.Context, d store.MailDomain, automatic bool) error {
+	if s.mail == nil {
+		return mail.ErrNotReady
+	}
 	cl, err := s.mail.Client(ctx)
 	if err != nil {
 		return err
 	}
-	sd, err := cl.Domain(ctx, d.StalwartID)
-	if err != nil {
-		return err
+	var records []mail.Record
+	for attempt := 0; ; attempt++ {
+		sd, err := cl.Domain(ctx, d.StalwartID)
+		if err != nil {
+			return err
+		}
+		records = mail.ParseZone(sd.ZoneFile)
+		if !automatic || hasDKIMKeys(d.Name, records) {
+			break
+		}
+		if attempt == 4 {
+			return errors.New("DKIM keys are not ready. Use Sync when both keys are available")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
-	return s.dnsServer.SyncMail(ctx, name, mail.ParseZone(sd.ZoneFile))
+	s.mailDNSWrite.Lock()
+	defer s.mailDNSWrite.Unlock()
+	current, err := s.store.MailDomainByName(ctx, d.Name)
+	if err != nil || current.ID != d.ID || current.Pending || current.StalwartID != d.StalwartID {
+		return errors.New("mail domain changed during DNS sync")
+	}
+	if automatic {
+		return s.dnsServer.PublishMail(ctx, d.Name, records)
+	}
+	return s.dnsServer.SyncMail(ctx, d.Name, records)
+}
+
+// Stalwart generates its RSA and Ed25519 selectors asynchronously.
+func hasDKIMKeys(name string, records []mail.Record) bool {
+	selectors := make(map[string]bool)
+	for _, r := range records {
+		if r.Purpose == "dkim" && mail.Served(r) && strings.HasSuffix(r.Name, "._domainkey."+name) {
+			selectors[r.Name] = true
+		}
+	}
+	return len(selectors) >= 2
 }
 
 // Match sessionOnly(platformOnly(serverOwnerOnly(...))) on direct DNS writes.
@@ -147,7 +190,7 @@ func (s *Server) autoPublishMail(r *http.Request, d store.MailDomain) string {
 		if !slices.Contains(zones, d.Name) {
 			return ""
 		}
-		err = s.publishMail(ctx, d.Name)
+		err = s.publishDomain(ctx, d, true)
 	}
 	if err != nil {
 		s.log.Warn("mail DNS sync failed", "domain", d.Name, "error", err)
@@ -155,19 +198,5 @@ func (s *Server) autoPublishMail(r *http.Request, d store.MailDomain) string {
 		return err.Error()
 	}
 	s.audit(r, "dns.mail", "zone", d.Name, d.Name, "")
-
-	// Stalwart generates its second DKIM key asynchronously. Read it again
-	// once, only if this is still the same active domain and zone.
-	time.AfterFunc(15*time.Second, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-		defer cancel()
-		current, err := s.store.MailDomainByName(ctx, d.Name)
-		if err != nil || current.ID != d.ID || !s.dnsServer.Status(ctx).Enabled {
-			return
-		}
-		if err := s.publishMail(ctx, d.Name); err != nil {
-			s.log.Warn("mail DNS follow-up", "domain", d.Name, "error", err)
-		}
-	})
 	return ""
 }
