@@ -1,5 +1,38 @@
 -- Generated from the migrations by TestSchemaSnapshot (UPDATE_SCHEMA=1). Do not edit.
 
+CREATE TABLE agent_instances (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL DEFAULT '',
+    name          TEXT NOT NULL,
+    engine        TEXT NOT NULL,                 -- hermes, openclaw, ...
+    version       TEXT NOT NULL,                 -- image tag
+    config        TEXT NOT NULL DEFAULT '{}',    -- JSON: non-secret config (provider, model, channels, custom yaml)
+    secrets       TEXT NOT NULL DEFAULT '',      -- sealed map[string]string (API keys, bot tokens)
+    cpu_limit     REAL NOT NULL DEFAULT 0,
+    memory_mb     INTEGER NOT NULL DEFAULT 0,
+    desired_state TEXT NOT NULL DEFAULT 'running',
+    status        TEXT NOT NULL DEFAULT 'provisioning',
+    error         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    UNIQUE (org_id, name)
+);
+
+CREATE TABLE agent_usage (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL DEFAULT '',
+    agent_id      TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    provider      TEXT NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    input_tokens  INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens  INTEGER NOT NULL DEFAULT 0,
+    cost_usd      REAL NOT NULL DEFAULT 0,
+    latency_ms    INTEGER NOT NULL DEFAULT 0,
+    status        INTEGER NOT NULL DEFAULT 200,
+    created_at    TEXT NOT NULL
+);
+
 CREATE TABLE alert_rules (
  id TEXT PRIMARY KEY,
  event TEXT NOT NULL,
@@ -475,6 +508,12 @@ CREATE TABLE volume_backups (
     created_at       TEXT NOT NULL,
     finished_at      TEXT
 , org_id TEXT NOT NULL DEFAULT '');
+
+CREATE INDEX agent_instances_org ON agent_instances(org_id);
+
+CREATE INDEX agent_usage_agent_time ON agent_usage(agent_id, created_at);
+
+CREATE INDEX agent_usage_org_time ON agent_usage(org_id, created_at);
 
 CREATE INDEX alert_rules_event ON alert_rules(event);
 

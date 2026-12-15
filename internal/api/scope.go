@@ -50,6 +50,8 @@ var scopeRules = []scopeRule{
 	{"/api/databases/{id}/databases/{database}", "database", kindChild},
 	{"/api/databases/{id}/users/{user}", "user", kindChild},
 	{"/api/databases/{id}/{action}", "action", kindName},
+	{"/api/agents/{id}", "id", store.KindAgent},
+	{"/api/agents/{id}/{action}", "action", kindName},
 	{"/api/database-operations/{id}", "id", store.KindDatabaseOperation},
 	{"/api/volume-backups/{id}", "id", store.KindVolumeBackup},
 	{"/api/routes/{id}", "id", store.KindRoute},
@@ -72,6 +74,8 @@ var scopeRules = []scopeRule{
 	{"/api/auth/sessions/{id}", "id", kindSelf},
 	{"/api/auth/passkeys/{id}", "id", kindSelf},
 	{"/api/hooks/deploy/{token}", "token", kindName}, // a credential, outside requireAuth
+	{"/api/agent-proxy/{id}", "id", kindName},         // per-agent proxy_token, outside requireAuth
+	{"/api/agent-proxy/{id}/{path...}", "path", kindName},
 }
 
 // platformPrefixes are the server's own: its shell, scheduled jobs, updates, backups of

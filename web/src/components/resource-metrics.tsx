@@ -14,7 +14,7 @@ type Range = (typeof ranges)[number]
  * Usage history of an app or a database instance, read from /api/{apps|databases}/{id}/metrics,
  * or of the host (/api/metrics/host/history), whose disk chart is how full the data disk is.
  */
-export function ResourceMetrics({ kind, id = 'host' }: { kind: 'apps' | 'databases' | 'host'; id?: string }) {
+export function ResourceMetrics({ kind, id = 'host' }: { kind: 'apps' | 'databases' | 'agents' | 'host'; id?: string }) {
   const t = useT().metrics.usage
   const [range, setRange] = useState<Range>('1h')
   const q = useQuery({

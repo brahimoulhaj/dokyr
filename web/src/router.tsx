@@ -18,6 +18,8 @@ import { SetupPage } from './routes/setup'
 import { InvitePage } from './routes/invite'
 import { DatabasesPage } from './routes/databases'
 import { DatabasePage, databaseTabs, type DatabaseTab } from './routes/database'
+import { AgentsPage } from './routes/agents'
+import { AgentPage, agentTabs, type AgentTab } from './routes/agent'
 import { domainViews, MailPage, mailTabs, type DomainView, type MailTab } from './routes/mail'
 import { StoragePage, storageTabs, type StorageTab } from './routes/storage'
 import { BackupsPage, GitPage, TokensPage } from './routes/system-pages'
@@ -170,6 +172,11 @@ const databaseRoute = createRoute({
   getParentRoute: () => appRoute, path: '/databases/$databaseId', component: DatabasePage,
   validateSearch: (s: Record<string, unknown>): { tab?: DatabaseTab } => (databaseTabs.includes(s.tab as DatabaseTab) ? { tab: s.tab as DatabaseTab } : {}),
 })
+const agentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/agents', component: AgentsPage })
+const agentRoute = createRoute({
+  getParentRoute: () => appRoute, path: '/agents/$agentId', component: AgentPage,
+  validateSearch: (s: Record<string, unknown>): { tab?: AgentTab } => (agentTabs.includes(s.tab as AgentTab) ? { tab: s.tab as AgentTab } : {}),
+})
 const registryRoute = createRoute({ getParentRoute: () => appRoute, path: '/registry', component: RegistryPage })
 const mailRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -257,7 +264,7 @@ const routeTree = rootRoute.addChildren([
   oauthAuthorizeRoute,
   onboardingRoute,
   appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, mailRoute, routingRoute, domainsRoute,
-    builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute]),
+    builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute, agentsRoute, agentRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

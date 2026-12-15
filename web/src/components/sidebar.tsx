@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { ClockCounterClockwise } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise'
 import { Timer } from '@phosphor-icons/react/dist/csr/Timer'
 import { Database } from '@phosphor-icons/react/dist/csr/Database'
+import { Robot } from '@phosphor-icons/react/dist/csr/Robot'
 import { FolderSimple } from '@phosphor-icons/react/dist/csr/FolderSimple'
 import { Globe } from '@phosphor-icons/react/dist/csr/Globe'
 import { GearSix } from '@phosphor-icons/react/dist/csr/GearSix'
@@ -20,6 +21,7 @@ import type { Icon } from '@phosphor-icons/react'
 import { gitSourcesQuery, objectStoreQuery, projectsQuery, registriesQuery, registrySettingsQuery, routesByHost, routesQuery, type Project } from '../lib/api'
 import { useCan } from '../lib/roles'
 import { databasesQuery } from '../lib/databases'
+import { agentsQuery, agentShownStatus } from '../lib/agents'
 import { useT } from '../lib/i18n'
 import { NewProject } from '../routes/projects'
 import { useSettingsTabLabels, useSettingsTabs } from '../routes/settings'
@@ -38,6 +40,7 @@ export function Sidebar() {
   const search = useSearch({ strict: false }) as { tab?: string }
   const projects = useQuery(projectsQuery)
   const databases = useQuery(databasesQuery)
+  const agents = useQuery(agentsQuery)
   const store = useQuery({ ...objectStoreQuery, retry: false })
   const registries = useQuery(registriesQuery)
   const routes = useQuery(routesQuery)
@@ -51,6 +54,8 @@ export function Sidebar() {
 
   const recent = [...(projects.data ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, PROJECTS_SHOWN)
   const failingDatabases = databases.data?.filter((d) => d.error).length ?? 0
+  const failingAgents = agents.data?.filter((a) => ['failed', 'unavailable', 'missing', 'exited'].includes(agentShownStatus(a))).length ?? 0
+  const runningAgents = agents.data?.filter((a) => agentShownStatus(a) === 'running').length ?? 0
   const registryCount = (registries.data?.length ?? 0) + (builtin.data?.enabled ? 1 : 0)
   const onSettings = pathname.startsWith('/settings')
   const settingsTab = settingsTabs.includes(search.tab as never) ? search.tab : 'general'
@@ -84,6 +89,17 @@ export function Sidebar() {
           trailing={<span className="flex items-center gap-1.5">
             {failingDatabases > 0 && <Dot tone="danger" title={ts.databasesFailing(failingDatabases)} />}
             <Count n={databases.data?.length} />
+          </span>}
+        />
+        <NavItem
+          to="/agents"
+          icon={Robot}
+          label="AI Agents"
+          trailing={<span className="flex items-center gap-1.5">
+            {failingAgents > 0
+              ? <Dot tone="danger" title={`${failingAgents} agent(s) need attention`} />
+              : runningAgents > 0 && <Dot tone="ok" title={`${runningAgents} agent(s) running`} />}
+            <Count n={agents.data?.length} />
           </span>}
         />
       </Group>
@@ -136,7 +152,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/storage' | '/routing' | '/git' | '/backups' | '/tokens' | '/cron'
+type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/agents' | '/storage' | '/routing' | '/git' | '/backups' | '/tokens' | '/cron'
 
 // Each item's icon is drawn outlined, and solid (fill weight) while its page is open.
 function NavItem({ to, icon: ItemIcon, label, exact, trailing }: { to: To; icon: Icon; label: string; exact?: boolean; trailing?: ReactNode }) {
