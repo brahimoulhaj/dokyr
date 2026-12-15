@@ -1,3 +1,6 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { chime } from '@yusufceng1z/ding'
 import { api } from './api'
 import { poll } from './live'
 
@@ -119,4 +122,90 @@ export function agentEngineLabel(id: string) {
 
 export function agentShownStatus(a: AgentInstance) {
   return a.status === 'running' && a.runtime !== 'running' ? a.runtime : a.status
+}
+
+export type AgentOperation = {
+  id: string
+  agent_id: string
+  org_id: string
+  agent_name: string
+  engine: string
+  action: 'create' | 'update' | 'start' | 'stop' | 'restart' | 'delete'
+  running: boolean
+  step: string
+  error?: string
+  started_at: string
+  finished_at?: string
+}
+
+export const agentOperationsQuery = {
+  queryKey: ['agent-operations'] as const,
+  queryFn: () => api<AgentOperation[]>('/agent-operations'),
+  refetchInterval: (q: { state: { data?: AgentOperation[] } }) =>
+    q.state.data?.some((o) => o.running) ? poll(1500)() : poll(5000)(),
+}
+
+export function agentOperationTitle(op: AgentOperation): string {
+  if (op.running) {
+    switch (op.action) {
+      case 'create': return `Provisioning ${op.agent_name}`
+      case 'update': return `Updating ${op.agent_name}`
+      case 'start': return `Starting ${op.agent_name}`
+      case 'stop': return `Stopping ${op.agent_name}`
+      case 'restart': return `Restarting ${op.agent_name}`
+      default: return `Updating ${op.agent_name}`
+    }
+  }
+  if (op.error) return `${op.agent_name} failed`
+  if (op.action === 'stop') return `${op.agent_name} stopped`
+  return `${op.agent_name} is ready`
+}
+
+const recentMs = 15_000
+
+/** Mounted once by the shell; feeds both QueueMenu and DeployToasts with live pull/start progress. */
+export function useAgentOperations() {
+  const qc = useQueryClient()
+  const q = useQuery(agentOperationsQuery)
+  const seen = useRef(new Set<string>())
+  const ended = useRef(new Set<string>())
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
+
+  const dismiss = (id: string) => setDismissed((prev) => new Set(prev).add(id))
+
+  useEffect(() => {
+    const list = q.data ?? []
+    for (const op of list) {
+      if (op.running) {
+        seen.current.add(op.id)
+        continue
+      }
+      if (ended.current.has(op.id)) continue
+      ended.current.add(op.id)
+      qc.invalidateQueries({ queryKey: ['agents'] })
+      const wasSeen = seen.current.has(op.id)
+      if (!wasSeen && Date.now() - new Date(op.finished_at ?? 0).getTime() > recentMs) {
+        setDismissed((prev) => new Set(prev).add(op.id))
+        continue
+      }
+      if (wasSeen) {
+        chime(op.error ? 'error' : 'success', 0.5)
+      }
+      if (!op.error && !timers.current.has(op.id)) {
+        timers.current.set(op.id, setTimeout(() => {
+          timers.current.delete(op.id)
+          dismiss(op.id)
+        }, 8000))
+      }
+    }
+  }, [q.data, qc])
+
+  useEffect(() => () => {
+    for (const t of timers.current.values()) clearTimeout(t)
+    timers.current.clear()
+  }, [])
+
+  const operations = (q.data ?? []).filter((op) => op.running || !dismissed.has(op.id))
+  return { operations, dismiss }
 }

@@ -312,6 +312,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/databases/{id}", s.requireAuth(s.handleDeleteDatabase))
 
 	mux.HandleFunc("GET /api/agent-engines", s.requireAuth(s.handleAgentEngines))
+	mux.HandleFunc("GET /api/agent-operations", s.requireAuth(s.handleAgentOperations))
 	mux.HandleFunc("GET /api/agents", s.requireAuth(s.handleListAgents))
 	mux.HandleFunc("POST /api/agents", s.requireAuth(s.handleCreateAgent))
 	mux.HandleFunc("GET /api/agents/{id}", s.requireAuth(s.handleGetAgent))

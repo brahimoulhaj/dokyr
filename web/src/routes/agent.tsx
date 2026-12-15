@@ -5,6 +5,7 @@ import { ResourceMetrics } from '../components/resource-metrics'
 import { Badge, Button, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import {
   agentEngineLabel,
+  agentOperationsQuery,
   agentProviders,
   agentQuery,
   agentShownStatus,
@@ -36,7 +37,9 @@ export function AgentPage() {
   const { agentId } = useParams({ from: '/app/agents/$agentId' })
   const { tab = 'overview' } = useSearch({ from: '/app/agents/$agentId' })
   const agent = useQuery(agentQuery(agentId))
+  const ops = useQuery(agentOperationsQuery)
   const qc = useQueryClient()
+  const activeOp = ops.data?.find((o) => o.agent_id === agentId && o.running)
 
   const action = useMutation({
     mutationFn: (op: 'start' | 'stop' | 'restart') =>
@@ -45,7 +48,10 @@ export function AgentPage() {
         success: `Agent ${op} requested`,
         error: `Could not ${op} agent`,
       }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['agents'] }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['agent-operations'] })
+    },
   })
 
   const a = agent.data
@@ -86,6 +92,12 @@ export function AgentPage() {
       <QueryState loading={agent.isPending} error={agent.error} what="AI Agent" />
       {action.error && <ErrorNote>{action.error.message}</ErrorNote>}
       {a?.error && <ErrorNote>{a.error}</ErrorNote>}
+      {activeOp && (
+        <div className="flex items-center gap-3 border border-warn/40 bg-raised px-4 py-3 text-sm">
+          <span aria-hidden className="size-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-warn" />
+          <span className="min-w-0 flex-1 truncate">{activeOp.step || 'Working…'}</span>
+        </div>
+      )}
 
       {a && (
         <>
@@ -270,6 +282,7 @@ function AgentConfigForm({ a, busy }: { a: AgentInstance; busy: boolean }) {
     onSuccess: (next) => {
       qc.setQueryData(agentQuery(a.id).queryKey, next)
       qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['agent-operations'] })
     },
   })
 

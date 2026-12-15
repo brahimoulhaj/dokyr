@@ -15,8 +15,25 @@ import (
 
 	"panel/internal/brand"
 	"panel/internal/executor"
+	"panel/internal/id"
 	"panel/internal/store"
 )
+
+// Operation is one in-flight or recently completed lifecycle action on an agent,
+// surfaced in the panel's Queue menu and toast stack with live pull progress.
+type Operation struct {
+	ID         string     `json:"id"`
+	AgentID    string     `json:"agent_id"`
+	OrgID      string     `json:"org_id"`
+	AgentName  string     `json:"agent_name"`
+	Engine     string     `json:"engine"`
+	Action     string     `json:"action"`
+	Running    bool       `json:"running"`
+	Step       string     `json:"step"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
 
 var (
 	ErrInvalid = errors.New("invalid agent settings")
@@ -36,6 +53,7 @@ type Service struct {
 	log  *slog.Logger
 	mu   sync.Mutex
 	busy map[string]bool
+	ops  map[string]*Operation
 	wg   sync.WaitGroup
 
 	// ProxyBaseURL is the panel's internal LLM proxy prefix reachable from agent containers
@@ -51,7 +69,118 @@ func New(ctx context.Context, st *store.Store, ex Host, log *slog.Logger) *Servi
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{ctx: ctx, st: st, ex: ex, log: log, busy: map[string]bool{}}
+	return &Service{ctx: ctx, st: st, ex: ex, log: log, busy: map[string]bool{}, ops: map[string]*Operation{}}
+}
+
+func (s *Service) startOp(a store.AgentInstance, action, step string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	opID := id.New()
+	s.ops[opID] = &Operation{
+		ID:        opID,
+		AgentID:   a.ID,
+		OrgID:     a.OrgID,
+		AgentName: a.Name,
+		Engine:    a.Engine,
+		Action:    action,
+		Running:   true,
+		Step:      step,
+		StartedAt: time.Now().UTC(),
+	}
+	return opID
+}
+
+func (s *Service) setStep(opID, step string) {
+	if opID == "" {
+		return
+	}
+	s.mu.Lock()
+	if op := s.ops[opID]; op != nil {
+		op.Step = step
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) finishOp(opID, errMsg string) {
+	if opID == "" {
+		return
+	}
+	now := time.Now().UTC()
+	s.mu.Lock()
+	if op := s.ops[opID]; op != nil {
+		op.Running = false
+		op.Error = errMsg
+		op.FinishedAt = &now
+		if errMsg == "" {
+			op.Step = ""
+		}
+	}
+	// Prune old finished operations (> 2 minutes) to keep memory bounded.
+	cutoff := now.Add(-2 * time.Minute)
+	for k, op := range s.ops {
+		if !op.Running && op.FinishedAt != nil && op.FinishedAt.Before(cutoff) {
+			delete(s.ops, k)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// Operations returns all running and recently finished operations for orgID (or all if orgID == "").
+func (s *Service) Operations(orgID string) []Operation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Operation{}
+	for _, op := range s.ops {
+		if orgID != "" && op.OrgID != orgID {
+			continue
+		}
+		cp := *op
+		out = append(out, cp)
+	}
+	slices.SortFunc(out, func(a, b Operation) int {
+		if a.StartedAt.Before(b.StartedAt) {
+			return -1
+		}
+		if a.StartedAt.After(b.StartedAt) {
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// Recover resumes any agent left in provisioning or stopping across a panel restart.
+func (s *Service) Recover(ctx context.Context) error {
+	list, err := s.st.ListAgentInstances(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		if a.Status == "provisioning" && a.DesiredState == "running" {
+			if s.acquire(a.ID) {
+				opID := s.startOp(a, "create", "Resuming provisioning…")
+				aid := a.ID
+				s.wg.Add(1)
+				go func() {
+					defer s.wg.Done()
+					defer s.release(aid)
+					s.provision(aid, opID)
+				}()
+			}
+		} else if a.Status == "stopping" {
+			if s.acquire(a.ID) {
+				opID := s.startOp(a, "stop", "Stopping container…")
+				aid := a.ID
+				s.wg.Add(1)
+				go func() {
+					defer s.wg.Done()
+					defer s.release(aid)
+					s.stop(aid, opID)
+				}()
+			}
+		}
+	}
+	return nil
 }
 
 func ContainerName(id string) string { return brand.Slug + "-agent-" + strings.ToLower(id) }
@@ -144,11 +273,12 @@ func (s *Service) Create(ctx context.Context, in store.AgentInstance, secrets ma
 	if !s.acquire(a.ID) {
 		return a, nil
 	}
+	opID := s.startOp(a, "create", "Preparing agent…")
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.release(a.ID)
-		s.provision(a.ID)
+		s.provision(a.ID, opID)
 	}()
 	return a, nil
 }
@@ -203,11 +333,12 @@ func (s *Service) UpdateConfig(ctx context.Context, id string, cfg store.AgentCo
 	if updated.DesiredState == "running" {
 		_ = s.st.SetAgentInstanceState(s.ctx, id, "running", "provisioning", "")
 		updated.Status = "provisioning"
+		opID := s.startOp(updated, "update", "Applying configuration…")
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
 			defer s.release(id)
-			s.provision(id)
+			s.provision(id, opID)
 		}()
 	} else {
 		s.release(id)
@@ -235,17 +366,24 @@ func (s *Service) Action(ctx context.Context, id, action string) (store.AgentIns
 		_ = s.st.SetAgentInstanceState(ctx, id, "running", "provisioning", "")
 		a.DesiredState, a.Status = "running", "provisioning"
 	}
+	step := "Starting container…"
+	if action == "stop" {
+		step = "Stopping container…"
+	} else if action == "restart" {
+		step = "Restarting agent…"
+	}
+	opID := s.startOp(a, action, step)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.release(id)
 		switch action {
 		case "start":
-			s.start(id)
+			s.start(id, opID)
 		case "stop":
-			s.stop(id)
+			s.stop(id, opID)
 		case "restart":
-			s.provision(id)
+			s.provision(id, opID)
 		}
 	}()
 	return a, nil
@@ -264,24 +402,29 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return s.st.DeleteAgentInstance(ctx, id)
 }
 
-func (s *Service) provision(id string) {
+func (s *Service) provision(id, opID string) {
 	ctx := s.ctx
 	a, err := s.st.GetAgentInstance(ctx, id)
 	if err != nil {
+		s.finishOp(opID, "agent not found")
 		return
 	}
 	secrets, err := s.st.AgentInstanceSecrets(ctx, id)
 	if err != nil {
-		_ = s.st.SetAgentInstanceState(ctx, id, a.DesiredState, "failed", "could not read agent secrets")
+		msg := "could not read agent secrets"
+		_ = s.st.SetAgentInstanceState(ctx, id, a.DesiredState, "failed", msg)
+		s.finishOp(opID, msg)
 		return
 	}
 	drv, err := engineDriver(a.Engine, a.Version)
 	if err != nil {
 		_ = s.st.SetAgentInstanceState(ctx, id, a.DesiredState, "failed", err.Error())
+		s.finishOp(opID, err.Error())
 		return
 	}
+	s.setStep(opID, "Ensuring network…")
 	if err := s.ex.EnsureNetwork(ctx); err != nil {
-		s.fail(id, a.DesiredState, "network setup failed", err)
+		s.fail(id, opID, a.DesiredState, "network setup failed", err)
 		return
 	}
 	spec := drv.Spec(a, secrets, s.ProxyBaseURL)
@@ -292,55 +435,104 @@ func (s *Service) provision(id string) {
 	spec.MemoryMB = a.MemoryMB
 	spec.Restart = executor.RestartUnlessStopped
 
-	if err := s.ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
-		s.fail(id, a.DesiredState, "failed to pull image "+spec.Image, err)
+	s.setStep(opID, "Pulling "+spec.Image+"…")
+	layers := map[string]executor.PullProgress{}
+	lastUpdate := time.Time{}
+	if err := s.ex.PullImage(ctx, spec.Image, nil, func(p executor.PullProgress) {
+		if p.Layer != "" {
+			layers[p.Layer] = p
+		}
+		if time.Since(lastUpdate) < 300*time.Millisecond {
+			return
+		}
+		lastUpdate = time.Now()
+		var cur, tot int64
+		var extracting int
+		for _, lp := range layers {
+			if lp.Total > 0 {
+				cur += lp.Current
+				tot += lp.Total
+			}
+			if strings.Contains(strings.ToLower(lp.Status), "extract") {
+				extracting++
+			}
+		}
+		if tot > 0 {
+			pct := min(100, int((cur*100)/tot))
+			s.setStep(opID, fmt.Sprintf("Pulling %s… %d%% (%s / %s)", spec.Image, pct, formatMiB(cur), formatMiB(tot)))
+		} else if extracting > 0 {
+			s.setStep(opID, fmt.Sprintf("Extracting %s…", spec.Image))
+		} else if p.Status != "" {
+			s.setStep(opID, fmt.Sprintf("Pulling %s: %s", spec.Image, p.Status))
+		}
+	}); err != nil {
+		s.fail(id, opID, a.DesiredState, "failed to pull image "+spec.Image, err)
 		return
 	}
+
+	s.setStep(opID, "Creating container…")
 	_ = s.ex.StopContainer(ctx, spec.Name, 10*time.Second)
 	_ = s.ex.RemoveContainer(ctx, spec.Name, true)
 
 	cid, err := s.ex.CreateContainer(ctx, spec)
 	if err != nil {
-		s.fail(id, a.DesiredState, "failed to create agent container", err)
+		s.fail(id, opID, a.DesiredState, "failed to create agent container", err)
 		return
 	}
+	s.setStep(opID, "Starting container…")
 	if err := s.ex.StartContainer(ctx, cid); err != nil {
-		s.fail(id, a.DesiredState, "failed to start agent container", err)
+		s.fail(id, opID, a.DesiredState, "failed to start agent container", err)
 		return
 	}
+	s.setStep(opID, "Writing configuration…")
 	if err := drv.SyncFiles(ctx, s.ex, cid, a, secrets, s.ProxyBaseURL); err != nil {
 		s.log.Warn("agent config sync", "agent", a.Name, "error", err)
 	}
 	_ = s.st.SetAgentInstanceState(ctx, id, "running", "running", "")
+	s.finishOp(opID, "")
 }
 
-func (s *Service) start(id string) {
+func formatMiB(b int64) string {
+	const mib = 1024 * 1024
+	const gib = 1024 * mib
+	if b >= gib {
+		return fmt.Sprintf("%.1f GiB", float64(b)/float64(gib))
+	}
+	return fmt.Sprintf("%d MiB", b/mib)
+}
+
+func (s *Service) start(id, opID string) {
 	ctx := s.ctx
 	name := ContainerName(id)
 	if _, err := s.ex.InspectContainer(ctx, name); errors.Is(err, executor.ErrNotFound) {
-		s.provision(id)
+		s.provision(id, opID)
 		return
 	}
+	s.setStep(opID, "Starting container…")
 	if err := s.ex.StartContainer(ctx, name); err != nil {
-		s.fail(id, "running", "failed to start agent container", err)
+		s.fail(id, opID, "running", "failed to start agent container", err)
 		return
 	}
 	_ = s.st.SetAgentInstanceState(ctx, id, "running", "running", "")
+	s.finishOp(opID, "")
 }
 
-func (s *Service) stop(id string) {
+func (s *Service) stop(id, opID string) {
 	ctx := s.ctx
 	name := ContainerName(id)
+	s.setStep(opID, "Stopping container…")
 	if err := s.ex.StopContainer(ctx, name, 10*time.Second); err != nil && !errors.Is(err, executor.ErrNotFound) {
-		s.fail(id, "stopped", "failed to stop agent container", err)
+		s.fail(id, opID, "stopped", "failed to stop agent container", err)
 		return
 	}
 	_ = s.st.SetAgentInstanceState(ctx, id, "stopped", "stopped", "")
+	s.finishOp(opID, "")
 }
 
-func (s *Service) fail(id, desired, msg string, err error) {
+func (s *Service) fail(id, opID, desired, msg string, err error) {
 	s.log.Error("agent operation", "agent", id, "msg", msg, "error", err)
 	_ = s.st.SetAgentInstanceState(s.ctx, id, desired, "failed", msg)
+	s.finishOp(opID, msg)
 }
 
 func (s *Service) Runtime(ctx context.Context, id string) string {

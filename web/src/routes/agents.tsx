@@ -134,7 +134,10 @@ function AgentRow({ a }: { a: AgentInstance }) {
         success: action === 'start' ? `${a.name} starting` : `${a.name} stopping`,
         error: `Could not ${action} ${a.name}`,
       }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['agents'] }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['agent-operations'] })
+    },
   })
   const cpu = a.cpu_limit ? `${a.cpu_limit} CPU` : 'Unlimited CPU'
   const mem = a.memory_mb ? `${a.memory_mb} MiB` : 'Unlimited RAM'
@@ -257,6 +260,7 @@ function NewAgent({ onDone }: { onDone: () => void }) {
     },
     onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['agent-operations'] })
       onDone()
       void navigate({ to: '/agents/$agentId', params: { agentId: created.id } })
     },

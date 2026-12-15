@@ -9,6 +9,7 @@ import { useT } from '../lib/i18n'
 import { cx } from './ui'
 import { databaseOperationActive } from '../lib/database-operations'
 import type { DatabaseOperation } from '../lib/databases'
+import { agentOperationTitle, type AgentOperation } from '../lib/agents'
 import { poll } from '../lib/live'
 
 function QueueIcon() {
@@ -25,15 +26,19 @@ function QueueIcon() {
  * Running and queued deployments and database operations, shared with the toast stack.
  * Database entries link to their instance; removals link to the databases list.
  */
-export function QueueMenu({ databaseOperations }: { databaseOperations: DatabaseOperation[] }) {
+export function QueueMenu({ databaseOperations, agentOperations = [] }: {
+  databaseOperations: DatabaseOperation[]
+  agentOperations?: AgentOperation[]
+}) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const active = useQuery({ ...activeDeploymentsQuery, refetchInterval: poll(5_000) })
   const list = active.data ?? []
   const databases = databaseOperations.filter(databaseOperationActive)
+  const agents = agentOperations.filter((o) => o.running)
   const dns = usePowerDNS().data?.step
-  const count = list.length + databases.length + Number(!!dns)
-  const running = !!dns || list.some((d) => d.status === 'running') || databases.some((o) => o.status === 'running')
+  const count = list.length + databases.length + agents.length + Number(!!dns)
+  const running = !!dns || agents.length > 0 || list.some((d) => d.status === 'running') || databases.some((o) => o.status === 'running')
 
   // Elapsed times tick while the list is open.
   const [, tick] = useState(0)
@@ -85,6 +90,23 @@ export function QueueMenu({ databaseOperations }: { databaseOperations: Database
               <span className="text-warn">PowerDNS</span>
               <span className="block text-xs text-muted">{dns}</span>
             </Link>}
+            {agents.map((op) => (
+              <Link
+                key={op.id}
+                to="/agents/$agentId"
+                params={{ agentId: op.agent_id }}
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-3 border-b border-line px-4 py-2.5 text-sm hover:bg-raised"
+              >
+                <span aria-hidden className="flex w-5 shrink-0 justify-center">
+                  <span className="size-3.5 animate-spin rounded-full border-2 border-line border-t-warn" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{agentOperationTitle(op)}</span>
+                  <span className="block truncate text-xs text-muted">{op.step || 'Working…'}</span>
+                </span>
+              </Link>
+            ))}
             {count === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted">{t.shell.queueEmpty}</p>
             ) : (

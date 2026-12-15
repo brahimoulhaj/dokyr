@@ -77,6 +77,15 @@ func (s *Server) handleAgentEngines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, agent.Engines())
 }
 
+func (s *Server) handleAgentOperations(w http.ResponseWriter, r *http.Request) {
+	if s.agents == nil {
+		writeJSON(w, http.StatusOK, []agent.Operation{})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.agents.Operations(store.OrgFrom(r.Context())))
+}
+
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	list, err := s.store.ListAgentInstances(r.Context())
 	if s.storeError(w, "list agents", err, "") {

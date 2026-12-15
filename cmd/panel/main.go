@@ -415,6 +415,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	apiSrv.SetDatabases(databases)
 	agents := agent.New(ctx, st, ex, log)
 	agents.ProxyBaseURL = "http://" + panelUpstream(cfg) + "/api/agent-proxy"
+	if err := agents.Recover(ctx); err != nil {
+		log.Warn("agent recovery", "error", err)
+	}
 	apiSrv.SetAgents(agents)
 	apiSrv.SetMail(mailServer)
 	apiSrv.SetPowerDNS(powerdns.New(ex, brand.Slug+"-powerdns", filepath.Join(cfg.DataDir, "powerdns.key")))
