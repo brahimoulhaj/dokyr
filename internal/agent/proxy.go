@@ -225,6 +225,17 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	if json.Unmarshal(reqBody, &reqMeta) == nil && reqMeta.Model != "" {
 		reqModel = reqMeta.Model
 	}
+	if geminiOpenAI && len(reqBody) > 0 {
+		var obj map[string]any
+		if json.Unmarshal(reqBody, &obj) == nil {
+			if _, has := obj["thinking_config"]; has {
+				delete(obj, "thinking_config")
+				if cleaned, err := json.Marshal(obj); err == nil {
+					reqBody = cleaned
+				}
+			}
+		}
+	}
 
 	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), bytes.NewReader(reqBody))
 	if err != nil {
@@ -236,6 +247,8 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	upReq.Header.Del("x-api-key")
 	upReq.Header.Del("x-goog-api-key")
 	upReq.Header.Del("Host")
+	upReq.Header.Del("Accept-Encoding") // let Go handle decompression transparently so SSE/JSON parsing never sees raw gzip bytes
+	upReq.Header.Del("Content-Length")
 	if realKey != "" {
 		switch a.Config.Provider {
 		case "anthropic":
@@ -263,6 +276,8 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	defer resp.Body.Close()
 
 	copyHeaders(w.Header(), resp.Header)
+	w.Header().Del("Content-Encoding")
+	w.Header().Del("Content-Length")
 	w.WriteHeader(resp.StatusCode)
 
 	isSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
