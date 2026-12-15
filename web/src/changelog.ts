@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.49.0',
+    date: '2026-12-15',
+    changes: {
+      en: [
+        'Configure one or two shared nameservers under Domains → PowerDNS for new zones. Existing zones keep their records.',
+        'Choose DNS hosting when adding a domain. Open DNS records directly from the domain list for hosted zones.',
+      ],
+      fr: [
+        'Configurez un ou deux serveurs de noms partagés dans Domaines → PowerDNS pour les nouvelles zones. Les zones existantes conservent leurs enregistrements.',
+        'Choisissez l’hébergement DNS lors de l’ajout d’un domaine et accédez aux enregistrements des zones hébergées depuis la liste des domaines.',
+      ],
+      ar: [
+        'اضبط خادم أسماء مشتركًا أو اثنين للمناطق الجديدة في قسم PowerDNS ضمن النطاقات. تحتفظ المناطق الحالية بسجلاتها.',
+        'اختر استضافة DNS عند إضافة نطاق وافتح سجلات المناطق المستضافة مباشرة من قائمة النطاقات.',
+      ],
+      es: [
+        'Configura uno o dos servidores de nombres compartidos en Dominios → PowerDNS para las zonas nuevas. Las zonas existentes conservan sus registros.',
+        'Elige si quieres alojar el DNS al añadir un dominio y abre los registros de las zonas alojadas desde la lista de dominios.',
+      ],
+    },
+  },
+  {
     version: '0.48.0',
     date: '2026-12-15',
     changes: {
