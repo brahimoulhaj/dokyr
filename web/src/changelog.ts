@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.46.0',
+    date: '2026-12-15',
+    changes: {
+      en: [
+        'The Domains page groups subdomains under their main domain. Open it to see subdomains, routes and DNS records.',
+        'Follow PowerDNS setup in a notification on any page. Open the provisioning log or view the latest 200 container log lines.',
+        'PowerDNS uses the server’s public addresses when detected so it can share port 53 with a local resolver.',
+      ],
+      fr: [
+        'La page Domaines regroupe les sous-domaines par domaine principal. Ouvrez un domaine pour voir ses sous-domaines, ses routes et ses enregistrements DNS.',
+        'Suivez la configuration de PowerDNS depuis une notification sur chaque page. Consultez le journal de configuration ou les 200 dernières lignes du journal du conteneur.',
+        'PowerDNS utilise les adresses publiques détectées sur le serveur pour partager le port 53 avec le résolveur local.',
+      ],
+      ar: [
+        'تجمع صفحة النطاقات النطاقات الفرعية تحت نطاقها الرئيسي. افتح النطاق لعرض نطاقاته الفرعية ومساراته وسجلات DNS.',
+        'تابع إعداد PowerDNS من إشعار يظهر في أي صفحة، وافتح سجل الإعداد أو اعرض آخر 200 سطر من سجل الحاوية.',
+        'يستخدم PowerDNS عناوين الخادم العامة عند اكتشافها ليتمكن من مشاركة المنفذ 53 مع محلل DNS المحلي.',
+      ],
+      es: [
+        'La página Dominios agrupa los subdominios bajo su dominio principal. Abre un dominio para ver sus subdominios, rutas y registros DNS.',
+        'Sigue la configuración de PowerDNS desde una notificación en cualquier página. Consulta el registro de configuración o las últimas 200 líneas del registro del contenedor.',
+        'PowerDNS usa las direcciones públicas detectadas en el servidor para compartir el puerto 53 con el resolvedor local.',
+      ],
+    },
+  },
+  {
     version: '0.45.0',
     date: '2026-12-15',
     changes: {
