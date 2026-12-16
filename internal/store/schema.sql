@@ -31,7 +31,7 @@ CREATE TABLE agent_usage (
     latency_ms    INTEGER NOT NULL DEFAULT 0,
     status        INTEGER NOT NULL DEFAULT 200,
     created_at    TEXT NOT NULL
-);
+, cached_tokens INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE alert_rules (
  id TEXT PRIMARY KEY,

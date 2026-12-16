@@ -536,7 +536,11 @@ function AgentUsageView({ a }: { a: AgentInstance }) {
             <>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard label={`Spend (${range})`} value={fmtUSD(data.cost_usd)} sub={`${fmtNum(data.requests)} requests`} />
-                <StatCard label="Total tokens" value={fmtNum(data.total_tokens)} sub={`${fmtNum(data.input_tokens)} in · ${fmtNum(data.output_tokens)} out`} />
+                <StatCard
+                  label="Total tokens"
+                  value={fmtNum(data.total_tokens)}
+                  sub={`${fmtNum(data.input_tokens)} in${data.cached_tokens > 0 ? ` (${fmtNum(data.cached_tokens)} cached)` : ''} · ${fmtNum(data.output_tokens)} out`}
+                />
                 <StatCard
                   label="Today vs daily cap"
                   value={fmtUSD(data.today_cost_usd)}
@@ -578,6 +582,7 @@ function AgentUsageView({ a }: { a: AgentInstance }) {
                   <th className="px-4 py-2 text-start font-medium">Model</th>
                   <th className="px-4 py-2 text-end font-medium">Requests</th>
                   <th className="px-4 py-2 text-end font-medium">Input</th>
+                  <th className="px-4 py-2 text-end font-medium">Cached</th>
                   <th className="px-4 py-2 text-end font-medium">Output</th>
                   <th className="px-4 py-2 text-end font-medium">Est. Cost</th>
                 </tr>
@@ -588,6 +593,7 @@ function AgentUsageView({ a }: { a: AgentInstance }) {
                     <td className="px-4 py-2 font-mono">{m.model}</td>
                     <td className="px-4 py-2 text-end">{fmtNum(m.requests)}</td>
                     <td className="px-4 py-2 text-end text-muted">{fmtNum(m.input_tokens)}</td>
+                    <td className="px-4 py-2 text-end text-muted">{fmtNum(m.cached_tokens)}</td>
                     <td className="px-4 py-2 text-end text-muted">{fmtNum(m.output_tokens)}</td>
                     <td className="px-4 py-2 text-end font-medium">{fmtUSD(m.cost_usd)}</td>
                   </tr>

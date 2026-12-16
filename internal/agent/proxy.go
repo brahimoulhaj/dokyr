@@ -316,11 +316,11 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 	}
 	cost := parsed.cost
 	if cost == 0 && (parsed.input > 0 || parsed.output > 0) {
-		cost = EstimateCost(parsed.model, parsed.input, parsed.output)
+		cost = EstimateCost(parsed.model, parsed.input, parsed.cached, parsed.output)
 	}
 	if isChatCompletions {
 		s.log.Info("agent llm usage", "agent", a.Name, "provider", a.Config.Provider, "model", parsed.model,
-			"status", resp.StatusCode, "sse", isSSE, "in", parsed.input, "out", parsed.output, "cost_usd", cost)
+			"status", resp.StatusCode, "sse", isSSE, "in", parsed.input, "cached", parsed.cached, "out", parsed.output, "cost_usd", cost)
 	}
 	_ = s.st.RecordAgentUsage(s.ctx, store.AgentUsage{
 		OrgID:        a.OrgID,
@@ -328,6 +328,7 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, agentID, su
 		Provider:     a.Config.Provider,
 		Model:        parsed.model,
 		InputTokens:  parsed.input,
+		CachedTokens: parsed.cached,
 		OutputTokens: parsed.output,
 		TotalTokens:  parsed.total,
 		CostUSD:      cost,
@@ -356,6 +357,7 @@ func (s *Service) checkBudget(r *http.Request, a store.AgentInstance) string {
 type parsedUsage struct {
 	model  string
 	input  int64
+	cached int64
 	output int64
 	total  int64
 	cost   float64
@@ -385,24 +387,32 @@ func parseUsageJSON(data []byte, out *parsedUsage) {
 	var root struct {
 		Model string `json:"model"`
 		Usage *struct {
-			PromptTokens     int64   `json:"prompt_tokens"`
-			CompletionTokens int64   `json:"completion_tokens"`
-			TotalTokens      int64   `json:"total_tokens"`
-			InputTokens      int64   `json:"input_tokens"`
-			OutputTokens     int64   `json:"output_tokens"`
-			Cost             float64 `json:"cost"`
+			PromptTokens         int64   `json:"prompt_tokens"`
+			CompletionTokens     int64   `json:"completion_tokens"`
+			TotalTokens          int64   `json:"total_tokens"`
+			InputTokens          int64   `json:"input_tokens"`
+			OutputTokens         int64   `json:"output_tokens"`
+			CachedTokens         int64   `json:"cached_tokens"`
+			CacheReadInputTokens int64   `json:"cache_read_input_tokens"`
+			Cost                 float64 `json:"cost"`
+			PromptTokensDetails  *struct {
+				CachedTokens int64 `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 		Message *struct {
 			Model string `json:"model"`
 			Usage *struct {
-				InputTokens  int64 `json:"input_tokens"`
-				OutputTokens int64 `json:"output_tokens"`
+				InputTokens          int64 `json:"input_tokens"`
+				OutputTokens         int64 `json:"output_tokens"`
+				CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
 			} `json:"usage"`
 		} `json:"message"`
 		UsageMetadata *struct {
-			PromptTokenCount     int64 `json:"promptTokenCount"`
-			CandidatesTokenCount int64 `json:"candidatesTokenCount"`
-			TotalTokenCount      int64 `json:"totalTokenCount"`
+			PromptTokenCount        int64 `json:"promptTokenCount"`
+			CachedContentTokenCount int64 `json:"cachedContentTokenCount"`
+			CandidatesTokenCount    int64 `json:"candidatesTokenCount"`
+			ThoughtsTokenCount      int64 `json:"thoughtsTokenCount"`
+			TotalTokenCount         int64 `json:"totalTokenCount"`
 		} `json:"usageMetadata"`
 	}
 	if json.Unmarshal(data, &root) != nil {
@@ -417,6 +427,16 @@ func parseUsageJSON(data []byte, out *parsedUsage) {
 		}
 		if root.Usage.InputTokens > 0 {
 			out.input = root.Usage.InputTokens
+		}
+		if root.Usage.PromptTokensDetails != nil && root.Usage.PromptTokensDetails.CachedTokens > 0 {
+			out.cached = root.Usage.PromptTokensDetails.CachedTokens
+		} else if root.Usage.CachedTokens > 0 {
+			out.cached = root.Usage.CachedTokens
+		}
+		// Anthropic reports cache_read_input_tokens separately from uncached input_tokens.
+		if root.Usage.CacheReadInputTokens > 0 {
+			out.cached = root.Usage.CacheReadInputTokens
+			out.input += root.Usage.CacheReadInputTokens
 		}
 		if root.Usage.CompletionTokens > 0 {
 			out.output = root.Usage.CompletionTokens
@@ -439,6 +459,10 @@ func parseUsageJSON(data []byte, out *parsedUsage) {
 			if root.Message.Usage.InputTokens > 0 {
 				out.input = root.Message.Usage.InputTokens
 			}
+			if root.Message.Usage.CacheReadInputTokens > 0 {
+				out.cached = root.Message.Usage.CacheReadInputTokens
+				out.input += root.Message.Usage.CacheReadInputTokens
+			}
 			if root.Message.Usage.OutputTokens > 0 {
 				out.output = root.Message.Usage.OutputTokens
 			}
@@ -448,8 +472,11 @@ func parseUsageJSON(data []byte, out *parsedUsage) {
 		if root.UsageMetadata.PromptTokenCount > 0 {
 			out.input = root.UsageMetadata.PromptTokenCount
 		}
-		if root.UsageMetadata.CandidatesTokenCount > 0 {
-			out.output = root.UsageMetadata.CandidatesTokenCount
+		if root.UsageMetadata.CachedContentTokenCount > 0 {
+			out.cached = root.UsageMetadata.CachedContentTokenCount
+		}
+		if root.UsageMetadata.CandidatesTokenCount > 0 || root.UsageMetadata.ThoughtsTokenCount > 0 {
+			out.output = root.UsageMetadata.CandidatesTokenCount + root.UsageMetadata.ThoughtsTokenCount
 		}
 		if root.UsageMetadata.TotalTokenCount > 0 {
 			out.total = root.UsageMetadata.TotalTokenCount

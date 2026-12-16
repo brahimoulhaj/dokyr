@@ -76,6 +76,7 @@ export type AgentUsageModel = {
   model: string
   requests: number
   input_tokens: number
+  cached_tokens: number
   output_tokens: number
   total_tokens: number
   cost_usd: number
@@ -92,6 +93,7 @@ export type AgentUsageSummary = {
   range: string
   requests: number
   input_tokens: number
+  cached_tokens: number
   output_tokens: number
   total_tokens: number
   cost_usd: number

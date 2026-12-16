@@ -15,6 +15,7 @@ type AgentUsage struct {
 	Provider     string    `json:"provider"`
 	Model        string    `json:"model"`
 	InputTokens  int64     `json:"input_tokens"`
+	CachedTokens int64     `json:"cached_tokens"`
 	OutputTokens int64     `json:"output_tokens"`
 	TotalTokens  int64     `json:"total_tokens"`
 	CostUSD      float64   `json:"cost_usd"`
@@ -27,6 +28,7 @@ type AgentUsageModel struct {
 	Model        string  `json:"model"`
 	Requests     int64   `json:"requests"`
 	InputTokens  int64   `json:"input_tokens"`
+	CachedTokens int64   `json:"cached_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	TotalTokens  int64   `json:"total_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
@@ -43,6 +45,7 @@ type AgentUsageSummary struct {
 	Range           string            `json:"range"`
 	Requests        int64             `json:"requests"`
 	InputTokens     int64             `json:"input_tokens"`
+	CachedTokens    int64             `json:"cached_tokens"`
 	OutputTokens    int64             `json:"output_tokens"`
 	TotalTokens     int64             `json:"total_tokens"`
 	CostUSD         float64           `json:"cost_usd"`
@@ -63,10 +66,10 @@ func (s *Store) RecordAgentUsage(ctx context.Context, u AgentUsage) error {
 		u.TotalTokens = u.InputTokens + u.OutputTokens
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO agent_usage
- (id, org_id, agent_id, provider, model, input_tokens, output_tokens, total_tokens, cost_usd, latency_ms, status, created_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+ (id, org_id, agent_id, provider, model, input_tokens, cached_tokens, output_tokens, total_tokens, cost_usd, latency_ms, status, created_at)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		uid, u.OrgID, u.AgentID, u.Provider, u.Model,
-		u.InputTokens, u.OutputTokens, u.TotalTokens, u.CostUSD, u.LatencyMs, u.Status, ts)
+		u.InputTokens, u.CachedTokens, u.OutputTokens, u.TotalTokens, u.CostUSD, u.LatencyMs, u.Status, ts)
 	return err
 }
 
@@ -89,12 +92,13 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 	err := s.db.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN input_tokens ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN cached_tokens ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN output_tokens ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN total_tokens ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status >= 200 AND status < 300 THEN cost_usd ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN status = 429 THEN 1 ELSE 0 END), 0)
 	FROM agent_usage WHERE agent_id = ? AND created_at >= ?`, agentID, fromStr).
-		Scan(&out.Requests, &out.InputTokens, &out.OutputTokens, &out.TotalTokens, &out.CostUSD, &out.BlockedRequests)
+		Scan(&out.Requests, &out.InputTokens, &out.CachedTokens, &out.OutputTokens, &out.TotalTokens, &out.CostUSD, &out.BlockedRequests)
 	if err != nil {
 		return out, err
 	}
@@ -113,6 +117,7 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 		COALESCE(NULLIF(model, ''), 'unknown') AS m,
 		COUNT(*),
 		COALESCE(SUM(input_tokens), 0),
+		COALESCE(SUM(cached_tokens), 0),
 		COALESCE(SUM(output_tokens), 0),
 		COALESCE(SUM(total_tokens), 0),
 		COALESCE(SUM(cost_usd), 0)
@@ -126,7 +131,7 @@ func (s *Store) AgentUsageSummary(ctx context.Context, agentID, rangeLabel strin
 	defer rows.Close()
 	for rows.Next() {
 		var m AgentUsageModel
-		if err := rows.Scan(&m.Model, &m.Requests, &m.InputTokens, &m.OutputTokens, &m.TotalTokens, &m.CostUSD); err != nil {
+		if err := rows.Scan(&m.Model, &m.Requests, &m.InputTokens, &m.CachedTokens, &m.OutputTokens, &m.TotalTokens, &m.CostUSD); err != nil {
 			return out, err
 		}
 		out.ByModel = append(out.ByModel, m)
