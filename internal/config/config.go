@@ -12,9 +12,11 @@ import (
 )
 
 type Config struct {
-	DataDir   string // SQLite file, encryption key, backups, Caddy data
-	Addr      string // HTTP listen address
-	PublicURL string // optional, used when printing setup links
+	Swarm         bool
+	SwarmReplicas int
+	DataDir       string // SQLite file, encryption key, backups, Caddy data
+	Addr          string // HTTP listen address
+	PublicURL     string // optional, used when printing setup links
 	// DataVolume names the Docker volume that holds DataDir, when the panel runs in a
 	// container with its data in a named volume. Containers the panel starts then mount
 	// from that volume; otherwise they bind-mount host paths under DataDir.
@@ -53,6 +55,8 @@ type Proxy struct {
 // Load reads <PREFIX>REGISTRY_IMAGE, <PREFIX>REGISTRY_PORT, <PREFIX>DATA_DIR, <PREFIX>DATA_VOLUME, <PREFIX>MAX_BUILDS, <PREFIX>BUILD_CPUS, <PREFIX>BUILD_MEMORY_MB, <PREFIX>WEAK_PASSWORDS, <PREFIX>ADDR, <PREFIX>PUBLIC_URL and the <PREFIX>PROXY_* variables.
 func Load() Config {
 	return Config{
+		Swarm:         env("SWARM", "") == "true",
+		SwarmReplicas: envInt("SWARM_REPLICAS", 1),
 		DataDir:       env("DATA_DIR", brand.DataDir()),
 		Addr:          env("ADDR", ":8080"),
 		PublicURL:     env("PUBLIC_URL", ""),

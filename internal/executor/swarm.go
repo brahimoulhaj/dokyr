@@ -1,0 +1,214 @@
+package executor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/moby/moby/api/types/swarm"
+	"github.com/moby/moby/client"
+)
+
+// EnableSwarm validates installer-owned infrastructure without changing daemon membership.
+func (d *Docker) EnableSwarm(ctx context.Context) error {
+	nodes, err := d.cli.NodeList(ctx, client.NodeListOptions{})
+	if err != nil {
+		return err
+	}
+	if len(nodes.Items) != 1 || nodes.Items[0].ManagerStatus == nil || !nodes.Items[0].ManagerStatus.Leader {
+		return errors.New("expected a single Swarm manager")
+	}
+	n, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
+	if err != nil {
+		return err
+	}
+	if n.Network.Driver != "overlay" || !n.Network.Attachable {
+		return fmt.Errorf("%s must be an attachable overlay network", d.network)
+	}
+	d.swarmNetwork = n.Network.ID
+	d.swarmNode = nodes.Items[0].ID
+	return nil
+}
+
+func (d *Docker) isService(name string) bool {
+	return d.swarmNode != "" && strings.HasPrefix(name, "swarm-app-")
+}
+
+// Keep identity labels on the service only. Task containers are disposable and
+// must never be independently adopted or removed by deployment cleanup.
+func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string) (string, error) {
+	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Mounts)+len(s.Ports)+len(s.ExtraHosts) > 0 {
+		return "", errors.New("unsupported Swarm workload")
+	}
+	labels[d.prefix+".replicas"] = strconv.Itoa(s.Replicas)
+	zero := uint64(0)
+	spec := swarm.ServiceSpec{
+		Annotations: swarm.Annotations{Name: s.Name, Labels: labels},
+		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
+		TaskTemplate: swarm.TaskSpec{
+			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command},
+			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.swarmNetwork, Aliases: s.Aliases}},
+			Placement:     &swarm.Placement{Constraints: []string{"node.id==" + d.swarmNode}},
+			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
+		},
+	}
+	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec})
+	if err != nil {
+		return "", err
+	}
+	return s.Name, nil
+}
+
+func (d *Docker) ownedService(ctx context.Context, name string) (swarm.Service, error) {
+	r, err := d.cli.ServiceInspect(ctx, name, client.ServiceInspectOptions{})
+	if err != nil {
+		return swarm.Service{}, wrapNotFound(err)
+	}
+	s := r.Service
+	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.Mode.Replicated == nil {
+		return swarm.Service{}, ErrNotFound
+	}
+	return s, nil
+}
+
+func (d *Docker) removeService(ctx context.Context, name string) error {
+	s, err := d.ownedService(ctx, name)
+	if err == nil {
+		_, err = d.cli.ServiceRemove(ctx, s.ID, client.ServiceRemoveOptions{})
+	}
+	if errors.Is(wrapNotFound(err), ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (d *Docker) scaleService(ctx context.Context, name string, start bool) error {
+	s, err := d.ownedService(ctx, name)
+	if err != nil {
+		return err
+	}
+	var count uint64
+	if start {
+		count, err = strconv.ParseUint(s.Spec.Labels[d.prefix+".replicas"], 10, 64)
+		if err != nil || count == 0 {
+			return errors.New("invalid Swarm replica count")
+		}
+	}
+	s.Spec.Mode.Replicated.Replicas = &count
+	_, err = d.cli.ServiceUpdate(ctx, s.ID, client.ServiceUpdateOptions{Version: s.Version, Spec: s.Spec})
+	if err != nil {
+		return err
+	}
+	// Container starts are synchronous to the deployer. Wait for convergence
+	// before the app's normal readiness checks and Caddy switch.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		c, err := d.inspectService(ctx, name)
+		if err != nil {
+			return err
+		}
+		if start && c.Running || !start && c.State == "exited" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s to reach %d replicas: %w", name, count, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (d *Docker) services(ctx context.Context, name string) ([]Container, error) {
+	filters := make(client.Filters).Add("label", d.labelManaged()+"=true")
+	if name != "" {
+		filters = filters.Add("name", name)
+	}
+	r, err := d.cli.ServiceList(ctx, client.ServiceListOptions{Filters: filters, Status: true})
+	if err != nil {
+		return nil, err
+	}
+	var out []Container
+	for _, s := range r.Items {
+		if !d.isService(s.Spec.Name) || name != "" && s.Spec.Name != name || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.TaskTemplate.ContainerSpec == nil {
+			continue
+		}
+		c := Container{Name: s.Spec.Name, ID: s.Spec.Name, CreatedAt: s.CreatedAt, Image: s.Spec.TaskTemplate.ContainerSpec.Image, State: "starting"}
+		d.applyLabels(&c, s.Spec.Labels)
+		mode := s.Spec.Mode.Replicated
+		if status := s.ServiceStatus; mode != nil && mode.Replicas != nil && status != nil && *mode.Replicas == status.DesiredTasks && status.DesiredTasks == status.RunningTasks {
+			c.State = "exited"
+			if status.RunningTasks > 0 {
+				c.State = "running"
+				c.Running = true
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (d *Docker) inspectService(ctx context.Context, name string) (Container, error) {
+	list, err := d.services(ctx, name)
+	if err != nil {
+		return Container{}, err
+	}
+	if len(list) == 0 {
+		return Container{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+func (d *Docker) runningTask(ctx context.Context, name string) (string, error) {
+	s, err := d.ownedService(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	tasks, err := d.cli.TaskList(ctx, client.TaskListOptions{Filters: make(client.Filters).Add("service", s.ID)})
+	if err != nil {
+		return "", err
+	}
+	for _, t := range tasks.Items {
+		if t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil {
+			return t.Status.ContainerStatus.ContainerID, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+// ProbeTargets bypasses the service VIP so a healthy replica cannot mask a bad one.
+func (d *Docker) ProbeTargets(ctx context.Context, name string) ([]string, error) {
+	if !d.isService(name) {
+		return []string{name}, nil
+	}
+	s, err := d.ownedService(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := d.cli.TaskList(ctx, client.TaskListOptions{Filters: make(client.Filters).Add("service", s.ID)})
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, t := range tasks.Items {
+		if t.DesiredState != swarm.TaskStateRunning || t.Status.State != swarm.TaskStateRunning {
+			continue
+		}
+		for _, a := range t.NetworksAttachments {
+			if a.Network.ID == d.swarmNetwork && len(a.Addresses) > 0 {
+				targets = append(targets, a.Addresses[0].Addr().String())
+				break
+			}
+		}
+	}
+	count := s.Spec.Mode.Replicated.Replicas
+	if count == nil || len(targets) == 0 || uint64(len(targets)) != *count {
+		return nil, errors.New("waiting for all Swarm replica addresses")
+	}
+	return targets, nil
+}

@@ -24,11 +24,16 @@ ok() { echo "ok: $*"; }
 
 run_installer() {
   # Hosted runners can have a listener on 443. Keep HTTP on 80 for the proxy check.
-  sudo env "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" "${PREFIX}PROXY_HTTPS_PORT=18443" sh bin/install.sh
+  sudo env "$@" "${PREFIX}IMAGE=$IMAGE" "${PREFIX}PULL=never" "${PREFIX}PROXY_HTTPS_PORT=18443" sh bin/install.sh
 }
 
 echo "== fresh install"
-OUT=$(run_installer) || { echo "$OUT"; fail "the installer exited with an error"; }
+if [ "${E2E_MODE:-standalone}" = swarm ]; then
+  set -- "${PREFIX}SWARM=true"
+else
+  set --
+fi
+OUT=$(run_installer "$@") || { echo "$OUT"; fail "the installer exited with an error"; }
 echo "$OUT"
 echo "$OUT" | grep -q "is running" || fail "the installer did not say the panel is running"
 echo "$OUT" | grep -Eq 'https?://[^ ]+' || fail "no setup link was printed"
@@ -65,5 +70,12 @@ OUT=$(run_installer) || { echo "$OUT"; fail "a second run of the installer faile
 echo "$OUT" | grep -q "Already set up" || fail "a second run did not find the existing installation"
 curl -fsS http://127.0.0.1:8080/api/meta | grep -q '"setup_required":false' || fail "the owner did not survive a second run"
 ok "second run keeps the installation and its data"
+if [ "${E2E_MODE:-standalone}" = swarm ]; then
+  sudo docker network inspect --format '{{.Driver}}:{{.Attachable}}' "$SLUG" | grep -qx overlay:true || fail "missing attachable overlay"
+  sudo grep -qx "${PREFIX}SWARM=true" "/var/lib/$SLUG/panel.env" || fail "lost Swarm mode"
+else
+  sudo docker network inspect --format '{{.Driver}}' "$SLUG" | grep -qx bridge || fail "expected bridge"
+  if run_installer "${PREFIX}SWARM=true" >/dev/null 2>&1; then fail "converted existing installation"; fi
+fi
 
 echo "installer end-to-end: passed"
