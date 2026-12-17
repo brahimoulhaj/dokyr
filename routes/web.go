@@ -140,7 +140,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/databases/{id}/public", databases.PublicAccess).Name("databases.public.show")
 		route.Get("/databases/{id}/public/certificate", databases.Certificate).Name("databases.public.certificate")
 		route.Put("/databases/{id}/public", databases.UpdatePublicAccess).Name("databases.public.update")
-		route.Get("/routing", routesview.Index).Name("routing.index")
+		route.Redirect("/routing", "/domains")
 		route.Post("/routing", routesview.Store).Name("routing.store")
 		route.Delete("/routing/{id}", routesview.Destroy).Name("routing.destroy")
 		route.Post("/redirects", routesview.StoreRedirect).Name("redirects.store")

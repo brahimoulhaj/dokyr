@@ -42,7 +42,10 @@ func (s *Server) settingsAction(pattern string) http.HandlerFunc {
 		"POST /api/platform/dns/zones",
 		"PATCH /api/platform/dns/zones",
 		"POST /api/platform/dns/mail":
-		return platformOnly(ownerOnly(s.handlePowerDNS))
+		if s.multiTenant {
+			return platformOnly(ownerOnly(s.handlePowerDNS))
+		}
+		return ownerOnly(s.handlePowerDNS)
 	case "GET /api/auth/me":
 		return s.handleMe
 	case "GET /api/orgs":

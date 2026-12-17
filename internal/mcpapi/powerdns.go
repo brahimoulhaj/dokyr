@@ -222,7 +222,7 @@ func hasDKIMKeys(name string, records []mail.Record) bool {
 
 // A tenant adding a domain must never be able to publish its own proof.
 func (s *Server) AutoPublishMail(r *http.Request, actor store.User, d store.MailDomain) string {
-	if s.dnsServer == nil || d.Pending || !actor.PlatformAdmin || actor.Role != account.RoleOwner {
+	if s.dnsServer == nil || d.Pending || (s.multiTenant && !actor.PlatformAdmin) || actor.Role != account.RoleOwner {
 		return ""
 	}
 	r = r.WithContext(context.WithValue(r.Context(), userKey, actor))

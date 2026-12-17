@@ -45,7 +45,7 @@ func RoutingURL(r *web.Request) string {
 			return path
 		}
 	}
-	return "/routing"
+	return "/domains"
 }
 
 func projectRoutingURL(r *web.Request) string {

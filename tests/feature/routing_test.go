@@ -33,16 +33,18 @@ func TestRoutingCRUDAndDomainsRedirect(t *testing.T) {
 
 	client.Get("/domains").AssertOK().AssertInertia("Routing")
 	client.Get("/domains/example.com?tab=dns").AssertOK().AssertInertia("Routing").AssertProp("hostname", "example.com")
-	client.Get("/routing").
+	client.Get("/routing").AssertRedirect("/domains")
+	client.Get("/domains").
 		AssertOK().
 		AssertInertia("Routing").
+		AssertProp("auth.server_owner", true).
 		AssertProp("routes", []any{})
 
 	client.Post("/routing", url.Values{
 		"hostname": {"shop.example.com"},
 		"path":     {"/"},
 		"app_id":   {app.ID},
-	}).AssertRedirect("/routing")
+	}).AssertRedirect("/domains")
 
 	routes, err := st.AllRoutes(client.Context())
 	if err != nil || len(routes) != 1 {
@@ -53,5 +55,5 @@ func TestRoutingCRUDAndDomainsRedirect(t *testing.T) {
 	client.ActingAs(&maintainer).Delete("/routing/" + routes[0].ID).AssertForbidden()
 
 	// Owners can delete routes.
-	client.Delete("/routing/" + routes[0].ID).AssertRedirect("/routing")
+	client.Delete("/routing/" + routes[0].ID).AssertRedirect("/domains")
 }

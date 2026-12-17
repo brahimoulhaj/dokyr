@@ -34,3 +34,16 @@ func TestPowerDNSPlatformSession(t *testing.T) {
 	c.ActingAs(&owner).GetJSON(path + "/zones").AssertStatus(409)
 	c.ActingAs(&owner).GetJSON(path + "/logs?operation=old").AssertStatus(404)
 }
+
+func TestSingleTenantDNSOwner(t *testing.T) {
+	c := tests.New(t)
+	svc := services.From(c.Context())
+	svc.PowerDNS = powerdns.New(executortest.New(), "test-dns", filepath.Join(t.TempDir(), "key"))
+	owner := c.Create(factories.User)
+	admin := c.Create(factories.User.State(factories.Admin))
+	const path = "/settings/data/platform/dns"
+	c.ActingAs(&owner).GetJSON(path).AssertOK()
+	c.ActingAs(&owner).PutJSON(path+"/nameservers", map[string]any{"nameservers": []string{"ns.example.test"}}).AssertOK()
+	c.ActingAs(&admin).GetJSON(path).AssertForbidden()
+	c.ActingAs(&admin).Get("/domains").AssertInertia("Routing").AssertProp("auth.server_owner", false)
+}

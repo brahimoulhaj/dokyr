@@ -63,6 +63,7 @@ export type SharedProps = {
     name: string;
     version: string;
     auth: {
+        server_owner?: boolean;
         user: User | null;
         team: { id: string; name: string; suspended: boolean } | null;
         orgs: Org[];

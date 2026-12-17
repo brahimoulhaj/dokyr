@@ -242,8 +242,9 @@ func authProps(r *web.Request) inertia.Props {
 	}
 
 	return inertia.Props{
-		"user": acting,
-		"team": inertia.Props{"id": team.ID, "name": team.Name, "suspended": team.Suspended},
-		"orgs": orgs,
+		"server_owner": team.Role == models.Owner && (!services.From(r).MultiTenant || user.PlatformAdmin),
+		"user":         acting,
+		"team":         inertia.Props{"id": team.ID, "name": team.Name, "suspended": team.Suspended},
+		"orgs":         orgs,
 	}
 }

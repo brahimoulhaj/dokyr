@@ -114,7 +114,7 @@ export default function Routing({
                                         )}
                                         {group.labels.has('Mail') && <Badge tone="muted">Mail</Badge>} →
                                     </Link>
-                                    {managed.includes(h) && (
+                                    {can.serverOwner && h.includes('.') && (
                                         <Link href={path(h) + '?tab=dns'} className="py-2 text-xs text-accent">
                                             {tr.dnsRecords}
                                         </Link>

@@ -37,7 +37,6 @@ export default defineConfig(({ isSsrBuild }) => ({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: false,
             detectTls: 'dokyrgo.test',
-            hotFile: 'storage/vite.hot',
         }),
         inertia(),
         react(),
