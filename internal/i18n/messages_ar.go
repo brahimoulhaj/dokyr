@@ -24,7 +24,7 @@ func init() {
 		"CPU must be 0–1024 cores; memory must be 0 (unlimited) or 128–1048576 MiB": "يجب أن يكون CPU بين 0 و1024 نواة؛ ويجب أن تكون الذاكرة 0 (بلا حد) أو بين 128 و1048576 MiB",
 		"Commit %s":     "الإيداع %s",
 		"Commit %s: %s": "الإيداع %s: %s",
-		"Creating Swarm service %s with %d replicas":  "إنشاء خدمة Swarm ‏%s بعدد نسخ %d",
+		"Creating Swarm service %s with %d replicas":  "إنشاء خدمة Swarm \u200f%s بعدد نسخ %d",
 		"Creating container %s":                       "إنشاء الحاوية %s",
 		"Deploying %s (image %s)":                     "نشر %s (الصورة %s)",
 		"Deploying %s from %s (branch %s)":            "نشر %s من %s (الفرع %s)",
