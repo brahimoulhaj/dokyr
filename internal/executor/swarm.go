@@ -21,16 +21,28 @@ func (d *Docker) EnableSwarm(ctx context.Context) error {
 	if len(nodes.Items) != 1 || nodes.Items[0].ManagerStatus == nil || !nodes.Items[0].ManagerStatus.Leader {
 		return errors.New("expected a single Swarm manager")
 	}
-	n, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
-	if err != nil {
-		return err
+	// A newly created overlay can appear in Docker before the manager has
+	// populated its driver and attachable flag.
+	ready, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		n, err := d.cli.NetworkInspect(ready, d.network, client.NetworkInspectOptions{Scope: "swarm"})
+		if err == nil {
+			if n.Network.ID != "" && n.Network.Driver == "overlay" && n.Network.Attachable {
+				d.swarmNetwork = n.Network.ID
+				d.swarmNode = nodes.Items[0].ID
+				return nil
+			}
+			err = fmt.Errorf("%s must be an attachable overlay network (driver %q, attachable %t)", d.network, n.Network.Driver, n.Network.Attachable)
+		} else if !errors.Is(wrapNotFound(err), ErrNotFound) {
+			return err
+		}
+		select {
+		case <-ready.Done():
+			return fmt.Errorf("waiting for Swarm network: %w: %w", ready.Err(), err)
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
-	if n.Network.Driver != "overlay" || !n.Network.Attachable {
-		return fmt.Errorf("%s must be an attachable overlay network", d.network)
-	}
-	d.swarmNetwork = n.Network.ID
-	d.swarmNode = nodes.Items[0].ID
-	return nil
 }
 
 func (d *Docker) isService(name string) bool {

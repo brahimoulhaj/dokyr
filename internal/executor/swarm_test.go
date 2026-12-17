@@ -17,6 +17,7 @@ func TestSwarmServiceLifecycle(t *testing.T) {
 	service.ID = "service-id"
 	service.Version.Index = 7
 	removed := false
+	networkReady := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
@@ -27,6 +28,14 @@ func TestSwarmServiceLifecycle(t *testing.T) {
 		case strings.HasSuffix(path, "/nodes"):
 			enc.Encode([]map[string]any{{"ID": "node1", "ManagerStatus": map[string]bool{"Leader": true}}})
 		case strings.HasSuffix(path, "/networks/test"):
+			if r.URL.Query().Get("scope") != "swarm" {
+				t.Error("expected manager network inspection")
+			}
+			if !networkReady {
+				networkReady = true
+				enc.Encode(map[string]any{"ID": "overlay-id"})
+				return
+			}
 			enc.Encode(map[string]any{"ID": "overlay-id", "Driver": "overlay", "Attachable": true})
 		case strings.HasSuffix(path, "/tasks"):
 			w.Write([]byte(`[
