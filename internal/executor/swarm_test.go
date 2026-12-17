@@ -55,11 +55,21 @@ func TestSwarmServiceLifecycle(t *testing.T) {
 		case strings.HasSuffix(path, "/services/"+name):
 			enc.Encode(service)
 		case strings.HasSuffix(path, "/services/service-id/update"):
-			if r.URL.Query().Get("version") != "7" {
+			if service.Version.Index == 7 {
+				service.Version.Index++
+				service.Spec.Labels["new-label"] = "preserve"
+				w.WriteHeader(http.StatusInternalServerError)
+				enc.Encode(map[string]string{"message": "rpc error: code = Unknown desc = update out of sequence"})
+				return
+			}
+			if r.URL.Query().Get("version") != "8" {
 				t.Error("missing version")
 			}
 			if err := json.NewDecoder(r.Body).Decode(&service.Spec); err != nil {
 				t.Error(err)
+			}
+			if service.Spec.Labels["new-label"] != "preserve" {
+				t.Error("stale service specification")
 			}
 			enc.Encode(map[string]any{})
 		case strings.HasSuffix(path, "/services"):

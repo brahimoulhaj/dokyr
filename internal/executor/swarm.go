@@ -109,10 +109,30 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 			return errors.New("invalid Swarm replica count")
 		}
 	}
-	s.Spec.Mode.Replicated.Replicas = &count
-	_, err = d.cli.ServiceUpdate(ctx, s.ID, client.ServiceUpdateOptions{Version: s.Version, Spec: s.Spec})
-	if err != nil {
-		return err
+	// Swarm may allocate the service VIP between creation and the first
+	// scale operation. Refresh the version and spec only on that conflict.
+	id := s.ID
+	for attempt := 0; ; attempt++ {
+		s.Spec.Mode.Replicated.Replicas = &count
+		_, err = d.cli.ServiceUpdate(ctx, id, client.ServiceUpdateOptions{Version: s.Version, Spec: s.Spec})
+		if err == nil {
+			break
+		}
+		if attempt >= 4 || !strings.Contains(err.Error(), "update out of sequence") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond << attempt):
+		}
+		s, err = d.ownedService(ctx, name)
+		if err != nil {
+			return err
+		}
+		if s.ID != id {
+			return ErrNotFound
+		}
 	}
 	// Container starts are synchronous to the deployer. Wait for convergence
 	// before the app's normal readiness checks and Caddy switch.
