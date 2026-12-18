@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"panel/internal/account"
+	"panel/internal/agent"
 	"panel/internal/brand"
 	"panel/internal/database"
 	"panel/internal/gitsource"
@@ -54,6 +55,7 @@ type Server struct {
 	s3Test         S3Tester
 	registry       BuiltinRegistry
 	databases      *database.Service
+	agents         *agent.Service
 	notifier       Notifier
 	panelBackups   PanelBackups
 	objectStore    ObjectStore
@@ -308,6 +310,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/databases/{id}/users/{user}/connection", s.requireAuth(sessionOnly(s.handleDatabaseUserConnection)))
 	mux.HandleFunc("POST /api/databases/{id}/{action}", s.requireAuth(s.handleDatabaseAction))
 	mux.HandleFunc("DELETE /api/databases/{id}", s.requireAuth(s.handleDeleteDatabase))
+
+	mux.HandleFunc("GET /api/agent-engines", s.requireAuth(s.handleAgentEngines))
+	mux.HandleFunc("GET /api/agent-operations", s.requireAuth(s.handleAgentOperations))
+	mux.HandleFunc("GET /api/agents", s.requireAuth(s.handleListAgents))
+	mux.HandleFunc("POST /api/agents", s.requireAuth(s.handleCreateAgent))
+	mux.HandleFunc("GET /api/agents/{id}", s.requireAuth(s.handleGetAgent))
+	mux.HandleFunc("PATCH /api/agents/{id}", s.requireAuth(s.handleUpdateAgent))
+	mux.HandleFunc("DELETE /api/agents/{id}", s.requireAuth(s.handleDeleteAgent))
+	mux.HandleFunc("GET /api/agents/{id}/logs", s.requireAuth(s.handleAgentLogs))
+	mux.HandleFunc("GET /api/agents/{id}/metrics", s.requireAuth(s.handleResourceMetrics("agent")))
+	mux.HandleFunc("GET /api/agents/{id}/usage", s.requireAuth(s.handleAgentUsage))
+	mux.HandleFunc("GET /api/agents/{id}/terminal", s.requireAuth(sessionOnly(s.handleAgentTerminal)))
+	mux.HandleFunc("POST /api/agents/{id}/{action}", s.requireAuth(s.handleAgentAction))
+	// Internal LLM proxy called by agent containers (authenticated by per-agent proxy_token).
+	mux.HandleFunc("/api/agent-proxy/{id}/{path...}", s.handleAgentProxy)
+	// Public, tokenized OAuth callback for remote sign-ins (phone, Telegram, Teams).
+	mux.HandleFunc("GET /api/agent-oauth/{token}/callback", s.limit(s.hookRate, s.handleAgentOAuthCallback))
 	mux.HandleFunc("POST /api/projects", s.requireAuth(s.handleCreateProject))
 	mux.HandleFunc("GET /api/projects/{id}", s.requireAuth(s.handleGetProject))
 	mux.HandleFunc("PATCH /api/projects/{id}", s.requireAuth(s.handleUpdateProject))

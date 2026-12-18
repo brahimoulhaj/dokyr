@@ -25,6 +25,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"panel/internal/account"
+	"panel/internal/agent"
 	"panel/internal/api"
 	"panel/internal/auth"
 	"panel/internal/brand"
@@ -420,6 +421,18 @@ func serve(ctx context.Context, cfg config.Config) error {
 	// The proxy's image is on every server already and has the sh, tar and find the helper needs.
 	apiSrv.SetVolumeBackups(volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)))
 	apiSrv.SetDatabases(databases)
+	agents := agent.New(ctx, st, ex, log)
+	agents.ProxyBaseURL = "http://" + panelUpstream(cfg) + "/api/agent-proxy"
+	agents.PublicURL = func(ctx context.Context) string {
+		if domain, ok, err := st.GetSetting(ctx, store.SettingPanelDomain); err == nil && ok && domain != "" {
+			return "https://" + domain
+		}
+		return cfg.PublicURL
+	}
+	if err := agents.Recover(ctx); err != nil {
+		log.Warn("agent recovery", "error", err)
+	}
+	apiSrv.SetAgents(agents)
 	apiSrv.SetMail(mailServer)
 	apiSrv.SetPowerDNS(powerdns.New(ex, brand.Slug+"-powerdns", filepath.Join(cfg.DataDir, "powerdns.key")))
 	apiSrv.SetBuildDefaults(buildDefaults)
@@ -544,6 +557,9 @@ func knownResource(st *store.Store) func(ctx context.Context, kind executor.Kind
 			return ok || err != nil
 		case executor.KindDatabase:
 			_, err := st.GetDBInstance(ctx, id)
+			return err == nil || !errors.Is(err, store.ErrNotFound)
+		case executor.KindAgent:
+			_, err := st.GetAgentInstance(ctx, id)
 			return err == nil || !errors.Is(err, store.ErrNotFound)
 		}
 		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id) || (kind == executor.KindService && id == powerdns.Resource)

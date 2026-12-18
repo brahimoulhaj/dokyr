@@ -22,6 +22,7 @@ const (
 	KindApp      Kind = "app"
 	KindProxy    Kind = "proxy"
 	KindDatabase Kind = "database"
+	KindAgent    Kind = "agent"
 	KindService  Kind = "service" // built-in services: storage, registry, updater
 )
 
