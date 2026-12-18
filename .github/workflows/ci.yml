@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, laravel-go]
   pull_request:
 
 permissions:
