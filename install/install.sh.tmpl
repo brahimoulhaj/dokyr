@@ -8,6 +8,7 @@
 # panel container from the configured image.
 #
 # Environment overrides:
+#   @@PREFIX@@SWARM=true  opt into a single manager and attachable overlay on a fresh install
 #   @@PREFIX@@IMAGE       image to run (default @@IMAGE@@:@@VERSION@@)
 #   @@PREFIX@@PUBLIC_URL  base URL for printed links (default http://<detected address>)
 #   @@PREFIX@@PULL        "never" to use an image already loaded on this host
@@ -98,7 +99,35 @@ say "Docker $(docker version --format '{{.Server.Version}}'), $(docker compose v
 step "Data directory and network"
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
-docker network inspect "$SLUG" >/dev/null 2>&1 || docker network create "$SLUG" >/dev/null
+saved_swarm=$(env_value @@PREFIX@@SWARM)
+swarm="${@@PREFIX@@SWARM:-${saved_swarm:-false}}"
+case "$swarm" in true|false) ;; *) die "@@PREFIX@@SWARM must be true or false" ;; esac
+if [ -f "$COMPOSE_FILE" ] && [ "$swarm" != "${saved_swarm:-false}" ]; then
+  die "Changing deployment mode in place is unsupported. Existing workloads were left alone."
+fi
+if [ "$swarm" = true ]; then
+  replicas="${@@PREFIX@@SWARM_REPLICAS:-$(env_value @@PREFIX@@SWARM_REPLICAS)}"
+  replicas=${replicas:-1}
+  case "$replicas" in 0*|*[!0-9]*) die "@@PREFIX@@SWARM_REPLICAS must be a positive integer" ;; esac
+  network=$(docker network inspect --format '{{.Driver}}:{{.Attachable}}' "$SLUG" 2>/dev/null || true)
+  [ -z "$network" ] || [ "$network" = overlay:true ] || die "Existing $SLUG network is not an attachable overlay"
+  case "$(docker info --format '{{.Swarm.LocalNodeState}}')" in
+    inactive)
+      [ "$saved_swarm" != true ] || die "Restore the original manager before reinstalling"
+      if [ -n "${@@PREFIX@@SWARM_ADVERTISE_ADDR:-}" ]; then
+        docker swarm init --advertise-addr "$@@PREFIX@@SWARM_ADVERTISE_ADDR" >/dev/null
+      else
+        docker swarm init >/dev/null
+      fi ;;
+    active) ;;
+    *) die "Swarm is unavailable" ;;
+  esac
+  nodes=$(docker node ls -q) || die "This host must be a Swarm manager"
+  [ "$(echo "$nodes" | wc -w)" -eq 1 ] || die "Only single-node Swarm is supported"
+  [ -n "$network" ] || docker network create --driver overlay --attachable "$SLUG" >/dev/null
+else
+  docker network inspect "$SLUG" >/dev/null 2>&1 || docker network create "$SLUG" >/dev/null
+fi
 say "$DATA_DIR, Docker network $SLUG"
 
 # The address printed in the setup link: the one the default route leaves from. Behind
@@ -117,7 +146,7 @@ fi
 
 # panel.env is kept across runs, so a hand edit survives a re-install; only the public
 # URL is refreshed when the caller sets it.
-if [ ! -f "$ENV_FILE" ] || [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
+if [ ! -f "$ENV_FILE" ]; then
   printf '@@PREFIX@@PUBLIC_URL=%s\n' "$PUBLIC_URL" >"$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi
@@ -129,6 +158,13 @@ set_env() {
     printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
   fi
 }
+if [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
+  set_env @@PREFIX@@PUBLIC_URL "$PUBLIC_URL" ""
+fi
+set_env @@PREFIX@@SWARM "$swarm" false
+if [ "$swarm" = true ]; then
+  set_env @@PREFIX@@SWARM_REPLICAS "$replicas" 1
+fi
 set_env @@PREFIX@@PROXY_HTTP_PORT "$HTTP_PORT" 80
 set_env @@PREFIX@@PROXY_HTTPS_PORT "$HTTPS_PORT" 443
 [ "$HTTP_PORT" = 80 ] && [ "$HTTPS_PORT" = 443 ] || say "proxy on ports $HTTP_PORT (HTTP) and $HTTPS_PORT (HTTPS)"

@@ -63,6 +63,13 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 }
 
 func (d *Docker) exec(ctx context.Context, cid string, cmd Command, stdout io.Writer) error {
+	if d.isService(cid) {
+		task, err := d.runningTask(ctx, cid)
+		if err != nil {
+			return err
+		}
+		cid = task
+	}
 	env := make([]string, 0, len(cmd.Env))
 	for k, v := range cmd.Env {
 		env = append(env, k+"="+v)

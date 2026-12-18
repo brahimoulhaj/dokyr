@@ -1809,3 +1809,50 @@ func TestProcesses(t *testing.T) {
 		t.Fatalf("third deploy: %s, containers %v", third.Status, got)
 	}
 }
+
+func TestSwarmDeploymentSwitchesOnlyAfterReadiness(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := e.addRoute(ctx, "shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	e.router.known[e.app.ID] = true
+	first := e.deploy()
+	if e.ex.Specs[0].Replicas != 0 || !strings.HasPrefix(first.ContainerName, "app-") {
+		t.Fatal("standalone must be the default")
+	}
+	e.svc.opts.SwarmReplicas = 2
+	next := e.deploy()
+	if next.Status != store.DeploySucceeded || e.ex.Specs[1].Replicas != 2 || !strings.HasPrefix(next.ContainerName, "swarm-app-") {
+		t.Fatalf("deployment: %+v", next)
+	}
+	if got := e.router.last(e.app.ID); !slices.Equal(got, []string{next.ContainerName + ":80"}) {
+		t.Fatal(got)
+	}
+	if cs := e.containers(); len(cs) != 1 || cs[0].Name != next.ContainerName {
+		t.Fatal(cs)
+	}
+	e.setImage("crasher:1")
+	e.ex.CrashOnStart["crasher:1"] = true
+	if failed := e.deploy(); failed.Status != store.DeployFailed {
+		t.Fatal(failed)
+	}
+	if got := e.router.last(e.app.ID); !slices.Equal(got, []string{next.ContainerName + ":80"}) {
+		t.Fatal(got)
+	}
+	if cs := e.containers(); len(cs) != 1 || cs[0].Name != next.ContainerName {
+		t.Fatal(cs)
+	}
+}
+
+func TestSwarmEligibility(t *testing.T) {
+	for _, app := range []store.App{
+		{Ports: []store.AppPort{{}}},
+		{Mounts: []store.AppMount{{Type: "volume"}}},
+		{Processes: []store.AppProcess{{Name: "queue"}}},
+	} {
+		if serviceReplicas(app, 3) != 0 {
+			t.Fatalf("expected standalone: %+v", app)
+		}
+	}
+}

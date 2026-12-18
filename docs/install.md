@@ -36,6 +36,41 @@ What the installer leaves on the server:
 | `/usr/local/bin/dokyr` | host command that runs the CLI inside the panel container |
 | `127.0.0.1:8080` | the panel without the proxy, from the server itself ([Recovery](recovery.md)) |
 
+## Single-node Swarm (opt-in)
+
+Standalone Docker remains the default, even if Docker already belongs to a Swarm.
+The installer keeps the selected mode on subsequent runs and refuses in-place
+conversion. Use a fresh Linux host to try Swarm with an installer and image built
+from the same revision. From the repository on that host, run
+
+```sh
+make image installer VERSION=swarm-dev
+sudo env DOKYR_PULL=never DOKYR_SWARM=true DOKYR_SWARM_REPLICAS=2 sh bin/install.sh
+```
+
+The installer initializes an inactive daemon or reuses a single manager. On a host
+with multiple interfaces, pass `DOKYR_SWARM_ADVERTISE_ADDR` with the private host IP.
+Keep Swarm management and overlay traffic off the public internet. Dokyr uses an
+attachable overlay named `dokyr`. An existing bridge with that name is left intact
+and installation stops. Do not join workers to this installation.
+
+An app without mounts, published ports or extra processes runs as a replicated
+service. Make sure the app can run multiple instances before raising the global
+default of one replica. Change `DOKYR_SWARM_REPLICAS` in `panel.env`, recreate the
+panel with `cd /var/lib/dokyr && docker compose up -d`, then redeploy the apps.
+Existing services keep their replica count across stop and start.
+
+Each deployment creates a new service alongside the old one. Allow capacity for
+both sets of replicas. CPU and memory limits apply per replica. Dokyr waits for
+all replicas to run and checks each replica when HTTP or TCP probes are configured.
+Caddy then switches to the new service and Dokyr drains the old one. A failed
+candidate leaves the previous route in place. Use `docker service ls` and
+`docker service ps SERVICE` to check placement and replica counts.
+
+The panel, SQLite, Caddy, databases and other apps stay on the host. Service logs
+combine replicas. Terminals, commands and resource samples use one running task.
+This mode provides no redundancy against loss of the VPS.
+
 ## Updating
 
 Two ways, same mechanism:
