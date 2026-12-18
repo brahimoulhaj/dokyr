@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -37,6 +38,9 @@ func TestRealDeploy(t *testing.T) {
 	stop()
 	if err != nil {
 		ex.Close()
+		if os.Getenv("DOKYR_TEST_SWARM") == "1" {
+			t.Fatal(err)
+		}
 		t.Skipf("no Docker daemon: %v", err)
 	}
 	t.Cleanup(func() {
@@ -49,6 +53,16 @@ func TestRealDeploy(t *testing.T) {
 		_ = exec.CommandContext(clean, "docker", "network", "rm", name).Run()
 		ex.Close()
 	})
+	replicas := 0
+	if os.Getenv("DOKYR_TEST_SWARM") == "1" {
+		replicas = 2
+		if out, err := exec.CommandContext(ctx, "docker", "network", "create", "--driver", "overlay", "--attachable", name).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		if err := ex.EnableSwarm(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := ex.EnsureNetwork(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +78,8 @@ func TestRealDeploy(t *testing.T) {
 	// The test runs on the host, off the apps' network: a deployment waits StartGrace for
 	// the container to stay up, as the panel does in development.
 	svc := New(ctx, Options{
-		Store: st, Executor: ex, DataDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		SwarmReplicas: replicas,
+		Store:         st, Executor: ex, DataDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		StartGrace: 2 * time.Second, OutsideNetwork: true, MaxDrain: time.Second, StopGrace: 2 * time.Second,
 	})
 	p, err := st.CreateProject(ctx, "real", "")
@@ -109,6 +124,12 @@ func TestRealDeploy(t *testing.T) {
 
 	// 1. The first deployment: one container of the image, running, and the app points at it.
 	first := deploy(store.DeploySucceeded)
+	if replicas > 0 {
+		targets, err := ex.ProbeTargets(ctx, first.ContainerName)
+		if err != nil || len(targets) != replicas {
+			t.Fatalf("replica addresses %v: %v", targets, err)
+		}
+	}
 	one := running()
 	if len(one) != 1 || one[0].Image != realImage {
 		t.Fatalf("after the first deployment: %+v", one)

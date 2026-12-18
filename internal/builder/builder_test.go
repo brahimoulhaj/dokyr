@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,16 +135,16 @@ func TestBuildDockerfile(t *testing.T) {
 }
 
 func TestGitEnvAuth(t *testing.T) {
-	t.Setenv("GIT_CONFIG_COUNT", "")
-	if err := os.Unsetenv("GIT_CONFIG_COUNT"); err != nil {
-		t.Fatal(err)
+	filterGitCounts := func(env []string) []string {
+		return slices.DeleteFunc(env, func(entry string) bool { return !strings.HasPrefix(entry, "GIT_CONFIG_COUNT=") })
 	}
 	env, err := gitEnv("https://github.com/org/app.git", Auth{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.Join(env, "\n"), "GIT_CONFIG_COUNT=") {
-		t.Error("public clone unexpectedly sets GIT_CONFIG_COUNT")
+	// The caller may already have Git configuration. Never dump its environment.
+	if !slices.Equal(filterGitCounts(env), filterGitCounts(os.Environ())) {
+		t.Error("public clone changed GIT_CONFIG_COUNT")
 	}
 	env, err = gitEnv("https://github.com/org/app.git", Auth{Username: "x-access-token", Password: "tok"})
 	if err != nil {

@@ -41,6 +41,9 @@ import (
 
 func PanelConfig(env *config.Env) panelconfig.Config {
 	cfg := panelconfig.Load()
+	if env.Bool(brand.EnvPrefix()+"SWARM", false) {
+		cfg.SwarmReplicas = max(1, env.Int(brand.EnvPrefix()+"SWARM_REPLICAS", 1))
+	}
 
 	// In local dev (outside Docker), keep panel state under storage/panel and proxy off 80/443
 	// unless explicitly overridden, so it doesn't collide with local Herd/Valet servers.
@@ -93,6 +96,17 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	if err != nil {
 		log.Warn("docker executor unavailable; deploys and databases disabled", "error", err)
 		return startPanelJobs(baseCtx, st, env, Services{secrets: box, PanelBackups: panelBackups, cancel: cancel})
+	}
+
+	if cfg.SwarmReplicas > 0 {
+		ctx, stop := context.WithTimeout(baseCtx, 15*time.Second)
+		err := ex.EnableSwarm(ctx)
+		stop()
+		if err != nil {
+			_ = ex.Close()
+			log.Error("Swarm unavailable; Docker runtime disabled", "error", err)
+			return startPanelJobs(baseCtx, st, env, Services{secrets: box, PanelBackups: panelBackups, cancel: cancel})
+		}
 	}
 
 	go prepareDocker(baseCtx, ex, st, log)
@@ -227,6 +241,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	}
 
 	deployer := deploy.New(baseCtx, deploy.Options{
+		SwarmReplicas:  cfg.SwarmReplicas,
 		DataVolume:     cfg.DataVolume,
 		MaxBuilds:      buildDefaults.Concurrent,
 		Store:          st,

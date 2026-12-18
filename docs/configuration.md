@@ -18,6 +18,17 @@ It is for local development (the development stack sets it); never set it on a s
 
 Host metrics also read `DOKYR_HOST_PROC`; see [Monitoring](monitoring.md).
 
+## Docker Swarm
+
+Standalone Docker is the default. For a fresh [single-node Swarm installation](install.md#single-node-swarm-opt-in),
+pass `DOKYR_SWARM=true` to the installer. Set `DOKYR_SWARM_REPLICAS` to the number of
+replicas for each eligible deployment (default 1). The installer saves both settings
+in `panel.env` when you override the defaults.
+
+The Laravel Go runtime checks the manager and overlay before starting Docker services.
+If validation fails, Docker operations remain disabled. Check the panel logs, restore
+the manager and attachable overlay, then restart the panel.
+
 ## Proxy
 
 Proxy: `DOKYR_PROXY_HTTP_PORT` / `DOKYR_PROXY_HTTPS_PORT` (default 80 / 443; `make dev-api` uses

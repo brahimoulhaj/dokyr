@@ -18,12 +18,11 @@ jobs:
         with:
           node-version: 22
       - name: Web app (typecheck and build)
-        working-directory: web
         run: |
-          corepack enable
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run build
+          npm ci
+          npm run types:check
+          npm run check
+          npm run build
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -60,8 +59,21 @@ jobs:
   # person finds afterwards — the setup link, the proxy on port 80, the host command, a
   # second run. See install/e2e.sh.
   install:
+    strategy:
+      matrix:
+        mode: [standalone, swarm]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install end to end
+        env:
+          E2E_MODE: ${{ matrix.mode }}
         run: make installer-e2e VERSION=e2e
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: matrix.mode == 'swarm'
+        with:
+          go-version-file: go.mod
+      - name: Exercise replicated deployments on the installed manager
+        if: matrix.mode == 'swarm'
+        run: DOKYR_TEST_SWARM=1 go test ./internal/deploy -run '^TestRealDeploy$' -count=1 -timeout 6m

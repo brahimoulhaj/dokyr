@@ -12,9 +12,10 @@ import (
 )
 
 type Config struct {
-	DataDir   string // SQLite file, encryption key, backups, Caddy data
-	Addr      string // HTTP listen address
-	PublicURL string // optional, used when printing setup links
+	SwarmReplicas int    // zero selects standalone Docker
+	DataDir       string // SQLite file, encryption key, backups, Caddy data
+	Addr          string // HTTP listen address
+	PublicURL     string // optional, used when printing setup links
 	// DataVolume names the Docker volume that holds DataDir, when the panel runs in a
 	// container with its data in a named volume. Containers the panel starts then mount
 	// from that volume; otherwise they bind-mount host paths under DataDir.

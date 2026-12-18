@@ -41,6 +41,13 @@ func shellCommand(shell string) []string {
 }
 
 func (d *Docker) OpenTerminal(ctx context.Context, containerID, shell string, cols, rows uint) (Terminal, error) {
+	if d.isService(containerID) {
+		task, err := d.runningTask(ctx, containerID)
+		if err != nil {
+			return nil, err
+		}
+		containerID = task
+	}
 	if !ValidShell(shell) {
 		return nil, errors.New("unsupported shell")
 	}

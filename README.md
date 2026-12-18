@@ -20,6 +20,8 @@ It installs Docker if needed, starts the panel and prints a one-time setup link
 (`http://<server-ip>/setup?token=…`). Options, specific versions and custom images:
 [Install and update](docs/install.md).
 
+Fresh installations can opt into [single-node Docker Swarm](docs/install.md#single-node-swarm-opt-in). Existing installations keep standalone Docker.
+
 ### First steps
 
 1. Open the setup link and create the owner account.
