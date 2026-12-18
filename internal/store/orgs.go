@@ -97,7 +97,7 @@ func (s *Store) CreateOrganization(ctx context.Context, name, slug, ownerID stri
 	if err != nil {
 		return Organization{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	oid, ts := id.New(), now()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
 		oid, name, slug, ts, ts); err != nil {

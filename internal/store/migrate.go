@@ -98,12 +98,12 @@ func (s *Store) migrate(ctx context.Context, limit int) ([]int, error) {
 			return applied, err
 		}
 		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			tx.Rollback()
+			rollback(tx)
 			return applied, fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
 			m.version, m.name, now()); err != nil {
-			tx.Rollback()
+			rollback(tx)
 			return applied, err
 		}
 		if err := tx.Commit(); err != nil {

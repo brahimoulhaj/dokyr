@@ -160,7 +160,7 @@ func (s *Store) RemoveManagedDatabase(ctx context.Context, instanceID, name stri
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM backup_policies WHERE instance_id = ? AND database_name = ?`, instanceID, name); err != nil {
 		return err
 	}

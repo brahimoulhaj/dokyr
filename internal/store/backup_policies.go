@@ -95,7 +95,7 @@ func (s *Store) QueuePolicyBackup(ctx context.Context, p BackupPolicy, d DBInsta
 	if e != nil {
 		return DBOperation{}, e
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	current, e := scanBackupPolicy(tx.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM backup_policies WHERE id=?`, p.ID))
 	if e != nil {
 		return DBOperation{}, e

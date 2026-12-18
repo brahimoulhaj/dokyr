@@ -54,7 +54,7 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, role string
 	if err != nil {
 		return User{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM users)`).Scan(&u.PlatformAdmin); err != nil {
 		return User{}, err
 	}
@@ -132,7 +132,7 @@ func (s *Store) TransferOwnership(ctx context.Context, fromID, toID string) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	ts, org := now(), ownerOrg(ctx)
 	if err := affected(tx.ExecContext(ctx, `UPDATE org_members SET role = 'admin', updated_at = ?
 		WHERE org_id = ? AND user_id = ? AND role = 'owner'`, ts, org, fromID)); err != nil {
@@ -154,7 +154,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	org := ownerOrg(ctx)
 	if err := affected(tx.ExecContext(ctx, `DELETE FROM org_members WHERE org_id = ? AND user_id = ?`, org, userID)); err != nil {
 		return err

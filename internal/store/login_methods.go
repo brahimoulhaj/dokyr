@@ -146,7 +146,7 @@ func (s *Store) setGitHubLoginConfig(ctx context.Context, cfg GitHubLoginConfig,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	if onlyIfMissing {
 		var current string
 		err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'github_login'`).Scan(&current)

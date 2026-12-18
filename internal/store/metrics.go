@@ -47,7 +47,7 @@ func (s *Store) AddMetricSamples(ctx context.Context, ts int64, samples []Metric
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	for _, m := range samples {
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO metrics_samples(kind,resource_id,resolution,ts,cpu,cpu_max,memory,memory_max,memory_limit,net_rx,net_tx,disk_read,disk_write) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			m.Kind, m.ResourceID, MetricRaw, ts, m.CPU, m.CPU, m.Memory, m.Memory, m.MemoryLimit, m.NetRx, m.NetTx, m.DiskRead, m.DiskWrite); err != nil {

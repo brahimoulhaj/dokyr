@@ -64,7 +64,7 @@ func (s *Store) CreateDBOperationPayload(ctx context.Context, d DBInstance, acti
 	if err != nil {
 		return DBOperation{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	oid, ts := id.New(), now()
 	_, err = tx.ExecContext(ctx, `INSERT INTO db_operations
  (id, instance_id, project_id, instance_name, engine, version, action, status, created_at, updated_at, payload, detail)

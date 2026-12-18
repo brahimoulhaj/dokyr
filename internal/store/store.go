@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,6 +34,12 @@ type Tx interface {
 	Querier
 	Commit() error
 	Rollback() error
+}
+
+func rollback(tx Tx) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		slog.Error("store transaction rollback failed", "error", err)
+	}
 }
 
 type Store struct {

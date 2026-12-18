@@ -31,9 +31,8 @@ type loginFlow struct {
 
 // Ephemeral, single-use challenges are browser-bound and disappear on restart.
 type loginFlows struct {
-	mu        sync.Mutex
-	passkeyMu sync.Mutex // serialize counter validation and persistence
-	pending   map[string]loginFlow
+	mu      sync.Mutex
+	pending map[string]loginFlow
 }
 
 func flowCookieName(kind string) string { return brand.Slug + "_" + strings.ReplaceAll(kind, "-", "_") }

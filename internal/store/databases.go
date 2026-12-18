@@ -79,7 +79,7 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 	if err != nil {
 		return DBInstance{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	d, err := scanDBInstance(tx.QueryRowContext(ctx, `SELECT `+dbInstanceCols+` FROM db_instances WHERE id = ?`, did))
 	if err != nil {
 		return DBInstance{}, err

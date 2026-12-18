@@ -554,7 +554,7 @@ func (s *Store) SaveAppMail(ctx context.Context, id string, input AppInput, prev
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	scoped := FromConn(tx, s.begin, s.box)
 	current, err := scoped.GetMailAppLink(ctx, id)
 	if err != nil && !errors.Is(err, ErrNotFound) {

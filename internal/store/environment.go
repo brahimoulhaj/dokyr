@@ -24,7 +24,7 @@ func (s *Store) UseSecrets(ctx context.Context, box *secret.Box) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	rows, err := tx.QueryContext(ctx, `SELECT id, environment FROM apps WHERE environment NOT LIKE 'v1:%'`)
 	if err != nil {
 		return 0, err
@@ -326,7 +326,7 @@ func (s *Store) AddAppBuildVariable(ctx context.Context, appID, name, value stri
 	if err != nil {
 		return App{}, false, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	a, err := s.scanApp(tx.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE id = ?`, appID))
 	if err != nil {
 		return App{}, false, err

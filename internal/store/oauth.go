@@ -140,7 +140,7 @@ func (s *Store) RotateOAuthGrant(ctx context.Context, clientID, refreshHash stri
 	if err != nil {
 		return OAuthGrant{}, err
 	}
-	defer tx.Rollback()
+	defer rollback(tx)
 	var gid string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM oauth_grants WHERE refresh_hash = ? AND client_id = ? AND refresh_expires_at > ?`,
 		refreshHash, clientID, now()).Scan(&gid)
