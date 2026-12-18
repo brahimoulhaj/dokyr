@@ -1856,3 +1856,19 @@ func TestSwarmEligibility(t *testing.T) {
 		}
 	}
 }
+
+func TestHybridDeploymentOptInAndBack(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts.Hybrid = func() bool { return true }
+	for i, mode := range []string{"", "swarm", "standalone"} {
+		if mode != "" {
+			if err := e.st.SetSetting(t.Context(), store.RuntimeKey(e.app.ID), mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dep := e.deploy()
+		if dep.Status != store.DeploySucceeded || (e.ex.Specs[i].Replicas > 0) != (mode == "swarm") {
+			t.Fatalf("runtime %q: %v", mode, dep.Status)
+		}
+	}
+}

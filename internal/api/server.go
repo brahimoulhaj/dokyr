@@ -45,6 +45,10 @@ type Server struct {
 	git            *gitsource.Service
 	metrics        HostMetrics
 	dockerMetrics  DockerMetrics
+	swarm          SwarmManager
+	hybrid         hybridDocker
+	migrationDir   string
+	migrating      sync.Mutex
 	buildDefaults  store.BuildLimits
 	restart        func() // restarts the panel; nil = it cannot restart itself
 	orphans        OrphanContainers
@@ -392,6 +396,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleListEvents))
 	mux.HandleFunc("GET /api/events/search", s.requireAuth(s.handleSearchEvents))
 	mux.HandleFunc("GET /api/host/metrics", s.requireAuth(s.handleHostMetrics))
+	mux.HandleFunc("GET /api/docker/migration", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleMigration)))))
+	mux.HandleFunc("POST /api/docker/migration", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleMigration)))))
+	mux.HandleFunc("PUT /api/docker/runtime/{id}", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleRuntime)))))
+	mux.HandleFunc("GET /api/docker/nodes", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleNodes)))))
+	mux.HandleFunc("PUT /api/docker/nodes/{id}/availability", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleNodeAvailability)))))
 	mux.HandleFunc("GET /api/docker/metrics", s.requireAuth(s.handleDockerMetrics))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

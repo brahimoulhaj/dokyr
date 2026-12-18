@@ -10,6 +10,7 @@ import { BuildSettingsSection } from './settings-builds'
 import { StorageSettings } from './settings-storage'
 import { NotificationSettings } from './settings-notifications'
 import { UsersSettings } from './settings-users'
+import { ServersSettings } from './settings-servers'
 import { OrgsSettings } from './settings-orgs'
 import { useCan } from '../lib/roles'
 import { Button, CheckOption, ConfirmButton, cx, ErrorNote, Field, HttpOnlyChoice, PageHeader, Panel, QueryState } from '../components/ui'
@@ -17,13 +18,13 @@ import { rich, useT } from '../lib/i18n'
 import { api, ApiError, panelDnsQuery, panelSettingsQuery, type PanelSettings } from '../lib/api'
 
 // Git connections, the panel backup and API tokens are pages of the main menu, not sections here.
-export const settingsTabs = ['general', 'security', 'users', 'teams', 'builds', 'storage', 'notifications'] as const
+export const settingsTabs = ['general', 'security', 'users', 'teams', 'servers', 'builds', 'storage', 'notifications'] as const
 export type SettingsTab = (typeof settingsTabs)[number]
 
 /** The settings sections the signed-in user's role may open: users are the owner's. */
 export function useSettingsTabs(): SettingsTab[] {
   const can = useCan()
-  return settingsTabs.filter((tab) => tab !== 'users' || can.manageUsers)
+  return settingsTabs.filter((tab) => tab === 'servers' ? can.serverOwner : tab !== 'users' || can.manageUsers)
 }
 
 /** The name of each settings section, for the page's tabs and the sidebar. */
@@ -34,6 +35,7 @@ export function useSettingsTabLabels(): Record<SettingsTab, string> {
     security: t.security.title,
     users: t.users.title,
     teams: t.orgs.title,
+    servers: t.servers.title,
     builds: t.settingsBuilds.title,
     storage: t.settingsStorage.title,
     notifications: t.settingsNotifications.title,
@@ -81,6 +83,7 @@ export function SettingsPage() {
       {tab === 'security' && <SecuritySettings />}
       {tab === 'users' && <UsersSettings />}
       {tab === 'teams' && <OrgsSettings />}
+      {tab === 'servers' && <ServersSettings />}
       {tab === 'builds' && <BuildSettingsSection />}
       {tab === 'storage' && <StorageSettings />}
       {tab === 'notifications' && <NotificationSettings />}

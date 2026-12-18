@@ -14,6 +14,7 @@ func (s *Server) handleDockerMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if s.dockerMetrics != nil {
 		snapshot := s.dockerMetrics.Snapshot()
+		snapshot.Mode = s.mode()
 		if !snapshot.CheckedAt.IsZero() {
 			writeJSON(w, http.StatusOK, snapshot)
 			return

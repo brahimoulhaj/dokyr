@@ -7,6 +7,17 @@ package i18n
 
 func init() {
 	catalogs["es"] = map[string]string{
+		"Cannot read Swarm nodes":                           "No se pueden consultar los nodos de Swarm",
+		"Enable hybrid mode first":                          "Activa primero el modo híbrido",
+		"Choose a supported runtime for this app":           "Elige un modo compatible con esta aplicación",
+		"Migration unavailable or already in progress":      "Migración no disponible o en curso",
+		"Wait for pending deployments to finish":            "Espera a que finalicen los despliegues pendientes",
+		"Confirm backups and supply the private manager IP": "Confirma las copias de seguridad e indica la IP privada del administrador",
+		"Swarm is disabled":                                 "Swarm está desactivado",
+		"Provide a node version and a valid availability":   "Indica la versión del nodo y una disponibilidad válida",
+		"Refresh the worker list and try again":             "Actualiza la lista de trabajadores y vuelve a intentarlo",
+		"Cannot update Swarm worker":                        "No se puede actualizar el nodo trabajador de Swarm",
+
 		"%s already routes %s":                                                     "%s ya dirige %s",
 		"%s failed for what looks like a temporary reason: %v":                     "%s falló por un motivo que parece temporal: %v",
 		"%s is an address inside the server's own network; ask an admin to add it": "%s es una dirección de la red interna del servidor; pide a un administrador que la añada",

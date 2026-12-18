@@ -255,6 +255,16 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 	} else {
 		cfg.SwarmReplicas = 0
+		if id, err := os.ReadFile(filepath.Join(cfg.DataDir, "swarm-overlay")); err == nil {
+			if len(id) == 0 {
+				return errors.New("missing hybrid overlay ID")
+			}
+			if err := ex.RestoreHybrid(ctx, string(id)); err != nil {
+				return fmt.Errorf("restore hybrid network: %w", err)
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 	}
 	prepareDocker(ctx, ex, st, log)
 
@@ -375,8 +385,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	deployer := deploy.New(ctx, deploy.Options{
-		SwarmReplicas: cfg.SwarmReplicas,
-		DataVolume:    cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
+		SwarmReplicas: cfg.SwarmReplicas, Hybrid: ex.Hybrid,
+		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
 		Ready: proxyReady, OutsideNetwork: !inContainer(), Registry: reg,
 		LocalImages: os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") != "1",
@@ -442,6 +452,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 	dockerMetrics := dockermetrics.New(metricsClient)
 	go dockerMetrics.Run(ctx)
 	apiSrv.SetDockerMetrics(dockerMetrics)
+	if cfg.Swarm {
+		apiSrv.SetSwarm(ex)
+	} else {
+		apiSrv.SetMigration(ex, cfg.DataDir)
+	}
 	sampler := containermetrics.New(st, ex, log)
 	// A database's public-port gate shares its resource ID; only the engine container counts.
 	sampler.Include = func(c executor.Container) bool {

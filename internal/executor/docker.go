@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -34,11 +36,11 @@ type Options struct {
 
 // Docker is the Executor for the local Docker daemon.
 type Docker struct {
-	swarmNetwork string
-	swarmNode    string
-	cli          *client.Client
-	network      string
-	prefix       string
+	swarm     atomic.Pointer[cluster]
+	migration sync.RWMutex
+	cli       *client.Client
+	network   string
+	prefix    string
 }
 
 var _ Executor = (*Docker)(nil)
@@ -82,11 +84,11 @@ func (d *Docker) Ping(ctx context.Context) error {
 
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
 	result, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
-	if d.swarmNode != "" {
+	if d.cluster().manager != "" && !d.Hybrid() {
 		if err != nil {
 			return fmt.Errorf("inspect Swarm overlay: %w", err)
 		}
-		if result.Network.ID != d.swarmNetwork {
+		if result.Network.ID != d.cluster().network {
 			return errors.New("Swarm overlay changed, restart the panel")
 		}
 		return nil
@@ -354,8 +356,13 @@ func (d *Docker) StartContainer(ctx context.Context, id string) error {
 		return d.scaleService(ctx, id, true)
 	}
 
+	d.migration.RLock()
+	defer d.migration.RUnlock()
 	if _, err := d.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start container %s: %w", short(id), wrapNotFound(err))
+	}
+	if d.Hybrid() {
+		return d.attach(ctx, id, d.cluster().network)
 	}
 	return nil
 }
@@ -457,7 +464,7 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 		}
 		out = append(out, c)
 	}
-	if d.swarmNode != "" {
+	if d.cluster().manager != "" {
 		services, err := d.services(ctx, "")
 		if err != nil {
 			return nil, err

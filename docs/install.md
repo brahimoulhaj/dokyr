@@ -52,7 +52,8 @@ The installer initializes an inactive daemon or reuses a single manager. On a ho
 with multiple interfaces, pass `DOKYR_SWARM_ADVERTISE_ADDR` with the private host IP.
 Keep Swarm management and overlay traffic off the public internet. Dokyr uses an
 attachable overlay named `dokyr`. An existing bridge with that name is left intact
-and installation stops. Do not join workers to this installation.
+and installation stops. Keep v0.50.0 installations single-node. Builds with
+[worker management](#managing-swarm-workers) can also accept worker nodes.
 
 An app without mounts, published ports or extra processes runs as a replicated
 service. Make sure the app can run multiple instances before raising the global
@@ -70,6 +71,68 @@ candidate leaves the previous route in place. Use `docker service ls` and
 The panel, SQLite, Caddy, databases and other apps stay on the host. Service logs
 combine replicas. Terminals, commands and resource samples use one running task.
 This mode provides no redundancy against loss of the VPS.
+
+## Upgrade a standalone host to hybrid mode
+
+Use a Phase 2 panel build. Version 0.50.0 has no migration wizard.
+**Overview → Docker** shows the runtime selected by Dokyr. Docker can be
+a Swarm member while Dokyr still uses the standalone runtime.
+
+1. Finish pending deployments. Save and verify off-host backups of your panel,
+   databases and volumes. Keep the panel encryption key safe. Use a trusted
+   private network, restrict Swarm traffic to cluster peers and allow capacity
+   for the extra network and overlapping deployments.
+2. As server owner open **Settings → Servers → Check migration**. Review
+   the container count and overlay name. Dokyr checks the original bridge,
+   panel, running proxy, Docker membership and network conflicts.
+3. Enter the manager's private IPv4 address, confirm backups and select
+   **Enable Swarm**. Dokyr takes a local SQLite snapshot in
+   `before-swarm-*/panel.sqlite` under the panel data directory, initializes
+   a single manager and connects running managed containers and the panel
+   to the attachable `dokyr-swarm` overlay. The snapshot contains sensitive
+   data and excludes the encryption key and workload data.
+4. Check **Overview → Docker** for **Hybrid** and verify existing routes
+   and database connections. The original `dokyr` bridge stays in use.
+   Leave `DOKYR_SWARM` unchanged. The host-specific `swarm-overlay` file in
+   the panel data directory records the overlay ID across panel upgrades.
+5. In **Settings → Servers → App runtimes**, select **Swarm** for an eligible
+   app's next deployment. Deploy it from the app page. Verify its route and
+   `docker service ls`. Hybrid uses one replica on the manager. To move it
+   back, select **Standalone** and redeploy. Databases, apps with mounts,
+   published ports or extra processes stay standalone.
+
+Activation changes the Docker daemon. If interrupted, check the error and
+rerun the check to resume with the same address. Dokyr recognizes its own
+manager and overlay by the original bridge ID and skips existing attachments.
+It does not automatically remove networks or leave the swarm. Switching apps
+back leaves the manager active. Avoid downgrading to a build without hybrid
+support while services are active.
+
+## Managing Swarm workers
+
+This feature is in development after v0.50.0. Install the matching panel and
+installer on the manager before adding workers. Earlier versions refuse to
+start when more than one node is present.
+
+1. Sign in as the server owner and open **Settings → Servers**. The manager
+   appears first. The list refreshes every 15 seconds and shows the resources
+   Docker reports as capacity, including CPU count and total memory.
+2. On the manager over SSH, run `sudo docker swarm join-token worker`. Keep
+   the returned command private. Check that it uses the manager's private address.
+3. Run that command on a trusted VPS with Docker Engine and private connectivity
+   to the manager. The worker only needs Docker. Keep exactly one manager.
+4. Check that the new server appears as `ready`. If it does not, check
+   `sudo docker node ls` on the manager before retrying.
+
+**Pause** prevents new tasks from being scheduled on a worker while existing
+tasks continue running. **Drain** also removes running Swarm tasks from that
+worker. Confirm that another eligible node has capacity before draining.
+**Activate** allows new tasks again. These actions apply to all Swarm services
+on the worker. Dokyr records changes in Activity.
+
+Dokyr deployments remain pinned to the manager in this build. Joining a worker
+does not move applications, volumes, databases, Caddy or the panel. The manager
+has no maintenance controls in the panel.
 
 ## Updating
 

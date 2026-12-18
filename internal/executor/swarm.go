@@ -14,11 +14,25 @@ import (
 
 // EnableSwarm validates installer-owned infrastructure without changing daemon membership.
 func (d *Docker) EnableSwarm(ctx context.Context) error {
+	return d.enableNetwork(ctx, d.network, "", nil)
+}
+
+func (d *Docker) enableNetwork(ctx context.Context, name, expected string, before func(string) error) error {
 	nodes, err := d.cli.NodeList(ctx, client.NodeListOptions{})
 	if err != nil {
 		return err
 	}
-	if len(nodes.Items) != 1 || nodes.Items[0].ManagerStatus == nil || !nodes.Items[0].ManagerStatus.Leader {
+	var manager string
+	for _, node := range nodes.Items {
+		if node.Spec.Role == swarm.NodeRoleWorker && node.ManagerStatus == nil {
+			continue
+		}
+		if manager != "" || node.ManagerStatus == nil || !node.ManagerStatus.Leader {
+			return errors.New("expected a single Swarm manager")
+		}
+		manager = node.ID
+	}
+	if manager == "" {
 		return errors.New("expected a single Swarm manager")
 	}
 	// A newly created overlay can appear in Docker before the manager has
@@ -26,14 +40,21 @@ func (d *Docker) EnableSwarm(ctx context.Context) error {
 	ready, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for {
-		n, err := d.cli.NetworkInspect(ready, d.network, client.NetworkInspectOptions{Scope: "swarm"})
+		n, err := d.cli.NetworkInspect(ready, name, client.NetworkInspectOptions{Scope: "swarm"})
 		if err == nil {
 			if n.Network.ID != "" && n.Network.Driver == "overlay" && n.Network.Attachable {
-				d.swarmNetwork = n.Network.ID
-				d.swarmNode = nodes.Items[0].ID
+				if expected != "" && expected != n.Network.ID {
+					return errors.New("Swarm overlay was replaced")
+				}
+				if before != nil {
+					if err := before(n.Network.ID); err != nil {
+						return err
+					}
+				}
+				d.swarm.Store(&cluster{network: n.Network.ID, manager: manager, hybrid: name != d.network})
 				return nil
 			}
-			err = fmt.Errorf("%s must be an attachable overlay network (driver %q, attachable %t)", d.network, n.Network.Driver, n.Network.Attachable)
+			err = fmt.Errorf("%s must be an attachable overlay network (driver %q, attachable %t)", name, n.Network.Driver, n.Network.Attachable)
 		} else if !errors.Is(wrapNotFound(err), ErrNotFound) {
 			return err
 		}
@@ -46,7 +67,7 @@ func (d *Docker) EnableSwarm(ctx context.Context) error {
 }
 
 func (d *Docker) isService(name string) bool {
-	return d.swarmNode != "" && strings.HasPrefix(name, "swarm-app-")
+	return d.cluster().manager != "" && strings.HasPrefix(name, "swarm-app-")
 }
 
 // Keep identity labels on the service only. Task containers are disposable and
@@ -62,8 +83,8 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
 		TaskTemplate: swarm.TaskSpec{
 			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command},
-			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.swarmNetwork, Aliases: s.Aliases}},
-			Placement:     &swarm.Placement{Constraints: []string{"node.id==" + d.swarmNode}},
+			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.cluster().network, Aliases: s.Aliases}},
+			Placement:     &swarm.Placement{Constraints: []string{"node.id==" + d.cluster().manager}},
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
 	}
@@ -232,7 +253,7 @@ func (d *Docker) ProbeTargets(ctx context.Context, name string) ([]string, error
 			continue
 		}
 		for _, a := range t.NetworksAttachments {
-			if a.Network.ID == d.swarmNetwork && len(a.Addresses) > 0 {
+			if a.Network.ID == d.cluster().network && len(a.Addresses) > 0 {
 				targets = append(targets, a.Addresses[0].Addr().String())
 				break
 			}

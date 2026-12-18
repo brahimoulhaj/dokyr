@@ -62,6 +62,13 @@ func TestRealDeploy(t *testing.T) {
 		if err := ex.EnableSwarm(ctx); err != nil {
 			t.Fatal(err)
 		}
+		nodes, err := ex.SwarmNodes(ctx)
+		if err != nil || len(nodes) == 0 || nodes[0].Role != "manager" || nodes[0].Hostname == "" || nodes[0].CPUs <= 0 || nodes[0].MemoryBytes <= 0 {
+			t.Fatalf("Swarm inventory: %+v, %v", nodes, err)
+		}
+		if err := ex.SetWorkerAvailability(ctx, nodes[0].ID, nodes[0].Version, "active"); err != executor.ErrNodeChanged {
+			t.Fatalf("expected manager protection, got %v", err)
+		}
 	}
 	if err := ex.EnsureNetwork(ctx); err != nil {
 		t.Fatal(err)

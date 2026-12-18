@@ -122,8 +122,8 @@ if [ "$swarm" = true ]; then
     active) ;;
     *) die "Swarm is unavailable" ;;
   esac
-  nodes=$(docker node ls -q) || die "This host must be a Swarm manager"
-  [ "$(echo "$nodes" | wc -w)" -eq 1 ] || die "Only single-node Swarm is supported"
+  managers=$(docker node ls --filter role=manager -q) || die "This host must be a Swarm manager"
+  [ "$(echo "$managers" | wc -w)" -eq 1 ] || die "Dokyr requires exactly one Swarm manager"
   [ -n "$network" ] || docker network create --driver overlay --attachable "$SLUG" >/dev/null
 else
   docker network inspect "$SLUG" >/dev/null 2>&1 || docker network create "$SLUG" >/dev/null

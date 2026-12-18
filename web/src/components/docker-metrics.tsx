@@ -22,6 +22,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 export function DockerMetrics() {
   const t = useT().dockerMetrics
+  const servers = useT().servers
   const query = useQuery(dockerMetricsQuery)
   useMetricsStream('docker')
   const m = query.data
@@ -37,7 +38,7 @@ export function DockerMetrics() {
     [t.containers, storage?.containers], [t.images, storage?.images], [t.volumes, storage?.volumes], [t.buildCache, storage?.build_cache],
   ]
 
-  return <Panel title={t.title} actions={<span className="flex items-center gap-2 text-xs text-muted">
+  return <Panel title={<span className="flex flex-wrap items-center gap-2">{t.title}{m?.mode && <Badge>{m.mode === 'standalone' ? servers.container : m.mode === 'hybrid' ? servers.hybrid + ' · Swarm' : 'Swarm'}</Badge>}</span>} actions={<span className="flex items-center gap-2 text-xs text-muted">
     {m && <><span>{stale ? t.stale : t.live}</span><Badge tone={!m.online || stale ? 'warn' : 'accent'}>{!m.online ? t.offline : t.online}</Badge></>}
     <HelpTip label={t.title}>{t.help}</HelpTip>
   </span>}>

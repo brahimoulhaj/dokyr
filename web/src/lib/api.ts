@@ -74,6 +74,7 @@ export const hostMetricsQuery = {
 
 export type DockerUsage = { count: number; active: number; size: number | null; reclaimable: number | null }
 export type DockerMetrics = {
+  mode?: 'standalone' | 'hybrid' | 'swarm'
   checked_at: string
   collected_at: string | null
   online: boolean

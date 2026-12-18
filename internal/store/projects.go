@@ -577,3 +577,40 @@ func ValidTLSMode(m string) bool { return m == TLSAuto || m == TLSHTTPOnly }
 func Upstream(container string, port int) string {
 	return net.JoinHostPort(container, strconv.Itoa(port))
 }
+
+func (a App) SwarmEligible() bool { return len(a.Mounts)+len(a.Ports)+len(a.Processes) == 0 }
+func RuntimeKey(id string) string { return "app.runtime." + id }
+
+type AppRuntime struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Eligible bool   `json:"eligible"`
+	Swarm    bool   `json:"swarm"`
+	Current  string `json:"current"`
+}
+
+// AppRuntimes keeps the server inventory independent of app credentials and logs.
+func (s *Store) AppRuntimes(ctx context.Context) ([]AppRuntime, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id,p.name || ' / ' || a.name,
+ json_array_length(a.mounts)+json_array_length(a.published_ports)+json_array_length(a.processes)=0,
+ COALESCE(s.value,'')='swarm',
+ CASE WHEN d.id IS NULL THEN '' WHEN d.container_name LIKE 'swarm-app-%' THEN 'swarm' ELSE 'standalone' END
+ FROM apps a JOIN projects p ON p.id=a.project_id
+ LEFT JOIN deployments d ON d.id=a.current_deployment_id
+ LEFT JOIN settings s ON s.key=? || a.id
+ WHERE (?='' OR p.org_id=?) ORDER BY p.name,a.name`, RuntimeKey(""), OrgFrom(ctx), OrgFrom(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	apps := []AppRuntime{}
+	for rows.Next() {
+		var a AppRuntime
+		if err := rows.Scan(&a.ID, &a.Name, &a.Eligible, &a.Swarm, &a.Current); err != nil {
+			return nil, err
+		}
+		a.Swarm = a.Eligible && a.Swarm
+		apps = append(apps, a)
+	}
+	return apps, rows.Err()
+}

@@ -41,6 +41,7 @@ func (s *Server) handleMetricsStream(w http.ResponseWriter, r *http.Request) {
 		if wantDocker {
 			if snap := s.dockerMetrics.Snapshot(); !snap.CheckedAt.IsZero() && !snap.CheckedAt.Equal(dockerAt) {
 				dockerAt = snap.CheckedAt
+				snap.Mode = s.mode()
 				if stream.event("", "docker", snap) != nil {
 					return
 				}

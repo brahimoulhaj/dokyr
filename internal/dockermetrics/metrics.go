@@ -60,6 +60,7 @@ type Storage struct {
 }
 
 type Snapshot struct {
+	Mode        string      `json:"mode,omitempty"`
 	CheckedAt   time.Time   `json:"checked_at"`
 	CollectedAt *time.Time  `json:"collected_at"`
 	Online      bool        `json:"online"`

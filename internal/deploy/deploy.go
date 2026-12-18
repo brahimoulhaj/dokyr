@@ -96,6 +96,7 @@ type GitAuth interface {
 
 type Options struct {
 	SwarmReplicas int
+	Hybrid        func() bool
 	DataVolume    string
 	Store         *store.Store
 	Executor      executor.Executor
@@ -372,7 +373,7 @@ func (s *Service) Recover(ctx context.Context) (Recovery, error) {
 		}
 		if dep.Status == store.DeployRunning {
 			// A crash may precede recording the service name.
-			if s.opts.SwarmReplicas > 0 {
+			if s.opts.SwarmReplicas > 0 || (s.opts.Hybrid != nil && s.opts.Hybrid()) {
 				if err := s.opts.Executor.RemoveContainer(ctx, "swarm-"+containerName(app.ID, dep.ID), true); err != nil {
 					return r, err
 				}
@@ -716,6 +717,17 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		fail("", err)
 		return
 	}
+	count := s.opts.SwarmReplicas
+	if s.opts.Hybrid != nil && s.opts.Hybrid() {
+		runtime, _, err := s.opts.Store.GetSetting(ctx, store.RuntimeKey(app.ID))
+		if err != nil {
+			fail("", err)
+			return
+		}
+		if runtime == "swarm" {
+			count = 1
+		}
+	}
 	// The container gets the runtime variables; the build-only ones stay in the build.
 	withEnv := app
 	withEnv.Environment = runtimeEnvironment(resolved, app.EnvMeta)
@@ -731,7 +743,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	phase(store.PhaseStarting)
 	name := containerName(app.ID, dep.ID)
-	replicas := serviceReplicas(app, s.opts.SwarmReplicas)
+	replicas := serviceReplicas(app, count)
 	if replicas > 0 {
 		name = "swarm-" + name
 		logw.printf("Creating Swarm service %s with %d replicas", name, replicas)
@@ -1741,7 +1753,7 @@ func (s *Service) event(ctx context.Context, action string, app store.App, detai
 }
 
 func serviceReplicas(app store.App, count int) int {
-	if len(app.Mounts)+len(app.Ports)+len(app.Processes) > 0 {
+	if !app.SwarmEligible() {
 		return 0
 	}
 	return count
