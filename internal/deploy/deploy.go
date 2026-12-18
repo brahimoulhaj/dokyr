@@ -1784,12 +1784,17 @@ func (w *logWriter) redact(s string) string {
 }
 
 func (s *Service) openLog(dep store.Deployment) *logWriter {
-	path := s.LogPath(dep)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	root, err := os.OpenRoot(s.opts.DataDir)
+	if err != nil {
 		s.opts.Log.Error("deployment log", "error", err)
 		return &logWriter{}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(dep.LogPath), 0o700); err != nil {
+		s.opts.Log.Error("deployment log", "error", err)
+		return &logWriter{}
+	}
+	f, err := root.OpenFile(dep.LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		s.opts.Log.Error("deployment log", "error", err)
 		return &logWriter{}
