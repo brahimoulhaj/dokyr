@@ -250,6 +250,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer ex.Close()
+	if cfg.Swarm {
+		if err := ex.EnableSwarm(ctx); err != nil {
+			return fmt.Errorf("enable swarm: %w", err)
+		}
+	} else {
+		cfg.SwarmReplicas = 0
+	}
 	prepareDocker(ctx, ex, st, log)
 
 	// A new secret on every start: the proxy sends it with each request it passes on, and
@@ -369,7 +376,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	deployer := deploy.New(ctx, deploy.Options{
-		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
+		SwarmReplicas: cfg.SwarmReplicas,
+		DataVolume:    cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
 		Ready: proxyReady, OutsideNetwork: !inContainer(), Registry: reg,
 		LocalImages: os.Getenv(brand.EnvPrefix()+"MULTI_TENANT") != "1",

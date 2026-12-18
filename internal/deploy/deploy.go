@@ -95,14 +95,15 @@ type GitAuth interface {
 }
 
 type Options struct {
-	DataVolume string
-	Store      *store.Store
-	Executor   executor.Executor
-	Router     Router  // nil: no proxy, routes are not touched
-	Builder    Builder // nil: Git apps cannot be deployed
-	GitAuth    GitAuth // nil: only public repositories
-	DataDir    string  // deployment logs live in <DataDir>/deployments, build workspaces in <DataDir>/builds
-	Log        *slog.Logger
+	SwarmReplicas int
+	DataVolume    string
+	Store         *store.Store
+	Executor      executor.Executor
+	Router        Router  // nil: no proxy, routes are not touched
+	Builder       Builder // nil: Git apps cannot be deployed
+	GitAuth       GitAuth // nil: only public repositories
+	DataDir       string  // deployment logs live in <DataDir>/deployments, build workspaces in <DataDir>/builds
+	Log           *slog.Logger
 	// StartGrace is how long a new container must stay up before traffic is switched to
 	// it, for an app with no health check saved. It catches images that crash on start.
 	StartGrace time.Duration
@@ -370,7 +371,12 @@ func (s *Service) Recover(ctx context.Context) (Recovery, error) {
 			continue
 		}
 		if dep.Status == store.DeployRunning {
-			// The interrupted attempt may have created its container already.
+			// A crash may precede recording the service name.
+			if s.opts.SwarmReplicas > 0 {
+				if err := s.opts.Executor.RemoveContainer(ctx, "swarm-"+containerName(app.ID, dep.ID), true); err != nil {
+					return r, err
+				}
+			}
 			if err := s.opts.Executor.RemoveContainer(ctx, containerName(app.ID, dep.ID), true); err != nil {
 				s.opts.Log.Error("remove interrupted deployment container", "deployment", dep.ID, "error", err)
 			}
@@ -725,13 +731,20 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	phase(store.PhaseStarting)
 	name := containerName(app.ID, dep.ID)
-	logw.printf("Creating container %s", name)
+	replicas := serviceReplicas(app, s.opts.SwarmReplicas)
+	if replicas > 0 {
+		name = "swarm-" + name
+		logw.printf("Creating Swarm service %s with %d replicas", name, replicas)
+	} else {
+		logw.printf("Creating container %s", name)
+	}
 	entrypoint, command := startCommand(app)
 	if command != nil {
 		logw.printf("Start command: %s", app.StartCommand)
 	}
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name:       name,
+		Replicas:   replicas,
 		Aliases:    append([]string{AppHost(app.ID)}, app.Aliases...),
 		Ports:      publishedPorts(app.Ports),
 		Image:      image,
@@ -1422,6 +1435,25 @@ func (s *Service) waitHealthy(ctx context.Context, h store.HealthCheck, containe
 func (s *Service) probe(ctx context.Context, h store.HealthCheck, name string, port int) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(h.Timeout)*time.Second)
 	defer cancel()
+	targets := []string{name}
+	if provider, ok := s.opts.Executor.(interface {
+		ProbeTargets(context.Context, string) ([]string, error)
+	}); ok {
+		var err error
+		targets, err = provider.ProbeTargets(ctx, name)
+		if err != nil {
+			return err
+		}
+	}
+	for _, target := range targets {
+		if err := s.probeTarget(ctx, h, target, port); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) probeTarget(ctx context.Context, h store.HealthCheck, name string, port int) error {
 	addr := net.JoinHostPort(name, strconv.Itoa(port))
 	if h.Type == store.HealthTCP {
 		conn, err := s.opts.Dial(ctx, "tcp", addr)
@@ -1708,6 +1740,13 @@ func (s *Service) event(ctx context.Context, action string, app store.App, detai
 	}
 }
 
+func serviceReplicas(app store.App, count int) int {
+	if len(app.Mounts)+len(app.Ports)+len(app.Processes) > 0 {
+		return 0
+	}
+	return count
+}
+
 // containerName is unique per deployment and a valid DNS label, since the proxy reaches
 // the container by this name: "app-<app id>-<last 6 of the deployment id>".
 func containerName(appID, deploymentID string) string {
@@ -1745,12 +1784,17 @@ func (w *logWriter) redact(s string) string {
 }
 
 func (s *Service) openLog(dep store.Deployment) *logWriter {
-	path := s.LogPath(dep)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	root, err := os.OpenRoot(s.opts.DataDir)
+	if err != nil {
 		s.opts.Log.Error("deployment log", "error", err)
 		return &logWriter{}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(dep.LogPath), 0o700); err != nil {
+		s.opts.Log.Error("deployment log", "error", err)
+		return &logWriter{}
+	}
+	f, err := root.OpenFile(dep.LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		s.opts.Log.Error("deployment log", "error", err)
 		return &logWriter{}

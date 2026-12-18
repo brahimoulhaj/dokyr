@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"path/filepath"
 	"sort"
@@ -33,9 +34,11 @@ type Options struct {
 
 // Docker is the Executor for the local Docker daemon.
 type Docker struct {
-	cli     *client.Client
-	network string
-	prefix  string
+	swarmNetwork string
+	swarmNode    string
+	cli          *client.Client
+	network      string
+	prefix       string
 }
 
 var _ Executor = (*Docker)(nil)
@@ -78,7 +81,16 @@ func (d *Docker) Ping(ctx context.Context) error {
 }
 
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
-	_, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
+	result, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
+	if d.swarmNode != "" {
+		if err != nil {
+			return fmt.Errorf("inspect Swarm overlay: %w", err)
+		}
+		if result.Network.ID != d.swarmNetwork {
+			return errors.New("Swarm overlay changed, restart the panel")
+		}
+		return nil
+	}
 	if err == nil {
 		return nil
 	}
@@ -226,6 +238,9 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
+	if spec.Replicas > 0 {
+		return d.createService(ctx, spec, labels, env)
+	}
 
 	exposed := network.PortSet{}
 	bindings := network.PortMap{}
@@ -335,6 +350,10 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 }
 
 func (d *Docker) StartContainer(ctx context.Context, id string) error {
+	if d.isService(id) {
+		return d.scaleService(ctx, id, true)
+	}
+
 	if _, err := d.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start container %s: %w", short(id), wrapNotFound(err))
 	}
@@ -342,6 +361,10 @@ func (d *Docker) StartContainer(ctx context.Context, id string) error {
 }
 
 func (d *Docker) StopContainer(ctx context.Context, id string, grace time.Duration) error {
+	if d.isService(id) {
+		return d.scaleService(ctx, id, false)
+	}
+
 	secs := int(grace.Round(time.Second) / time.Second)
 	if secs < 0 {
 		secs = 0
@@ -353,6 +376,10 @@ func (d *Docker) StopContainer(ctx context.Context, id string, grace time.Durati
 }
 
 func (d *Docker) RemoveContainer(ctx context.Context, id string, force bool) error {
+	if d.isService(id) {
+		return d.removeService(ctx, id)
+	}
+
 	_, err := d.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: force})
 	if err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove container %s: %w", short(id), err)
@@ -361,6 +388,10 @@ func (d *Docker) RemoveContainer(ctx context.Context, id string, force bool) err
 }
 
 func (d *Docker) InspectContainer(ctx context.Context, id string) (Container, error) {
+	if d.isService(id) {
+		return d.inspectService(ctx, id)
+	}
+
 	res, err := d.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		return Container{}, fmt.Errorf("inspect container %s: %w", short(id), wrapNotFound(err))
@@ -426,6 +457,13 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 		}
 		out = append(out, c)
 	}
+	if d.swarmNode != "" {
+		services, err := d.services(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, services...)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
@@ -488,7 +526,13 @@ func (d *Docker) Logs(ctx context.Context, id string, opts LogOptions, fn func(L
 	if !opts.Since.IsZero() {
 		o.Since = strconv.FormatFloat(float64(opts.Since.UnixNano())/1e9, 'f', 9, 64)
 	}
-	rc, err := d.cli.ContainerLogs(ctx, id, o)
+	var rc io.ReadCloser
+	var err error
+	if d.isService(id) {
+		rc, err = d.cli.ServiceLogs(ctx, id, client.ServiceLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: o.Follow, Tail: o.Tail, Since: o.Since})
+	} else {
+		rc, err = d.cli.ContainerLogs(ctx, id, o)
+	}
 	if err != nil {
 		return fmt.Errorf("logs %s: %w", short(id), wrapNotFound(err))
 	}
@@ -531,6 +575,13 @@ func short(id string) string {
 // it returns at once); callers compute rates from their own earlier readings.
 func (d *Docker) ContainerStats(ctx context.Context, id string) (container.StatsResponse, error) {
 	var s container.StatsResponse
+	if d.isService(id) {
+		task, err := d.runningTask(ctx, id)
+		if err != nil {
+			return s, err
+		}
+		id = task
+	}
 	res, err := d.cli.ContainerStats(ctx, id, client.ContainerStatsOptions{})
 	if err != nil {
 		return s, fmt.Errorf("container stats: %w", err)
