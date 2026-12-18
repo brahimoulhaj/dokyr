@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.50.0',
+    date: '2026-12-18',
+    changes: {
+      en: [
+        'Fresh installations can run stateless apps with multiple replicas on a single Docker Swarm server. Existing installations keep standalone Docker.',
+        'Dokyr checks each replica before switching traffic. If deployment fails, the previous version keeps serving requests.',
+      ],
+      fr: [
+        'Les nouvelles installations peuvent exécuter plusieurs réplicas des applications sans état sur un seul serveur Docker Swarm. Les installations existantes conservent Docker en mode autonome.',
+        'Dokyr vérifie chaque réplica avant de basculer le trafic. Si le déploiement échoue, la version précédente continue de servir les requêtes.',
+      ],
+      ar: [
+        'يمكن للتثبيتات الجديدة تشغيل عدة نسخ من التطبيقات عديمة الحالة على خادم Docker Swarm واحد. تستمر التثبيتات الحالية في استخدام Docker المستقل.',
+        'يتحقق Dokyr من كل نسخة قبل تحويل حركة المرور. إذا فشل النشر، يستمر الإصدار السابق في خدمة الطلبات.',
+      ],
+      es: [
+        'Las instalaciones nuevas pueden ejecutar varias réplicas de aplicaciones sin estado en un solo servidor Docker Swarm. Las instalaciones existentes mantienen Docker en modo independiente.',
+        'Dokyr comprueba cada réplica antes de redirigir el tráfico. Si falla el despliegue, la versión anterior sigue atendiendo solicitudes.',
+      ],
+    },
+  },
+  {
     version: '0.49.0',
     date: '2026-12-15',
     changes: {
