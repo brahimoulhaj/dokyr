@@ -9,3 +9,15 @@ internal/webui/dist/*
 .DS_Store
 /tmp/
 .claude/settings.local.json
+
+# Local files left by the laravel-go branch
+/.env
+/app
+/node_modules/
+/public/build/
+/public/hot
+/storage/*.sqlite
+/storage/*.sqlite-shm
+/storage/*.sqlite-wal
+/storage/logs/*.log
+/storage/panel/
