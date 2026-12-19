@@ -46,6 +46,7 @@ type Server struct {
 	metrics        HostMetrics
 	dockerMetrics  DockerMetrics
 	swarm          SwarmManager
+	swarmReplicas  int
 	hybrid         hybridDocker
 	migrationDir   string
 	migrating      sync.Mutex

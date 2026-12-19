@@ -30,11 +30,12 @@ type Host interface {
 }
 
 type Service struct {
-	ctx  context.Context
-	st   *store.Store
-	ex   Host
-	mu   sync.Mutex
-	busy map[string]bool
+	Workers *executor.Workers
+	ctx     context.Context
+	st      *store.Store
+	ex      Host
+	mu      sync.Mutex
+	busy    map[string]bool
 	// reading counts the restores using each backup, so it cannot be deleted
 	// while a restore into another instance (which holds a different lock) reads it.
 	reading       map[string]int
@@ -312,18 +313,39 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.ex.EnsureNetwork(ctx); err != nil {
+	host, err := s.host(ctx, d)
+	if err != nil {
+		return errors.New("the assigned database worker is unavailable")
+	}
+	if d.WorkerID != "" {
+		remote, ok := host.(*executor.Docker)
+		if !ok {
+			return errors.New("worker Docker unavailable")
+		}
+		volume := VolumeName(d.ID)
+		home, err := s.st.VolumeHome(ctx, volume)
+		if err != nil {
+			return err
+		}
+		if err := remote.CheckVolume(ctx, volume, d.ID, home == ""); err != nil {
+			return errors.New("worker database volume missing or unavailable")
+		}
+		if err := s.st.ClaimVolume(ctx, volume, "worker:"+d.WorkerID); err != nil {
+			return err
+		}
+	}
+	if err := host.EnsureNetwork(ctx); err != nil {
 		return errors.New("Docker network is unavailable; start the instance to retry")
 	}
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	c, err := host.InspectContainer(ctx, ContainerName(id))
 	if errors.Is(err, executor.ErrNotFound) {
 		spec := driver.Spec(d, creds)
 		spec.Name, spec.Kind, spec.ResourceID = ContainerName(id), executor.KindDatabase, id
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
-		if err := s.ex.PullImage(ctx, spec.Image, nil, nil); err != nil {
+		if err := host.PullImage(ctx, spec.Image, nil, nil); err != nil {
 			return errors.New("the database image could not be downloaded; start the instance to retry")
 		}
-		cid, err := s.ex.CreateContainer(ctx, spec)
+		cid, err := host.CreateContainer(ctx, spec)
 		if err != nil {
 			return errors.New("the database container could not be created; start the instance to retry")
 		}
@@ -334,19 +356,19 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		return errors.New("the database container name belongs to another workload")
 	}
 	if !c.Running {
-		if err := s.ex.StartContainer(ctx, c.ID); err != nil {
+		if err := host.StartContainer(ctx, c.ID); err != nil {
 			return errors.New("the database container could not start; inspect its logs")
 		}
 	}
 	ready, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	for {
-		observed, err := s.ex.InspectContainer(ready, c.ID)
+		observed, err := host.InspectContainer(ready, c.ID)
 		if err == nil && (observed.State == "exited" || observed.State == "dead") {
 			return errors.New("the database container exited before becoming ready; inspect its logs")
 		}
 		check, stop := context.WithTimeout(ready, 5*time.Second)
-		err = driver.Ready(check, s.ex, c.ID, d, creds)
+		err = driver.Ready(check, host, c.ID, d, creds)
 		stop()
 		if err == nil {
 			break
@@ -357,7 +379,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		case <-time.After(s.Poll):
 		}
 	}
-	if err := driver.Initialize(ready, s.ex, c.ID, d, creds); err != nil {
+	if err := driver.Initialize(ready, host, c.ID, d, creds); err != nil {
 		return errors.New("database user initialization failed; start the instance to retry")
 	}
 	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", ""); err != nil {
@@ -446,12 +468,16 @@ func (s *Service) stop(ctx context.Context, id string) error {
 	if err := s.ex.RemoveContainer(ctx, GateName(id), true); err != nil {
 		return errors.New("the public gate could not be removed")
 	}
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	host, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return err
+	}
+	c, err := host.InspectContainer(ctx, ContainerName(id))
 	if err != nil && !errors.Is(err, executor.ErrNotFound) {
 		return errors.New("Docker is unavailable")
 	}
 	if err == nil && (c.Running || c.State == "restarting" || c.State == "paused") {
-		if err := s.ex.StopContainer(ctx, c.ID, 30*time.Second); err != nil {
+		if err := host.StopContainer(ctx, c.ID, 30*time.Second); err != nil {
 			return errors.New("the database could not be stopped")
 		}
 	}
@@ -480,7 +506,11 @@ func (s *Service) deleteInstance(ctx context.Context, id string) error {
 	if err := s.stop(ctx, id); err != nil {
 		return err
 	}
-	if err := s.ex.RemoveContainer(ctx, ContainerName(id), false); err != nil {
+	host, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := host.RemoveContainer(ctx, ContainerName(id), false); err != nil {
 		return errors.New("the database container could not be removed")
 	}
 	// Data volume is retained, as before. Operation snapshots have no FK to this row.
@@ -488,7 +518,14 @@ func (s *Service) deleteInstance(ctx context.Context, id string) error {
 }
 
 func (s *Service) Runtime(ctx context.Context, id string) string {
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	host, err := s.instanceHost(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "missing"
+	}
+	if err != nil {
+		return "unavailable"
+	}
+	c, err := host.InspectContainer(ctx, ContainerName(id))
 	if errors.Is(err, executor.ErrNotFound) {
 		return "missing"
 	}
@@ -503,7 +540,11 @@ func (s *Service) Logs(ctx context.Context, id string) ([]executor.LogLine, erro
 		return nil, err
 	}
 	lines := []executor.LogLine{}
-	err := s.ex.Logs(ctx, ContainerName(id), executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
+	host, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	err = host.Logs(ctx, ContainerName(id), executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
 	return lines, err
 }
 

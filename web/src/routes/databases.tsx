@@ -1,3 +1,4 @@
+import { ServerPicker, DatabaseHost } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState, type ReactNode } from 'react'
@@ -94,7 +95,7 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <DatabaseStatus value={shownStatus(d)} />
-        <span className="text-muted">{engineLabel(d.engine)} {d.version}</span>
+        <span className="text-muted">{engineLabel(d.engine)} {d.version} <DatabaseHost worker={d.worker_id} /></span>
         {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
       </span>
       <span className="min-w-0 text-xs text-muted">
@@ -129,6 +130,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [project, setProject] = useState('')
+  const [worker, setWorker] = useState('')
   const [name, setName] = useState(defaults?.name ?? 'main')
   const [engine, setEngine] = useState(fixedEngine ?? 'postgres')
   const [version, setVersion] = useState('')
@@ -140,7 +142,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const create = useMutation({
     mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>('/databases', { method: 'POST', body: {
       project_id: projectId || project || projects.data?.[0]?.id, name, engine, version: version || versions[0],
-      database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
+      worker_id: worker, database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
     } }), t.databases.operationRunning.create(name)),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: databasesQuery.queryKey })
@@ -152,6 +154,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   return <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
     <QueryState loading={projects.isPending || engines.isPending} error={projects.error ?? engines.error} what={t.databases.title} />
     {projects.data?.length === 0 ? <p className="text-sm text-muted">{t.databases.noProjects} <Link to="/projects" className="text-accent underline">{t.databases.project}</Link></p> : <>
+      <ServerPicker database value={worker} onChange={setWorker} />
       {projectId
         ? <Field name="database-project" label={t.databases.project} readOnly value={projects.data?.find((p) => p.id === projectId)?.name ?? projectId} />
         : <DatabaseSelect label={t.databases.project} value={project || projects.data?.[0]?.id || ''} onChange={setProject}>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>}

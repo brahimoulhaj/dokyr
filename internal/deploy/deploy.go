@@ -95,6 +95,7 @@ type GitAuth interface {
 }
 
 type Options struct {
+	Workers       *executor.Workers
 	SwarmReplicas int
 	Hybrid        func() bool
 	DataVolume    string
@@ -666,6 +667,8 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	logw.hide(secretValues(resolved, app.EnvMeta))
 	// 1. Pull the image, or build it from Git. A rollback reuses the earlier image: a Git
 	// app's is still on the server, an image app's is pulled again.
+	var pullAuth *executor.RegistryAuth
+	pulled := false
 	image := app.Image
 	if rollback {
 		image = dep.Image
@@ -702,11 +705,14 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 			fail("", err)
 			return
 		}
+		pullAuth = auth
 		if err := s.retry(ctx, logw, "Pull", func() error { return s.pull(ctx, image, auth, logw) }); err != nil {
 			if !s.localImage(ctx, image, err, logw) {
 				fail("", err)
 				return
 			}
+		} else {
+			pulled = true
 		}
 	}
 
@@ -718,15 +724,36 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		return
 	}
 	count := s.opts.SwarmReplicas
-	if s.opts.Hybrid != nil && s.opts.Hybrid() {
+	placement := ""
+	if count > 0 || s.opts.Hybrid != nil && s.opts.Hybrid() {
 		runtime, _, err := s.opts.Store.GetSetting(ctx, store.RuntimeKey(app.ID))
 		if err != nil {
 			fail("", err)
 			return
 		}
-		if runtime == "swarm" {
-			count = 1
+		switch {
+		case runtime == "swarm":
+			count = max(1, count)
+		case runtime == "spread" || strings.HasPrefix(runtime, "worker:"):
+			if !pulled || !app.WorkerEligible() || runtime == "spread" && !app.SwarmEligible() || s.opts.OutsideNetwork {
+				fail("", errors.New("remote placement requires a registry image and a panel on the overlay network"))
+				return
+			}
+			if pullAuth != nil && app.RegistryID == "" {
+				fail("", errors.New("worker placement requires a dedicated registry login instead of the panel system account"))
+				return
+			}
+			placement = runtime
+			count = max(1, count)
+			if runtime == "spread" {
+				count = max(2, count)
+			}
+			logw.printf("Swarm placement: %s", placement)
 		}
+	}
+	if err := s.prepareStorage(ctx, app, placement); err != nil {
+		fail("", err)
+		return
 	}
 	// The container gets the runtime variables; the build-only ones stay in the build.
 	withEnv := app
@@ -744,11 +771,17 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	phase(store.PhaseStarting)
 	name := containerName(app.ID, dep.ID)
 	replicas := serviceReplicas(app, count)
+	if placement != "" && len(app.Mounts) > 0 {
+		replicas = 1
+	}
 	if replicas > 0 {
 		name = "swarm-" + name
 		logw.printf("Creating Swarm service %s with %d replicas", name, replicas)
 	} else {
 		logw.printf("Creating container %s", name)
+	}
+	if placement == "" {
+		pullAuth = nil
 	}
 	entrypoint, command := startCommand(app)
 	if command != nil {
@@ -757,6 +790,8 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name:       name,
 		Replicas:   replicas,
+		Placement:  placement,
+		PullAuth:   pullAuth,
 		Aliases:    append([]string{AppHost(app.ID)}, app.Aliases...),
 		Ports:      publishedPorts(app.Ports),
 		Image:      image,
@@ -802,6 +837,15 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		check = store.HealthCheck{Type: store.HealthRunning, Drain: store.DefaultDrain}
 	}
 	phase(store.PhaseHealthChecking)
+	if placement != "" && check.Type == store.HealthRunning {
+		if err := s.waitHealthy(ctx, check, containerID, name, dep.Port, logw); err != nil {
+			fail(containerID, err)
+			return
+		}
+		check.StartPeriod = 0
+		check.Type = store.HealthTCP
+		check.Interval, check.Timeout, check.Retries = 2, 3, 10
+	}
 	if err := s.waitHealthy(ctx, check, containerID, name, dep.Port, logw); err != nil {
 		fail(containerID, err)
 		return

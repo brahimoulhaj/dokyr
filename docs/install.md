@@ -74,7 +74,7 @@ This mode provides no redundancy against loss of the VPS.
 
 ## Upgrade a standalone host to hybrid mode
 
-Use a Phase 2 panel build. Version 0.50.0 has no migration wizard.
+Use Dokyr 0.51.0 or later. Updating alone keeps standalone Docker active.
 **Overview → Docker** shows the runtime selected by Dokyr. Docker can be
 a Swarm member while Dokyr still uses the standalone runtime.
 
@@ -97,7 +97,7 @@ a Swarm member while Dokyr still uses the standalone runtime.
    the panel data directory records the overlay ID across panel upgrades.
 5. In **Settings → Servers → App runtimes**, select **Swarm** for an eligible
    app's next deployment. Deploy it from the app page. Verify its route and
-   `docker service ls`. Hybrid uses one replica on the manager. To move it
+   `docker service ls`. Hybrid defaults to one replica on the manager. To move it
    back, select **Standalone** and redeploy. Databases, apps with mounts,
    published ports or extra processes stay standalone.
 
@@ -120,7 +120,7 @@ start when more than one node is present.
 2. On the manager over SSH, run `sudo docker swarm join-token worker`. Keep
    the returned command private. Check that it uses the manager's private address.
 3. Run that command on a trusted VPS with Docker Engine and private connectivity
-   to the manager. The worker only needs Docker. Keep exactly one manager.
+   to the manager. Docker alone is enough for stateless apps. Keep exactly one manager.
 4. Check that the new server appears as `ready`. If it does not, check
    `sudo docker node ls` on the manager before retrying.
 
@@ -130,9 +130,70 @@ worker. Confirm that another eligible node has capacity before draining.
 **Activate** allows new tasks again. These actions apply to all Swarm services
 on the worker. Dokyr records changes in Activity.
 
-Dokyr deployments remain pinned to the manager in this build. Joining a worker
-does not move applications, volumes, databases, Caddy or the panel. The manager
-has no maintenance controls in the panel.
+### Place apps on workers
+
+Joining a worker keeps existing placements intact. In **Settings → Servers →
+App runtimes**, choose a target for the next deployment and then deploy from
+the app page. **Current deployment** lists the hosts of running Swarm tasks.
+
+- **Swarm · Manager** keeps replicas on the manager.
+- **Worker** pins every replica to the selected worker ID. Pausing that worker
+  blocks redeployment. Draining or losing it can take the app offline.
+- **Spread across hosts** schedules at most one replica per node. Hybrid uses
+  two replicas. A Swarm installation uses at least two and honors a higher
+  configured count. You need that many ready, active nodes. With only two
+  hosts, losing one leaves one replica and one pending task.
+- **Standalone** is available in hybrid mode. Apps with published host ports,
+  bind mounts or extra processes stay on the original host.
+
+Choose registry images for workers. Each node needs access to
+the registry and a compatible image. Dokyr pins the digest after pulling and
+passes any configured registry login to Swarm. Use a dedicated read-only login.
+The panel's built-in system credential and manager-local Git builds cannot
+be used for remote placements. Workers must be trusted with app secrets and
+network access to internal services.
+
+Caddy stays on the manager. Dokyr checks every task over the overlay before
+switching traffic, adding a TCP probe for running-only checks. Service logs
+include remote replicas. Terminal, command and resource sampling need a local
+task on the manager. This setup does not replicate the panel or databases.
+
+### Place WordPress and MariaDB on different servers
+
+In a Swarm with an attachable overlay, sign in as the owner. Go to **New app →
+Template → WordPress**, choose the worker for **Application server**, enable
+database creation and choose the manager for **Database server**. Create the
+app, wait for MariaDB to be ready, then deploy. Dokyr sets WordPress database
+references using the internal database hostname and port 3306. Leave the
+database port unpublished. You can also connect an existing compatible
+database in the project.
+
+A worker hosting a named volume or a database needs Docker access over SSH
+from the panel. Configure this before selecting it.
+
+1. On the manager, create a directory under the panel data directory at
+   `workers/<swarm-node-id>/` (mode 0700). Use `docker node ls --no-trunc`
+   to find the ID. Generate a dedicated Ed25519 key pair there with
+   `ssh-keygen -t ed25519 -N '' -f key`. Keep `key` private (0600).
+2. Save the worker login name in `user`. Copy the worker's
+   `/etc/ssh/ssh_host_ed25519_key.pub` through a trusted channel to
+   `host.pub`. The panel pins this key when connecting to the node address.
+3. In the worker login's `authorized_keys`, prefix the contents of `key.pub`
+   with the following options and a space, on the same line. Substitute
+   the manager's actual source address and adjust the Docker path if needed.
+
+   ```text
+   from="<manager-private-IP>",restrict,command="sudo -n /usr/bin/docker system dial-stdio"
+   ```
+
+   The command must run without prompting. Docker access grants root-equivalent
+   control of the worker. Protect the key and any backups containing it.
+
+A persistent app runs one replica pinned to its volume's server. A database
+runs as a local container on its chosen host, outside Swarm scheduling.
+Draining a worker cannot relocate its data. Keep backups off the worker and
+restore to a new instance to move a database. A missing worker or volume
+requires recovery before the app can resume on that server.
 
 ## Updating
 

@@ -165,6 +165,7 @@ type DbInstance struct {
 	UpdatedAt    string
 	PublicPort   int64
 	PublicAllow  string
+	WorkerID     string
 }
 
 type DbOperation struct {
@@ -522,4 +523,9 @@ type VolumeBackup struct {
 	CreatedAt      string
 	FinishedAt     sql.NullString
 	OrgID          string
+}
+
+type VolumeHome struct {
+	Volume string
+	Home   string
 }

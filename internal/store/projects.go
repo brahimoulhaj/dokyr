@@ -582,6 +582,14 @@ func (a App) SwarmEligible() bool { return len(a.Mounts)+len(a.Ports)+len(a.Proc
 func RuntimeKey(id string) string { return "app.runtime." + id }
 
 type AppRuntime struct {
+	Persistent    bool     `json:"persistent"`
+	Locked        bool     `json:"locked"`
+	DesiredHosts  []string `json:"desired_hosts"`
+	Runtime       string   `json:"runtime"`
+	RegistryImage bool     `json:"registry_image"`
+	Service       string   `json:"-"`
+	Hosts         []string `json:"hosts"`
+
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Eligible bool   `json:"eligible"`
@@ -592,8 +600,11 @@ type AppRuntime struct {
 // AppRuntimes keeps the server inventory independent of app credentials and logs.
 func (s *Store) AppRuntimes(ctx context.Context) ([]AppRuntime, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id,p.name || ' / ' || a.name,
- json_array_length(a.mounts)+json_array_length(a.published_ports)+json_array_length(a.processes)=0,
- COALESCE(s.value,'')='swarm',
+ json_array_length(a.mounts)>0,
+ EXISTS(SELECT 1 FROM json_each(a.mounts) m JOIN volume_homes v ON v.volume=json_extract(m.value,'$.source') WHERE json_extract(m.value,'$.type')='volume'),
+ json_array_length(a.published_ports)+json_array_length(a.processes)=0 AND
+ (json_array_length(a.mounts)=0 OR (a.source_type='image' AND NOT EXISTS(SELECT 1 FROM json_each(a.mounts) m WHERE json_extract(m.value,'$.type')!='volume'))),
+ COALESCE(s.value,''),a.source_type='image',COALESCE(d.container_name,''),
  CASE WHEN d.id IS NULL THEN '' WHEN d.container_name LIKE 'swarm-app-%' THEN 'swarm' ELSE 'standalone' END
  FROM apps a JOIN projects p ON p.id=a.project_id
  LEFT JOIN deployments d ON d.id=a.current_deployment_id
@@ -606,10 +617,10 @@ func (s *Store) AppRuntimes(ctx context.Context) ([]AppRuntime, error) {
 	apps := []AppRuntime{}
 	for rows.Next() {
 		var a AppRuntime
-		if err := rows.Scan(&a.ID, &a.Name, &a.Eligible, &a.Swarm, &a.Current); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Persistent, &a.Locked, &a.Eligible, &a.Runtime, &a.RegistryImage, &a.Service, &a.Current); err != nil {
 			return nil, err
 		}
-		a.Swarm = a.Eligible && a.Swarm
+		a.Swarm = a.Eligible && a.Runtime != "" && a.Runtime != "standalone"
 		apps = append(apps, a)
 	}
 	return apps, rows.Err()

@@ -1,3 +1,4 @@
+import { DatabaseHost } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -61,7 +62,7 @@ export function DatabasePage() {
           <Detail label={t.databases.database}>{d.database_name}</Detail><Detail label={t.databases.username}>{d.username}</Detail>
           <Detail label={t.databases.host}>{d.host}</Detail><Detail label={t.databases.runtime}><DatabaseStatus value={d.runtime} /></Detail>
           <Detail label={t.databases.cpu}>{d.cpu_limit || t.databases.unlimited}</Detail><Detail label={t.databases.memory}>{d.memory_mb || t.databases.unlimited}</Detail>
-          <Detail label={t.databases.volume}>{d.volume}</Detail>
+          <Detail label={t.databases.volume}>{d.volume} <DatabaseHost worker={d.worker_id} /></Detail>
         </dl></Panel>
         <p className="text-xs text-muted">{t.databases.privateHint}</p>
       </>}

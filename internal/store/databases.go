@@ -13,6 +13,7 @@ import (
 // DBInstance contains no credentials. Passwords are read separately and encrypted
 // with the same panel key as app environments.
 type DBInstance struct {
+	WorkerID     string    `json:"worker_id,omitempty"`
 	ID           string    `json:"id"`
 	ProjectID    string    `json:"project_id"`
 	Name         string    `json:"name"`
@@ -33,13 +34,13 @@ type DBInstance struct {
 }
 
 const dbInstanceCols = `id, project_id, name, engine, version, database_name, username,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow`
+ cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id`
 
 func scanDBInstance(row scanner) (DBInstance, error) {
 	var d DBInstance
 	var created, updated string
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Engine, &d.Version, &d.DatabaseName, &d.Username,
-		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow)
+		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -57,9 +58,9 @@ func (s *Store) CreateDBInstance(ctx context.Context, in DBInstance, credentials
 	}
 	did, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO db_instances
- (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
-		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts)
+ (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at, worker_id)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
+		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts, in.WorkerID)
 	if err != nil {
 		return DBInstance{}, conflict(err)
 	}

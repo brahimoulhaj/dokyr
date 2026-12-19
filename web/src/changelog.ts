@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.51.0',
+    date: '2026-12-19',
+    changes: {
+      en: [
+        'Manage multiple servers in Settings → Servers. Updating keeps existing standalone apps and databases on their current host. Enabling Swarm is optional.',
+        'Choose separate servers for an app and its database, including WordPress and MariaDB. See where each app runs and keep local volumes pinned to their server.',
+      ],
+      fr: [
+        'Gérez plusieurs serveurs dans les paramètres. Les applications autonomes et les bases existantes restent sur leur serveur après la mise à jour. Swarm reste facultatif.',
+        'Choisissez des serveurs distincts pour une application et sa base, y compris WordPress et MariaDB. Les volumes locaux restent attachés à leur serveur.',
+      ],
+      ar: [
+        'يمكنك إدارة عدة خوادم من الإعدادات. تبقى التطبيقات المستقلة وقواعد البيانات الحالية على خوادمها عند التحديث. تفعيل Swarm اختياري.',
+        'اختر خادمين مختلفين للتطبيق وقاعدة بياناته، بما في ذلك WordPress وMariaDB. تبقى وحدات التخزين المحلية مرتبطة بخادمها.',
+      ],
+      es: [
+        'Administra varios servidores desde los ajustes. Al actualizar, las aplicaciones independientes y las bases de datos existentes permanecen en su servidor. Activar Swarm es opcional.',
+        'Elige servidores distintos para una aplicación y su base de datos, incluidos WordPress y MariaDB. Los volúmenes locales permanecen en su servidor.',
+      ],
+    },
+  },
+  {
     version: '0.50.0',
     date: '2026-12-18',
     changes: {

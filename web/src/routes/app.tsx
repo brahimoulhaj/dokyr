@@ -1,3 +1,4 @@
+import { AppPlacement, nodesKey } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { MountSettings } from '../components/mounts'
@@ -67,6 +68,7 @@ export function AppPage() {
   // A deployment that just finished changes the app (current deployment, state).
   useEffect(() => {
     queryClient.invalidateQueries({ queryKey: appQuery(appId).queryKey, exact: true })
+    if (latest?.status === 'succeeded') queryClient.invalidateQueries({ queryKey: nodesKey })
   }, [latest?.id, latest?.status, appId, queryClient])
 
   // The deployment opened in the list: undefined = the latest (it follows new ones), null = none.
@@ -287,6 +289,7 @@ function Overview({ app, latest, onOpenDeployments }: { app: App; latest?: Deplo
           })}
         </p>
       )}
+      <AppPlacement app={app} />
       <Panel title={t.app.summary}>
         <dl className="grid gap-px bg-line sm:grid-cols-2">
           {app.health && (
@@ -658,6 +661,7 @@ function Settings({ app }: { app: App }) {
         ))}
       </nav>
       <div className="min-w-0 flex-1 space-y-6">
+        {section === 'general' && <AppPlacement app={app} settings />}
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
         {section === 'source' && <SourceSettings key={app.id} app={app} />}
         {section === 'resources' && <ResourceSettings key={app.id} app={app} />}

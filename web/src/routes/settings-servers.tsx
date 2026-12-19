@@ -1,43 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button, ConfirmButton, ErrorNote, Field, Panel, QueryState } from '../components/ui'
 import { Sheet } from '../components/sheet'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
+import { nodesKey, RuntimeRow, useServers, type Availability, type Node } from '../components/app-placement'
 import { useT } from '../lib/i18n'
 
-type Availability = 'active' | 'pause' | 'drain'
-type Node = {
-  id: string
-  version: string
-  hostname: string
-  address: string
-  role: 'manager' | 'worker'
-  state: string
-  availability: Availability
-  cpus: number
-  memory_bytes: number
-  architecture: string
-  engine: string
-}
-
-type RuntimeApp = { id: string; name: string; eligible: boolean; swarm: boolean; current: string }
 type Plan = { containers: number; overlay: string; resume: boolean }
-
-const nodesKey = ['docker', 'nodes'] as const
 
 export function ServersSettings() {
   const t = useT().servers
   const [snapshot, setSnapshot] = useState('')
   const [joining, setJoining] = useState(false)
-  const query = useQuery({
-    queryKey: nodesKey,
-    queryFn: () => api<{ enabled: boolean; nodes: Node[]; apps: RuntimeApp[] | null }>('/docker/nodes'),
-    refetchInterval: 15000,
-  })
+  const query = useServers()
   if (!query.data || query.error) return <QueryState loading={query.isPending} error={query.error} what={t.title} />
   if (!query.data.enabled) return <Migration onSuccess={setSnapshot} />
-  const nodes = query.data.nodes
+  const { nodes, mode, replicas } = query.data
   return (
     <>
       <Panel title={t.title} actions={<Button type="button" onClick={() => setJoining(true)}>{t.add}</Button>}>
@@ -49,7 +28,7 @@ export function ServersSettings() {
       </Panel>
       {snapshot && <p className="break-all text-xs text-muted">{t.snapshot} · <code>{snapshot}</code></p>}
       {query.data.apps && query.data.apps.length > 0 && <Panel title={t.runtimes}>
-        <ul className="divide-y divide-line">{query.data.apps.map(app => <RuntimeRow key={app.id} app={app} />)}</ul>
+        <ul className="divide-y divide-line">{query.data.apps.map(app => <li key={app.id}><RuntimeRow app={app} nodes={nodes} hybrid={mode === "hybrid"} replicas={replicas} /></li>)}</ul>
       </Panel>}
       <Sheet open={joining} onOpenChange={setJoining} title={t.add}>
         <div className="space-y-4 text-sm">
@@ -131,28 +110,4 @@ function Migration({ onSuccess }: { onSuccess: (snapshot: string) => void }) {
       </Button>}
     </div>
   </Panel>
-}
-
-function RuntimeRow({ app }: { app: RuntimeApp }) {
-  const t = useT().servers
-  const client = useQueryClient()
-  const change = useMutation({
-    mutationFn: (runtime: string) => api<void>('/docker/runtime/' + app.id, { method: 'PUT', body: { runtime } }),
-    onSuccess: () => client.invalidateQueries({ queryKey: nodesKey }),
-  })
-  return <li className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-    <div>
-      <strong className="break-all">{app.name}</strong>
-      <p className="text-xs text-muted">{t.current} · {app.current === 'swarm' ? 'Swarm' : app.current ? t.container : '—'}</p>
-      {!app.eligible && <p className="text-xs text-muted">{t.blocked}</p>}
-      {change.error && <ErrorNote>{change.error.message}</ErrorNote>}
-    </div>
-    <label className="flex flex-wrap items-center gap-2 text-xs">{t.next}
-      <select className="border border-line bg-surface p-2" disabled={!app.eligible || change.isPending}
-        value={app.swarm ? 'swarm' : 'standalone'} onChange={e => change.mutate(e.target.value)}>
-        <option value="standalone">{t.container}</option>
-        <option value="swarm">Swarm</option>
-      </select>
-    </label>
-  </li>
 }

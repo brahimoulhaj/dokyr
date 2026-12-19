@@ -1,3 +1,5 @@
+import { ServerPicker, nodesKey, useServers } from './app-placement'
+import { databasesQuery } from '../lib/databases'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
@@ -21,6 +23,10 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const templates = useQuery(templatesQuery)
+  const [runtime, setRuntime] = useState('')
+  const [withDatabase, setWithDatabase] = useState(false)
+  const [worker, setWorker] = useState('')
+  const servers = useServers()
   const [picked, setPicked] = useState('')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
@@ -40,11 +46,16 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   // Lists a panel of another version may leave out.
   const template = found && { ...found, volumes: found.volumes ?? [], variables: found.variables ?? [], services: found.services ?? [] }
 
+  const persistent = !!template && (template.volumes.length > 0 || template.services.some(s => s.volumes.length))
+  const placement = persistent && ['spread', 'swarm'].includes(runtime) ? '' : runtime
+  const provision = withDatabase && !!template?.database
   const create = useMutation({
     mutationFn: (tpl: Template) =>
-      api<{ app: App }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { name: name || tpl.id } }),
+      api<{ app: App }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } }),
     onSuccess: ({ app }) => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
+      queryClient.invalidateQueries({ queryKey: nodesKey })
+      queryClient.invalidateQueries({ queryKey: databasesQuery.queryKey })
       navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id } })
     },
   })
@@ -59,7 +70,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
     { label: t.source.source, value: template && `${t.templates.template} · ${template.name}` },
     { label: t.source.image, value: template?.image, ltr: true },
     { label: t.project.containerPort, value: template && String(template.port), ltr: true },
-    { label: t.databases.title, value: template && (template.database ? t.connectDb.afterCreate(engineNames[template.database.engine] ?? template.database.engine) : t.newApp.none) },
+    { label: t.databases.title, value: template && (template.database ? provision ? (name || template.id) + "-db" : t.connectDb.afterCreate(engineNames[template.database.engine] ?? template.database.engine) : t.newApp.none) },
     { label: t.app.settingsSections.volumes, value: template && (template.volumes.length ? <NameList names={template.volumes.map((v) => v.target)} /> : t.newApp.none) },
     { label: t.app.environment, value: template && (template.variables.length ? <NameList names={template.variables} /> : t.newApp.none) },
     // Only for a template of several apps: the others, as they will be named.
@@ -133,6 +144,14 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
           )}
         </div>
       )}
+      {template && <ServerPicker value={placement} onChange={setRuntime} persistent={persistent} />}
+      {template?.database && servers.data?.enabled && <div className="space-y-3 border border-line p-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={withDatabase} onChange={e => setWithDatabase(e.target.checked)} />
+          {t.connectDb.newTitle(engineNames[template.database.engine] ?? template.database.engine)} · {name || template.id}-db
+        </label>
+        {provision && <ServerPicker database value={worker} onChange={setWorker} />}
+      </div>}
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <FormActions>
         <Button type="submit" disabled={!template || create.isPending}>

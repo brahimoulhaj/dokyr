@@ -220,3 +220,26 @@ func TestAppEnvironmentRoundTrip(t *testing.T) {
 		t.Fatalf("clear: %v", err)
 	}
 }
+
+func TestVolumePlacement(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	a := App{SourceType: SourceImage, Mounts: []AppMount{{Type: "volume", Source: "uploads"}}}
+	if !a.WorkerEligible() {
+		t.Fatal("named volume rejected")
+	}
+	if err := s.ClaimVolume(ctx, "uploads", "worker:a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckHome(ctx, a, "worker:a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"standalone", "swarm", "worker:b"} {
+		if s.CheckHome(ctx, a, target) == nil || s.ClaimVolume(ctx, "uploads", target) == nil {
+			t.Fatalf("allowed move to %s", target)
+		}
+	}
+	a.Mounts[0].Type = "bind"
+	if a.WorkerEligible() {
+		t.Fatal("worker accepted bind mount")
+	}
+}

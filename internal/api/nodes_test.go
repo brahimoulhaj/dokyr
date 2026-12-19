@@ -11,8 +11,12 @@ import (
 
 type testSwarm struct{ calls int }
 
+func (*testSwarm) ServiceHosts(context.Context) (map[string]executor.ServicePlacement, error) {
+	return nil, nil
+}
+
 func (*testSwarm) SwarmNodes(context.Context) ([]executor.SwarmNode, error) {
-	return []executor.SwarmNode{{ID: "worker", Version: "7", Role: "worker", Availability: "active"}}, nil
+	return []executor.SwarmNode{{ID: "aaaaaaaaaaaaaaaaaaaaaaaaa", Version: "7", Role: "worker", State: "ready", Availability: "active"}}, nil
 }
 
 func (s *testSwarm) SetWorkerAvailability(_ context.Context, id, version, state string) error {
@@ -35,7 +39,7 @@ func TestSwarmNodeAccess(t *testing.T) {
 	}
 	e.must(409, "PUT", action, change)
 	sw := &testSwarm{}
-	e.srv.SetSwarm(sw)
+	e.srv.SetSwarm(sw, 1)
 	admin := e.join("admin@example.com", "admin")
 	admin.must(403, "GET", nodes, nil)
 	admin.must(403, "PUT", action, change)
@@ -107,5 +111,24 @@ func TestHybridMigration(t *testing.T) {
 	item := got["apps"].([]any)[0].(map[string]any)
 	if got["mode"] != "hybrid" || item["swarm"] != true || item["current"] != "" {
 		t.Fatal(got)
+	}
+}
+
+func TestSwarmPlacementAccess(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	e.srv.SetSwarm(&testSwarm{}, 1)
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Placement"})["id"].(string)
+	app := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx", "port": 80})
+	target := "/api/docker/runtime/" + app["id"].(string)
+	pin := map[string]any{"runtime": "worker:aaaaaaaaaaaaaaaaaaaaaaaaa"}
+	e.join("admin@example.com", "admin").must(403, "PUT", target, pin)
+	for _, mode := range []string{"standalone", "spread", "worker:unknown"} {
+		e.must(422, "PUT", target, map[string]any{"runtime": mode})
+	}
+	e.must(204, "PUT", target, pin)
+	item := e.must(200, "GET", "/api/docker/nodes", nil)["apps"].([]any)[0].(map[string]any)
+	if item["runtime"] != pin["runtime"] || item["current"] != "" {
+		t.Fatal(item)
 	}
 }

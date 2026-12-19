@@ -114,6 +114,7 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	// Only creation fields are accepted; runtime and credential fields are server-owned.
 	var in struct {
 		ProjectID    string  `json:"project_id"`
+		WorkerID     string  `json:"worker_id"`
 		Name         string  `json:"name"`
 		Engine       string  `json:"engine"`
 		Version      string  `json:"version"`
@@ -125,7 +126,10 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	d, op, err := s.databases.CreateWithOperation(r.Context(), store.DBInstance{ProjectID: in.ProjectID, Name: in.Name,
+	if !s.validDatabaseTarget(w, r, in.WorkerID) {
+		return
+	}
+	d, op, err := s.databases.CreateWithOperation(r.Context(), store.DBInstance{WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name,
 		Engine: in.Engine, Version: in.Version, DatabaseName: in.DatabaseName, Username: in.Username, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 	if s.databaseError(w, err) {
 		return

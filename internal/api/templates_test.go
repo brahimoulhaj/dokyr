@@ -224,4 +224,10 @@ func TestTemplates(t *testing.T) {
 	if hc, _, _ := st.AppHealthCheck(ctx, out["app"].(map[string]any)["id"].(string)); hc.StartPeriod != 180 {
 		t.Fatalf("start period = %d", hc.StartPeriod)
 	}
+
+	out = call("POST", base+"wordpress", map[string]any{"name": "auto", "database": map[string]any{}}, 201)
+	auto, err := st.GetApp(ctx, out["app"].(map[string]any)["id"].(string))
+	if err != nil || auto.Environment["WORDPRESS_DB_HOST"] != "${db.auto-db.HOST}:${db.auto-db.PORT}" {
+		t.Fatalf("WordPress connection = %q, %v", auto.Environment["WORDPRESS_DB_HOST"], err)
+	}
 }

@@ -36,11 +36,12 @@ type Options struct {
 
 // Docker is the Executor for the local Docker daemon.
 type Docker struct {
-	swarm     atomic.Pointer[cluster]
-	migration sync.RWMutex
-	cli       *client.Client
-	network   string
-	prefix    string
+	workerAddr string
+	swarm      atomic.Pointer[cluster]
+	migration  sync.RWMutex
+	cli        *client.Client
+	network    string
+	prefix     string
 }
 
 var _ Executor = (*Docker)(nil)
@@ -83,6 +84,9 @@ func (d *Docker) Ping(ctx context.Context) error {
 }
 
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
+	if d.workerAddr != "" {
+		return nil
+	} // A worker joins the manager overlay on first attachment.
 	result, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
 	if d.cluster().manager != "" && !d.Hybrid() {
 		if err != nil {

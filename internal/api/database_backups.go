@@ -108,6 +108,7 @@ func (s *Server) handleRestoreInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		BackupID  string  `json:"backup_id"`
+		WorkerID  string  `json:"worker_id"`
 		ProjectID string  `json:"project_id"`
 		Name      string  `json:"name"`
 		CPULimit  float64 `json:"cpu_limit"`
@@ -122,7 +123,10 @@ func (s *Server) handleRestoreInstance(w http.ResponseWriter, r *http.Request) {
 			in.ProjectID, in.CPULimit, in.MemoryMB = d.ProjectID, d.CPULimit, d.MemoryMB
 		}
 	}
-	d, op, e := s.databases.RestoreInstance(r.Context(), source, in.BackupID, store.DBInstance{ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
+	if !s.validDatabaseTarget(w, r, in.WorkerID) {
+		return
+	}
+	d, op, e := s.databases.RestoreInstance(r.Context(), source, in.BackupID, store.DBInstance{WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 	if s.databaseError(w, e) {
 		return
 	}

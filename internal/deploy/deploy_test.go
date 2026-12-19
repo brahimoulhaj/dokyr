@@ -1872,3 +1872,29 @@ func TestHybridDeploymentOptInAndBack(t *testing.T) {
 		}
 	}
 }
+
+func TestRemotePlacementUsesReplicaProbes(t *testing.T) {
+	for _, hybrid := range []bool{true, false} {
+		e := newEnv(t)
+		e.svc.opts.Hybrid = func() bool { return hybrid }
+		if !hybrid {
+			e.svc.opts.SwarmReplicas = 3
+		}
+		e.svc.opts.Dial = func(context.Context, string, string) (net.Conn, error) {
+			a, b := net.Pipe()
+			b.Close()
+			return a, nil
+		}
+		if err := e.st.SetSetting(t.Context(), store.RuntimeKey(e.app.ID), "spread"); err != nil {
+			t.Fatal(err)
+		}
+		dep := e.deploy()
+		if dep.Status != store.DeploySucceeded {
+			t.Fatal(dep.Error)
+		}
+		spec := e.ex.Specs[0]
+		if spec.Placement != "spread" || spec.Replicas != max(2, e.svc.opts.SwarmReplicas) {
+			t.Fatal(spec.Placement, spec.Replicas)
+		}
+	}
+}

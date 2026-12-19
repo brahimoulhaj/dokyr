@@ -1,3 +1,4 @@
+import { ServerBadges, useServers } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
@@ -126,6 +127,7 @@ type BulkAction = 'deploy' | 'start' | 'stop' | 'restart' | 'delete'
 
 /** The project's apps, with checkboxes to act on several at once. */
 function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; routes: Route[] }) {
+  const servers = useServers()
   const t = useT()
   const can = useCan()
   const queryClient = useQueryClient()
@@ -227,7 +229,7 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
       </label>
       <ul className="divide-y divide-line">
         {apps.map((a) => (
-          <AppRow key={a.id} app={a} routes={routes.filter((r) => r.app_id === a.id)} picked={picked.has(a.id)} onPick={(on) => toggle(a.id, on)} />
+          <AppRow servers={servers.error ? undefined : servers.data} key={a.id} app={a} routes={routes.filter((r) => r.app_id === a.id)} picked={picked.has(a.id)} onPick={(on) => toggle(a.id, on)} />
         ))}
       </ul>
 
@@ -293,7 +295,7 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
 }
 
 /** One app in the list. It asks for the app on its own to learn what the container is doing. */
-function AppRow({ app, routes, picked, onPick }: { app: App; routes: Route[]; picked: boolean; onPick: (on: boolean) => void }) {
+function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<typeof useServers>['data']; app: App; routes: Route[]; picked: boolean; onPick: (on: boolean) => void }) {
   const live = useQuery({ ...appQuery(app.id), refetchInterval: poll(10_000) })
   const t = useT()
   const status = appStatus(live.data ?? app, false)
@@ -308,7 +310,10 @@ function AppRow({ app, routes, picked, onPick }: { app: App; routes: Route[]; pi
         className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 hover:bg-raised"
       >
         <span className="min-w-0">
-          <span className="block truncate text-sm">{app.name}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm">{app.name}</span>
+            <ServerBadges data={servers} id={app.id} />
+          </span>
           <span className="block truncate text-xs text-muted">
             <span dir="ltr">{appSource(app)}</span> · {t.project.port(app.port)}
           </span>

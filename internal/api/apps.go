@@ -442,6 +442,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 // appFields is the JSON of the settable app fields. Every field is optional: a create
 // starts from defaults, an update from the app as it is.
 type appFields struct {
+	Runtime     string              `json:"runtime"`
 	Mounts      *[]store.AppMount   `json:"mounts"`
 	Processes   *[]store.AppProcess `json:"processes"`
 	Environment *map[string]string  `json:"environment"`
@@ -702,6 +703,10 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.store.CreateApp(r.Context(), r.PathValue("id"), input)
 	if s.storeError(w, "create app", err, "an app with this name already exists in the project") {
+		return
+	}
+	if !s.initialPlacement(w, r, a, in.Runtime) {
+		_ = s.store.DeleteApp(context.WithoutCancel(r.Context()), a.ID)
 		return
 	}
 	detail := a.Image

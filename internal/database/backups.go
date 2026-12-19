@@ -205,8 +205,12 @@ func (s *Service) backupOperation(ctx context.Context, op store.DBOperation) err
 		return errors.New("The S3 connection is unavailable")
 	}
 	name := p["name"]
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return hostErr
+	}
 	run := func(db, sql string) error {
-		return s.ex.Exec(ctx, ContainerName(d.ID), adminCommand(d, credentials, db, sql))
+		return host.Exec(ctx, ContainerName(d.ID), adminCommand(d, credentials, db, sql))
 	}
 	// Validate the whole download before creating the database it goes into.
 	spool, e := spoolBackup(ctx, objects, b.ObjectKey)
@@ -284,7 +288,11 @@ func (s *Service) DeleteOrphanBackup(ctx context.Context, backupID string) (stor
 
 // uploadDump streams one dump through gzip to S3 without buffering it in memory.
 func (s *Service) uploadDump(ctx context.Context, objects BackupObjects, key string, d store.DBInstance, cmd executor.Command) (int64, error) {
-	stream, ok := s.ex.(executor.StreamExecutor)
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return 0, hostErr
+	}
+	stream, ok := host.(executor.StreamExecutor)
 	if !ok {
 		return 0, errors.New("Streaming database commands are unavailable")
 	}
@@ -351,7 +359,11 @@ func spoolBackup(ctx context.Context, objects BackupObjects, key string) (*os.Fi
 
 // loadSpool feeds a validated dump into one database as the administrator.
 func (s *Service) loadSpool(ctx context.Context, d store.DBInstance, credentials map[string]string, name string, f io.Reader) error {
-	stream, ok := s.ex.(executor.StreamExecutor)
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return hostErr
+	}
+	stream, ok := host.(executor.StreamExecutor)
 	if !ok {
 		return errors.New("Streaming database commands are unavailable")
 	}

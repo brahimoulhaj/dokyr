@@ -129,7 +129,7 @@ CREATE TABLE db_instances (
     status TEXT NOT NULL DEFAULT 'provisioning',
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '',
     UNIQUE(project_id, name)
 );
 
@@ -475,6 +475,11 @@ CREATE TABLE volume_backups (
     created_at       TEXT NOT NULL,
     finished_at      TEXT
 , org_id TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE volume_homes (
+    volume TEXT PRIMARY KEY,
+    home TEXT NOT NULL
+);
 
 CREATE INDEX alert_rules_event ON alert_rules(event);
 

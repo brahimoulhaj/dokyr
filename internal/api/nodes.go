@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"panel/internal/executor"
@@ -11,11 +12,15 @@ import (
 )
 
 type SwarmManager interface {
+	ServiceHosts(context.Context) (map[string]executor.ServicePlacement, error)
 	SwarmNodes(context.Context) ([]executor.SwarmNode, error)
 	SetWorkerAvailability(ctx context.Context, id, version, availability string) error
 }
 
-func (s *Server) SetSwarm(manager SwarmManager) { s.swarm = manager }
+func (s *Server) SetSwarm(manager SwarmManager, replicas int) {
+	s.swarm = manager
+	s.swarmReplicas = replicas
+}
 
 func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -32,15 +37,35 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var apps []store.AppRuntime
-	if manager != nil && s.mode() == "hybrid" {
+	if manager != nil {
 		var err error
 		apps, err = s.store.AppRuntimes(r.Context())
 		if err != nil {
 			s.internal(w, "list app runtimes", err)
 			return
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		hosts, err := manager.ServiceHosts(ctx)
+		if err != nil {
+			writeError(w, 503, "swarm_unavailable", "Cannot read Swarm nodes")
+			return
+		}
+		for i := range apps {
+			a := &apps[i]
+			a.Hosts = hosts[a.Service].Running
+			a.DesiredHosts = hosts[a.Service].Desired
+			if !a.Eligible || a.Persistent && !strings.HasPrefix(a.Runtime, "worker:") {
+				a.Runtime = "standalone"
+			} else if s.mode() == "swarm" && (a.Runtime == "" || a.Runtime == "standalone") {
+				a.Runtime = "swarm"
+				a.Swarm = true
+			} else if a.Runtime == "" {
+				a.Runtime = "standalone"
+			}
+		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": manager != nil, "nodes": nodes, "apps": apps, "mode": s.mode()})
+	writeJSON(w, 200, map[string]any{"enabled": manager != nil, "nodes": nodes, "apps": apps, "replicas": max(1, s.swarmReplicas), "mode": s.mode()})
 }
 
 func (s *Server) handleNodeAvailability(w http.ResponseWriter, r *http.Request) {

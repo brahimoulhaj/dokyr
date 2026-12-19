@@ -1,3 +1,4 @@
+import { ServerPicker } from './app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -28,6 +29,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
   const [restoring, setRestoring] = useState<Backup | null>(null)
   const [database, setDatabase] = useState(WHOLE_INSTANCE)
   const [connection, setConnection] = useState('')
+  const [worker, setWorker] = useState('')
   const [name, setName] = useState('')
   const ready = d.status === 'running' && d.runtime === 'running' && d.desired_state === 'running'
   const selectedStorage = connection || storage.data?.[0]?.id || ''
@@ -42,7 +44,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
   })
   // A whole-instance backup restores into a brand-new instance in the same project.
   const restoreInstance = useMutation({
-    mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>(`/databases/${d.id}/restore-instance`, { method: 'POST', body: { backup_id: restoring?.id, name, project_id: d.project_id, cpu_limit: d.cpu_limit, memory_mb: d.memory_mb } }), t.operationRunning.create(name)),
+    mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>(`/databases/${d.id}/restore-instance`, { method: 'POST', body: { backup_id: restoring?.id, name, worker_id: worker, project_id: d.project_id, cpu_limit: d.cpu_limit, memory_mb: d.memory_mb } }), t.operationRunning.create(name)),
     onSuccess: (created) => {
       setRestoring(null)
       qc.invalidateQueries({ queryKey: databasesQuery.queryKey })
@@ -95,6 +97,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
         {instanceRestore
           ? <Field name="restore-instance-name" autoFocus label={t.newInstanceName} value={name} onChange={(e) => setName(e.target.value)} pattern="[a-z][a-z0-9\-]*" maxLength={48} required />
           : <Field name="restore-name" autoFocus label={t.newDatabase} value={name} onChange={(e) => setName(e.target.value)} pattern="[a-z][a-z0-9_]*" maxLength={48} required />}
+        {instanceRestore && <ServerPicker database value={worker} onChange={setWorker} />}
         {restoreMutation.error && <ErrorNote>{restoreMutation.error.message}</ErrorNote>}
         <SheetActions><Button disabled={busy || (!instanceRestore && !ready) || restoreMutation.isPending || !name}>{instanceRestore ? t.restoreInstance : t.restoreBackup}</Button></SheetActions>
       </form>

@@ -384,7 +384,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	deployer := deploy.New(ctx, deploy.Options{
+	workers := &executor.Workers{Manager: ex, Dir: filepath.Join(cfg.DataDir, "workers")}
+	defer workers.Close()
+	deployer := deploy.New(ctx, deploy.Options{Workers: workers,
 		SwarmReplicas: cfg.SwarmReplicas, Hybrid: ex.Hybrid,
 		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
@@ -406,6 +408,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		log.Info("multi-tenant: the server's own settings, shell and jobs are for platform admins only")
 	}
 	databases := database.New(ctx, st, ex)
+	databases.Workers = workers
 	if !inContainer() {
 		databases.AdminerPort = 18081
 	}
@@ -428,7 +431,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 		log.Warn("volume backups interrupted by the restart", "count", n)
 	}
 	// The proxy's image is on every server already and has the sh, tar and find the helper needs.
-	apiSrv.SetVolumeBackups(volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)))
+	volumes := volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st))
+	volumes.Workers = workers
+	apiSrv.SetVolumeBackups(volumes)
 	apiSrv.SetDatabases(databases)
 	apiSrv.SetMail(mailServer)
 	apiSrv.SetPowerDNS(powerdns.New(ex, brand.Slug+"-powerdns", filepath.Join(cfg.DataDir, "powerdns.key")))
@@ -453,11 +458,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 	go dockerMetrics.Run(ctx)
 	apiSrv.SetDockerMetrics(dockerMetrics)
 	if cfg.Swarm {
-		apiSrv.SetSwarm(ex)
+		apiSrv.SetSwarm(ex, cfg.SwarmReplicas)
 	} else {
 		apiSrv.SetMigration(ex, cfg.DataDir)
 	}
-	sampler := containermetrics.New(st, ex, log)
+	sampler := containermetrics.New(st, database.MetricsHost{Docker: ex, Databases: databases}, log)
 	// A database's public-port gate shares its resource ID; only the engine container counts.
 	sampler.Include = func(c executor.Container) bool {
 		return c.Kind != executor.KindDatabase || c.Name == database.ContainerName(c.ResourceID)

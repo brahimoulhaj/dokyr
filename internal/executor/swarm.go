@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
 )
@@ -73,22 +74,38 @@ func (d *Docker) isService(name string) bool {
 // Keep identity labels on the service only. Task containers are disposable and
 // must never be independently adopted or removed by deployment cleanup.
 func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string) (string, error) {
-	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Mounts)+len(s.Ports)+len(s.ExtraHosts) > 0 {
+	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Ports)+len(s.ExtraHosts) > 0 {
 		return "", errors.New("unsupported Swarm workload")
 	}
+	var mounts []mount.Mount
+	for _, m := range s.Mounts {
+		if m.Volume == "" || m.Source != "" || m.SubPath != "" || m.VolumeFile || s.Replicas != 1 || !strings.HasPrefix(s.Placement, "worker:") {
+			return "", errors.New("persistent services require one pinned worker and named volumes")
+		}
+		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})
+	}
 	labels[d.prefix+".replicas"] = strconv.Itoa(s.Replicas)
+	placement := &swarm.Placement{Constraints: []string{"node.id==" + d.cluster().manager}}
+	var auth string
+	if s.Placement != "" {
+		var err error
+		placement, s.Image, auth, err = d.remoteSpec(ctx, s)
+		if err != nil {
+			return "", err
+		}
+	}
 	zero := uint64(0)
 	spec := swarm.ServiceSpec{
 		Annotations: swarm.Annotations{Name: s.Name, Labels: labels},
 		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
 		TaskTemplate: swarm.TaskSpec{
-			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command},
+			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, Mounts: mounts},
 			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.cluster().network, Aliases: s.Aliases}},
-			Placement:     &swarm.Placement{Constraints: []string{"node.id==" + d.cluster().manager}},
+			Placement:     placement,
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
 	}
-	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec})
+	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec, EncodedRegistryAuth: auth})
 	if err != nil {
 		return "", err
 	}
@@ -227,11 +244,11 @@ func (d *Docker) runningTask(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	for _, t := range tasks.Items {
-		if t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil {
+		if t.NodeID == d.cluster().manager && t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil {
 			return t.Status.ContainerStatus.ContainerID, nil
 		}
 	}
-	return "", ErrNotFound
+	return "", errors.New("this operation requires a running replica on the manager")
 }
 
 // ProbeTargets bypasses the service VIP so a healthy replica cannot mask a bad one.

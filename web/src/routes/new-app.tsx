@@ -1,3 +1,4 @@
+import { ServerPicker, nodesKey } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
@@ -42,6 +43,7 @@ export function NewAppPage() {
 function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [runtime, setRuntime] = useState('')
   const [name, setName] = useState('')
   const [source, setSource] = useState(sourceForm())
   const [port, setPort] = useState('80')
@@ -56,7 +58,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
     mutationFn: async (environment: Record<string, string>) => {
       const app = await api<App>(`/projects/${projectId}/apps`, {
         method: 'POST',
-        body: { name, port: Number(port), ...sourceInput(source), environment, cpu_limit: Number(limits.cpu) || 0, memory_limit_mb: Number(limits.memory) || 0 },
+        body: { name, runtime: source.source_type === 'image' ? runtime : '', port: Number(port), ...sourceInput(source), environment, cpu_limit: Number(limits.cpu) || 0, memory_limit_mb: Number(limits.memory) || 0 },
       })
       // The app exists either way; a refused address is fixed on its Routing tab.
       const routed = !address || await withToast(() => api<Route>('/routes', { method: 'POST', body: { hostname: address, app_id: app.id } }),
@@ -64,6 +66,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
       return { app, routed }
     },
     onSuccess: ({ app, routed }) => {
+      queryClient.invalidateQueries({ queryKey: nodesKey })
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       queryClient.invalidateQueries({ queryKey: routesQuery.queryKey })
       navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id }, search: routed ? {} : { tab: 'routing' } })
@@ -139,6 +142,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
         <Field label={t.project.containerPort} name="port" type="number" required min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
       </div>
       <SourceFields form={source} onChange={setSource} onOther={setOther} />
+      {image && <ServerPicker value={runtime} onChange={setRuntime} />}
       <Field label={`${t.routing.address} (${t.common.optional})`} name="address" dir="ltr" placeholder="shop.example.com"
         hint={t.routing.newAppHint} value={address} onChange={(e) => setAddress(e.target.value.trim())} autoComplete="off" autoCapitalize="none" spellCheck={false} />
       <details className="group border border-line" open={!!envError || undefined}>

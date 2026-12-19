@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"panel/internal/account"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"panel/internal/executor"
@@ -96,7 +98,8 @@ func (s *Server) handleMigration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
-	if s.mode() != "hybrid" {
+	manager := s.manager()
+	if manager == nil {
 		writeError(w, 409, "hybrid_required", "Enable hybrid mode first")
 		return
 	}
@@ -107,12 +110,15 @@ func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if err := s.store.InOrg(ctx, store.KindApp, r.PathValue("id")); err != nil {
+		s.outOfScope(w, err)
+		return
+	}
 	a, err := s.store.GetApp(ctx, r.PathValue("id"))
 	if s.storeError(w, "get app", err, "") {
 		return
 	}
-	if in.Runtime != "standalone" && (in.Runtime != "swarm" || !a.SwarmEligible()) {
-		invalid(w, "Choose a supported runtime for this app")
+	if !s.validPlacement(w, r, a, in.Runtime) {
 		return
 	}
 	if err := s.store.SetSetting(ctx, store.RuntimeKey(a.ID), in.Runtime); err != nil {
@@ -121,4 +127,81 @@ func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "app.runtime", "app", a.ID, a.Name, in.Runtime)
 	w.WriteHeader(204)
+}
+
+func (s *Server) validPlacement(w http.ResponseWriter, r *http.Request, a store.App, target string) bool {
+	ctx := r.Context()
+	user := userFrom(ctx)
+	if tokenFrom(ctx) != nil || !user.PlatformAdmin || user.Role != account.RoleOwner {
+		writeError(w, 403, "forbidden", "only the server's owner can do this")
+		return false
+	}
+	manager := s.manager()
+	if manager == nil {
+		writeError(w, 409, "swarm_disabled", "Swarm is disabled")
+		return false
+	}
+	valid := target == "standalone" && (s.mode() == "hybrid" || len(a.Mounts) > 0) || target == "swarm" && a.SwarmEligible()
+	if !valid && a.WorkerEligible() && (a.SwarmEligible() || strings.HasPrefix(target, "worker:")) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		nodes, err := manager.SwarmNodes(ctx)
+		if err != nil {
+			writeError(w, 503, "swarm_unavailable", "Cannot read Swarm nodes")
+			return false
+		}
+		_, err = executor.Placement(nodes, target, max(2, s.swarmReplicas))
+		valid = err == nil
+	}
+	if !valid {
+		invalid(w, "Choose a supported runtime for this app")
+		return false
+	}
+
+	if err := s.store.CheckHome(ctx, a, target); err != nil {
+		invalid(w, err.Error())
+		return false
+	}
+	if len(a.Mounts) > 0 && strings.HasPrefix(target, "worker:") {
+		if !s.checkWorker(w, r, strings.TrimPrefix(target, "worker:")) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) checkWorker(w http.ResponseWriter, r *http.Request, id string) bool {
+	if id == "" {
+		return true
+	}
+	if s.databases == nil {
+		writeError(w, 503, "swarm_unavailable", "Cannot read Swarm nodes")
+		return false
+	}
+	if _, err := s.databases.Workers.Host(r.Context(), id); err != nil {
+		writeError(w, 409, "worker_unavailable", err.Error())
+		return false
+	}
+	return true
+}
+
+func (s *Server) validDatabaseTarget(w http.ResponseWriter, r *http.Request, id string) bool {
+	if id == "" {
+		return true
+	}
+	return s.validPlacement(w, r, store.App{SourceType: store.SourceImage}, "worker:"+id) && s.checkWorker(w, r, id)
+}
+
+func (s *Server) initialPlacement(w http.ResponseWriter, r *http.Request, a store.App, target string) bool {
+	if target == "" {
+		return true
+	}
+	if !s.validPlacement(w, r, a, target) {
+		return false
+	}
+	if err := s.store.SetSetting(r.Context(), store.RuntimeKey(a.ID), target); err != nil {
+		s.internal(w, "set placement", err)
+		return false
+	}
+	return true
 }
