@@ -486,8 +486,10 @@ func TestBuildMemoryCapEnforced(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a 400 MB step passed a 256 MB cap:\n%s", strings.Join(lines, "\n"))
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "cannot allocate memory") && !strings.Contains(strings.Join(lines, "\n"), "Killed") {
-		t.Errorf("not killed by the cap: %v\n%s", err, strings.Join(lines, "\n"))
+	// BuildKit can report SIGKILL as 128 + 9 without printing "Killed".
+	log := strings.Join(lines, "\n")
+	if !strings.Contains(log, "cannot allocate memory") && !strings.Contains(log, "Killed") && !strings.Contains(log, "exit code: 137") {
+		t.Errorf("not killed by the cap: %v\n%s", err, log)
 	}
 }
 
