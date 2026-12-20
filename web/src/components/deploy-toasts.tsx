@@ -15,6 +15,7 @@ import { useTheme } from '../lib/theme'
 import { takeUpdated } from '../lib/toasts'
 import { Button } from './ui'
 import type { DatabaseOperation } from '../lib/databases'
+import { agentOperationTitle, type AgentOperation } from '../lib/agents'
 import { databaseOperationActive } from '../lib/database-operations'
 import { poll } from '../lib/live'
 import { MailOperationCard, type MailOperation } from './mail-operation'
@@ -35,9 +36,11 @@ const endedMs: Partial<Record<Deployment['status'], number>> = { succeeded: 8_00
  * failure when its deployment ends and the others stay where they are. It follows the same
  * list the overview alert polls, so an end is noticed within one poll.
  */
-export function DeployToasts({ databaseOperations, onDismissDatabase, mailOperation, onDismissMail }: {
+export function DeployToasts({ databaseOperations, onDismissDatabase, agentOperations = [], onDismissAgent, mailOperation, onDismissMail }: {
   databaseOperations: DatabaseOperation[]
   onDismissDatabase: (id: string) => void
+  agentOperations?: AgentOperation[]
+  onDismissAgent?: (id: string) => void
   mailOperation: MailOperation | null
   onDismissMail: (id: string) => void
 }) {
@@ -92,6 +95,9 @@ export function DeployToasts({ databaseOperations, onDismissDatabase, mailOperat
         onCancel={(d, anchor) => setConfirm({ d, anchor })}
         databaseOperations={databaseOperations}
         onDismissDatabase={onDismissDatabase}
+        agentOperations={agentOperations}
+        onDismissAgent={onDismissAgent ?? (() => undefined)}
+        onViewAgent={(op) => navigate({ to: '/agents/$agentId', params: { agentId: op.agent_id } })}
         mailOperation={mailOperation}
         onDismissMail={onDismissMail}
         onViewMail={() => navigate({ to: '/mail', search: { tab: 'server' } })}
@@ -120,6 +126,9 @@ function DeployStack({
   databaseOperations,
   onDismissDatabase,
   onViewDatabase,
+  agentOperations,
+  onDismissAgent,
+  onViewAgent,
   mailOperation,
   onDismissMail,
   onViewMail,
@@ -132,6 +141,9 @@ function DeployStack({
   databaseOperations: DatabaseOperation[]
   onDismissDatabase: (id: string) => void
   onViewDatabase: (op: DatabaseOperation) => void
+  agentOperations: AgentOperation[]
+  onDismissAgent: (id: string) => void
+  onViewAgent: (op: AgentOperation) => void
   mailOperation: MailOperation | null
   onDismissMail: (id: string) => void
   onViewMail: () => void
@@ -148,6 +160,7 @@ function DeployStack({
     ...active.map((d) => ({ kind: 'deployment' as const, d, end: null as Deployment | null })),
     ...ended.filter((e) => !active.some((d) => d.id === e.d.id)).map((e) => ({ kind: 'deployment' as const, d: e.d, end: e.done })),
     ...databaseOperations.map((op) => ({ kind: 'database' as const, op })),
+    ...agentOperations.map((op) => ({ kind: 'agent' as const, op })),
     ...(mailOperation ? [{ kind: 'mail' as const, op: mailOperation }] : []),
   ].sort((a, b) => startedAt(a).localeCompare(startedAt(b)))
   const logs = owner && showDNS && <PowerDNSLogs initial="provisioning" onClose={() => setShowDNS(false)} />
@@ -169,6 +182,7 @@ function DeployStack({
           return <ServiceOperationCard key={op.id} op={op} title={title} onView={() => setShowDNS(true)} onDismiss={dns.dismiss} />
         }
         if (card.kind === 'database') return <DatabaseOperationCard key={card.op.id} op={card.op} onView={onViewDatabase} onDismiss={onDismissDatabase} />
+        if (card.kind === 'agent') return <ServiceOperationCard key={`agent-${card.op.id}`} op={card.op} title={agentOperationTitle(card.op)} onView={() => onViewAgent(card.op)} onDismiss={onDismissAgent} />
         if (card.kind === 'mail') return <MailOperationCard key={`mail-${card.op.id}`} op={card.op} onView={onViewMail} onDismiss={onDismissMail} />
         const { d, end } = card
         const running = !end && d.status === 'running'
@@ -237,7 +251,7 @@ function DeployStack({
   )
 }
 
-function startedAt(card: { kind: 'deployment'; d: ActiveDeployment } | { kind: 'database'; op: DatabaseOperation } | { kind: 'mail'; op: MailOperation } | { kind: 'powerdns'; op: DNSOperation }) {
+function startedAt(card: { kind: 'deployment'; d: ActiveDeployment } | { kind: 'database'; op: DatabaseOperation } | { kind: 'agent'; op: AgentOperation } | { kind: 'mail'; op: MailOperation } | { kind: 'powerdns'; op: DNSOperation }) {
   return card.kind === 'deployment' ? card.d.created_at : card.kind === 'database' ? card.op.created_at : card.op.started_at
 }
 

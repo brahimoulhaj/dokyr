@@ -87,7 +87,7 @@ func (s *Sampler) Sample(ctx context.Context) error {
 	}
 	var picked []executor.Container
 	for _, c := range list {
-		if !c.Running || c.ResourceID == "" || (c.Kind != executor.KindApp && c.Kind != executor.KindDatabase) {
+		if !c.Running || c.ResourceID == "" || (c.Kind != executor.KindApp && c.Kind != executor.KindDatabase && c.Kind != executor.KindAgent) {
 			continue
 		}
 		if s.Include != nil && !s.Include(c) {

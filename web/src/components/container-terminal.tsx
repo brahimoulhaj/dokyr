@@ -10,7 +10,17 @@ import { Button, cx } from './ui'
 type State = 'ready' | 'connecting' | 'connected' | 'disconnected'
 const TAB_IDLE_TIMEOUT = 2 * 60 * 1000
 
-export default function ContainerTerminal({ app, visible }: { app: App; visible: boolean }) {
+type TerminalProps =
+  | { app: App; visible: boolean; targetId?: never; targetName?: never; endpoint?: never; available?: never }
+  | { app?: never; targetId: string; targetName: string; endpoint: string; available: boolean; visible: boolean }
+
+export default function ContainerTerminal(props: TerminalProps) {
+  const { visible } = props
+  const targetId = props.app ? props.app.id : props.targetId
+  const targetName = props.app ? props.app.name : props.targetName
+  const instanceKey = props.app ? props.app.current_deployment_id : props.targetId
+  const endpoint = props.app ? `/api/apps/${props.app.id}/terminal` : props.endpoint
+  const available = props.app ? (!!props.app.current_deployment_id && props.app.runtime_state === 'running') : props.available
   const t = useT().terminal
   const theme = useTheme()
   const host = useRef<HTMLDivElement>(null)
@@ -27,7 +37,6 @@ export default function ContainerTerminal({ app, visible }: { app: App; visible:
   const [message, setMessage] = useState('')
   const text = useRef(t)
   text.current = t
-  const available = !!app.current_deployment_id && app.runtime_state === 'running'
   const active = state === 'connecting' || state === 'connected'
 
   function send(value: object) {
@@ -48,7 +57,7 @@ export default function ContainerTerminal({ app, visible }: { app: App; visible:
     fit.current?.fit()
     setMessage('')
     setState('connecting')
-    const url = new URL(`/api/apps/${app.id}/terminal`, window.location.href)
+    const url = new URL(endpoint, window.location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     url.search = new URLSearchParams({ shell, cols: String(terminal.cols), rows: String(terminal.rows) }).toString()
     const ws = new WebSocket(url)
@@ -129,7 +138,7 @@ export default function ContainerTerminal({ app, visible }: { app: App; visible:
       observer.disconnect(); input.dispose(); resized.dispose(); terminal.dispose()
       term.current = null; fit.current = null
     }
-  }, [app.id])
+  }, [targetId])
 
   // Keep the PTY and scrollback mounted while browsing the other app tabs.
   // Polling app data must not extend the grace period; only returning here resets it.
@@ -166,13 +175,13 @@ export default function ContainerTerminal({ app, visible }: { app: App; visible:
     }
   }, [theme])
 
-  const deployment = useRef(app.current_deployment_id)
+  const deployment = useRef(instanceKey)
   useEffect(() => {
-    if (deployment.current !== app.current_deployment_id || !available) {
+    if (deployment.current !== instanceKey || !available) {
       if (socket.current) { disconnect(); setMessage(text.current.changed) }
-      deployment.current = app.current_deployment_id
+      deployment.current = instanceKey
     }
-  }, [app.current_deployment_id, available])
+  }, [instanceKey, available])
 
   useEffect(() => {
     if (!expanded || !visible) return
@@ -187,7 +196,7 @@ export default function ContainerTerminal({ app, visible }: { app: App; visible:
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-3 py-2">
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden className="font-mono text-base text-accent">&gt;_</span>
-        <span className="truncate text-xs font-medium" dir="ltr">{app.name}</span>
+        <span className="truncate text-xs font-medium" dir="ltr">{targetName}</span>
         <span className="flex items-center gap-1.5 text-xs text-muted" role="status"><span className={cx('size-1.5 rounded-full', state === 'connected' ? 'bg-accent' : state === 'connecting' ? 'animate-pulse bg-warn' : 'bg-muted')} />{t[state]}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">

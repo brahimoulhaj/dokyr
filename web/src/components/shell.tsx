@@ -17,6 +17,7 @@ import { UpdateCheck } from './update-check'
 import { WhatsNew } from './whats-new'
 import { Badge, cx } from './ui'
 import { useDatabaseOperations } from '../lib/database-operations'
+import { useAgentOperations } from '../lib/agents'
 import { useMailOperation } from './mail-operation'
 import { useCan } from '../lib/roles'
 import { CommandPalette } from './command-palette'
@@ -31,6 +32,7 @@ export function Shell() {
   const { data: me } = useSuspenseQuery(meQuery)
   const updates = useQuery(updatesQuery)
   const databaseOperations = useDatabaseOperations()
+  const agentOperations = useAgentOperations()
   useLiveChanges()
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
@@ -110,7 +112,7 @@ export function Shell() {
                 {terminal !== 'closed' && <span aria-hidden className="absolute end-1 top-1 size-1.5 rounded-full bg-accent" />}
               </button>
             )}
-            <QueueMenu databaseOperations={databaseOperations.operations} />
+            <QueueMenu databaseOperations={databaseOperations.operations} agentOperations={agentOperations.operations} />
             <LanguagePicker />
             {me && <UserMenu user={me} onPickTheme={() => setPicking(true)} />}
           </div>
@@ -133,6 +135,7 @@ export function Shell() {
         </div>
       </div>
       <DeployToasts databaseOperations={databaseOperations.operations} onDismissDatabase={databaseOperations.dismiss}
+        agentOperations={agentOperations.operations} onDismissAgent={agentOperations.dismiss}
         mailOperation={mailOperation.operation} onDismissMail={mailOperation.dismiss} />
       {unlock && (
         <PasswordConfirmDialog

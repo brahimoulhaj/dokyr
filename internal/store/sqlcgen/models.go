@@ -8,6 +8,40 @@ import (
 	"database/sql"
 )
 
+type AgentInstance struct {
+	ID           string
+	OrgID        string
+	Name         string
+	Engine       string
+	Version      string
+	Config       string
+	Secrets      string
+	CpuLimit     float64
+	MemoryMb     int64
+	DesiredState string
+	Status       string
+	Error        string
+	CreatedAt    string
+	UpdatedAt    string
+	OauthToken   string
+}
+
+type AgentUsage struct {
+	ID           string
+	OrgID        string
+	AgentID      string
+	Provider     string
+	Model        string
+	InputTokens  int64
+	OutputTokens int64
+	TotalTokens  int64
+	CostUsd      float64
+	LatencyMs    int64
+	Status       int64
+	CreatedAt    string
+	CachedTokens int64
+}
+
 type AlertRule struct {
 	ID        string
 	Event     string
