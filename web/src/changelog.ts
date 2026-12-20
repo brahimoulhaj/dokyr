@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.52.0',
+    date: '2026-12-20',
+    changes: {
+      en: [
+        'When enabling Swarm, you can now set up a private WireGuard network in Settings → Servers. Updating alone leaves your network unchanged.',
+        'Add worker guides you through generating a key on the worker, authorizing its public key and joining Swarm over the tunnel.',
+      ],
+      fr: [
+        'Lors de l’activation de Swarm, vous pouvez créer un réseau privé WireGuard dans les paramètres des serveurs. La mise à jour seule ne modifie pas votre réseau.',
+        'Un guide vous aide à générer une clé sur le worker, à autoriser sa clé publique et à rejoindre Swarm via le tunnel.',
+      ],
+      ar: [
+        'عند تفعيل Swarm، يمكنك إعداد شبكة WireGuard خاصة من إعدادات الخوادم. لن يغيّر التحديث وحده شبكتك.',
+        'يرشدك معالج إضافة عامل إلى إنشاء مفتاح على العامل واعتماد مفتاحه العام والانضمام إلى Swarm عبر النفق.',
+      ],
+      es: [
+        'Al activar Swarm, puedes configurar una red privada WireGuard en los ajustes de servidores. La actualización por sí sola no modifica tu red.',
+        'Una guía te ayuda a generar una clave en el nodo, autorizar su clave pública y unirte a Swarm a través del túnel.',
+      ],
+    },
+  },
+  {
     version: '0.51.0',
     date: '2026-12-19',
     changes: {
