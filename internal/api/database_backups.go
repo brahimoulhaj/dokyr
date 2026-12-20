@@ -109,12 +109,16 @@ func (s *Server) handleRestoreInstance(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		BackupID  string  `json:"backup_id"`
 		WorkerID  string  `json:"worker_id"`
+		VPC       *string `json:"vpc"`
 		ProjectID string  `json:"project_id"`
 		Name      string  `json:"name"`
 		CPULimit  float64 `json:"cpu_limit"`
 		MemoryMB  int64   `json:"memory_mb"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if !validVPC(w, in.VPC) {
 		return
 	}
 	source := r.PathValue("id")
@@ -126,7 +130,7 @@ func (s *Server) handleRestoreInstance(w http.ResponseWriter, r *http.Request) {
 	if !s.validDatabaseTarget(w, r, in.WorkerID) {
 		return
 	}
-	d, op, e := s.databases.RestoreInstance(r.Context(), source, in.BackupID, store.DBInstance{WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
+	d, op, e := s.databases.RestoreInstance(r.Context(), source, in.BackupID, store.DBInstance{VPC: in.VPC, WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 	if s.databaseError(w, e) {
 		return
 	}
@@ -173,6 +177,7 @@ func (s *Server) handleRestoreOrphanBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var in struct {
+		VPC       *string `json:"vpc"`
 		ProjectID string  `json:"project_id"`
 		Name      string  `json:"name"`
 		CPULimit  float64 `json:"cpu_limit"`
@@ -187,10 +192,13 @@ func (s *Server) handleRestoreOrphanBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if o.Scope == "instance" {
+		if !validVPC(w, in.VPC) {
+			return
+		}
 		if in.ProjectID == "" {
 			in.ProjectID = o.ProjectID
 		}
-		d, op, e := s.databases.RestoreInstance(r.Context(), o.InstanceID, o.ID, store.DBInstance{ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
+		d, op, e := s.databases.RestoreInstance(r.Context(), o.InstanceID, o.ID, store.DBInstance{VPC: in.VPC, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 		if s.databaseError(w, e) {
 			return
 		}

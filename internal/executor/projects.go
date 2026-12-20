@@ -90,6 +90,19 @@ func (d *Docker) ensureProject(ctx context.Context, key string, overlay bool) (p
 	}
 }
 
+// Only these built-ins are shared across workload networks. In particular,
+// auxiliary services like Adminer keep their own explicit access rules.
+var platformServices = map[string]string{
+	"s3": "object-store", "registry": "registry", "mail": "mail", "powerdns": "powerdns",
+}
+
+func (d *Docker) platformResource(name string) string {
+	if !strings.HasPrefix(name, d.prefix+"-") {
+		return ""
+	}
+	return platformServices[strings.TrimPrefix(name, d.prefix+"-")]
+}
+
 // Infrastructure keeps its original default route. Workloads never receive
 // this extra attachment to infrastructure or another project's network.
 func (d *Docker) connectGateway(ctx context.Context, net projectNet, id string, kind Kind) error {
@@ -97,6 +110,10 @@ func (d *Docker) connectGateway(ctx context.Context, net projectNet, id string, 
 		return nil
 	}
 	r, err := d.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	resource := d.platformResource(id)
+	if resource != "" && cerrdefs.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -107,13 +124,25 @@ func (d *Docker) connectGateway(ctx context.Context, net projectNet, id string, 
 	if kind != "" && (c.Config.Labels[d.labelManaged()] != "true" || c.Config.Labels[d.labelKind()] != string(kind)) {
 		return fmt.Errorf("unmanaged gateway %q", id)
 	}
+	var aliases []string
+	if resource != "" {
+		if c.Config.Labels[d.labelResource()] != resource {
+			return fmt.Errorf("unexpected platform service %q", id)
+		}
+		if c.State == nil || !c.State.Running {
+			return nil
+		}
+		if ep := c.NetworkSettings.Networks[d.network]; ep != nil {
+			aliases = ep.Aliases
+		}
+	}
 	if ep := c.NetworkSettings.Networks[net.name]; ep != nil {
 		if ep.NetworkID != net.id {
 			return errors.New("project network changed")
 		}
 		return nil
 	}
-	_, err = d.cli.NetworkConnect(ctx, net.id, client.NetworkConnectOptions{Container: c.ID, EndpointConfig: &network.EndpointSettings{GwPriority: -1}})
+	_, err = d.cli.NetworkConnect(ctx, net.id, client.NetworkConnectOptions{Container: c.ID, EndpointConfig: &network.EndpointSettings{Aliases: aliases, GwPriority: -1}})
 	return err
 }
 
@@ -123,6 +152,13 @@ func (d *Docker) connectGateways(ctx context.Context, net projectNet) error {
 	}
 	if err := d.connectGateway(ctx, net, d.proxy, KindProxy); err != nil {
 		return fmt.Errorf("connect proxy: %w", err)
+	}
+	if d.proxy != "" {
+		for suffix := range platformServices {
+			if err := d.connectGateway(ctx, net, d.prefix+"-"+suffix, KindService); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -199,7 +235,11 @@ func (d *Docker) RemoveProjectNetworks(ctx context.Context, key string) error {
 		return err
 	}
 	for _, net := range nets {
-		for _, id := range []string{d.panel, d.proxy, d.prefix + "-adminer"} {
+		gateways := []string{d.panel, d.proxy, d.prefix + "-adminer"}
+		for suffix := range platformServices {
+			gateways = append(gateways, d.prefix+"-"+suffix)
+		}
+		for _, id := range gateways {
 			if id == "" {
 				continue
 			}
@@ -209,6 +249,9 @@ func (d *Docker) RemoveProjectNetworks(ctx context.Context, key string) error {
 			}
 			if err != nil {
 				return err
+			}
+			if resource := d.platformResource(id); resource != "" && (r.Container.Config == nil || r.Container.Config.Labels[d.labelResource()] != resource || r.Container.Config.Labels[d.labelManaged()] != "true") {
+				continue
 			}
 			if r.Container.NetworkSettings == nil {
 				continue

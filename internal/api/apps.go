@@ -81,6 +81,8 @@ func toProjectJSON(p store.Project) projectJSON {
 }
 
 type appJSON struct {
+	VPC *string `json:"vpc"`
+
 	Mounts              []store.AppMount            `json:"mounts"`
 	Processes           []store.AppProcess          `json:"processes"`
 	ProcessStates       []deploy.ProcessState       `json:"process_states,omitempty"` // only on GET /api/apps/{id}
@@ -122,6 +124,7 @@ type appJSON struct {
 
 func toAppJSON(a store.App) appJSON {
 	return appJSON{
+		VPC:         a.VPC,
 		Mounts:      a.Mounts,
 		Processes:   a.Processes,
 		Environment: store.VisibleEnvironment(a.Environment, a.EnvMeta), EnvironmentMeta: a.EnvMeta, EnvironmentOrder: a.EnvOrder,
@@ -710,11 +713,14 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
-	var in appFields
-	if !readJSON(w, r, &in) {
+	var in struct {
+		appFields
+		VPC *string `json:"vpc"`
+	}
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
-	input := in.apply(store.AppInput{})
+	input := in.apply(store.AppInput{VPC: in.VPC})
 	if !validApp(w, input) || !s.mayChangeApp(w, r, store.AppInput{}, input) || !s.validGitSource(w, r, input) || !s.validRegistry(w, r, input) {
 		return
 	}
@@ -782,6 +788,15 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toAppJSON(a))
 }
 
+func (s *Server) cleanupAppNetwork(ctx context.Context, a store.App) {
+	if s.removeProjectNetworks == nil || a.VPC == nil {
+		return
+	}
+	if err := s.store.CleanupWorkloadNetwork(ctx, a.ProjectID, a.ID, a.VPC, s.removeProjectNetworks); err != nil {
+		s.log.Warn("clean up app network", "error", err)
+	}
+}
+
 func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.GetApp(r.Context(), r.PathValue("id"))
 	if s.storeError(w, "get app", err, "") {
@@ -797,6 +812,7 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "delete app", s.store.DeleteApp(r.Context(), a.ID), "") {
 		return
 	}
+	s.cleanupAppNetwork(r.Context(), a)
 	s.audit(r, "app.delete", "app", a.ID, a.Name, "")
 	s.applyProxy(r.Context()) // drops the app's routes; a failure is retried by the proxy supervisor
 	w.WriteHeader(http.StatusNoContent)
@@ -857,6 +873,7 @@ func (s *Server) handleDeleteApps(w http.ResponseWriter, r *http.Request) {
 			failed = append(failed, failure{ID: a.ID, Name: a.Name, Error: "could not be deleted; see the panel log"})
 			continue
 		}
+		s.cleanupAppNetwork(r.Context(), a)
 		s.audit(r, "app.delete", "app", a.ID, a.Name, "")
 		deleted++
 	}

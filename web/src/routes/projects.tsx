@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
-import { useCan } from '../lib/roles'
-import { Button, CheckOption, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
+import { Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, appProblemsQuery, projectsQuery, type Project } from '../lib/api'
 import { timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
@@ -123,12 +122,10 @@ export function NewProject({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
-  const can = useCan()
-  const [privateNetwork, setPrivateNetwork] = useState(true)
   const [description, setDescription] = useState('')
 
   const create = useMutation({
-    mutationFn: () => api<Project>('/projects', { method: 'POST', body: { name, description, private_network: privateNetwork } }),
+    mutationFn: () => api<Project>('/projects', { method: 'POST', body: { name, description } }),
     onSuccess: (p) => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       navigate({ to: '/projects/$projectId', params: { projectId: p.id } })
@@ -144,8 +141,6 @@ export function NewProject({ onDone }: { onDone: () => void }) {
     <form onSubmit={submit} className="space-y-5 p-5">
       <Field label={t.common.name} name="name" required autoFocus maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       <Field label={`${t.common.description} (${t.common.optional})`} name="description" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
-      {can.platformAdmin && <CheckOption checked={privateNetwork} onChange={setPrivateNetwork} label={t.project.privateNetwork} hint={t.project.privateHint} />}
-      {!privateNetwork && <p className="text-xs text-warn">{t.project.sharedHint}</p>}
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <SheetActions>
         <Button type="submit" disabled={create.isPending}>

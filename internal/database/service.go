@@ -337,7 +337,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err := host.EnsureNetwork(ctx); err != nil {
 		return errors.New("Docker network is unavailable; start the instance to retry")
 	}
-	projectNetwork, err := s.st.ProjectNetwork(ctx, d.ProjectID)
+	projectNetwork, err := s.st.WorkloadNetwork(ctx, d.ProjectID, d.ID, d.VPC)
 	if err != nil {
 		return err
 	}
@@ -519,6 +519,10 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 }
 
 func (s *Service) deleteInstance(ctx context.Context, id string) error {
+	d, err := s.st.GetDBInstance(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.stop(ctx, id); err != nil {
 		return err
 	}
@@ -530,7 +534,15 @@ func (s *Service) deleteInstance(ctx context.Context, id string) error {
 		return errors.New("the database container could not be removed")
 	}
 	// Data volume is retained, as before. Operation snapshots have no FK to this row.
-	return s.st.DeleteDBInstance(ctx, id)
+	if err := s.st.DeleteDBInstance(ctx, id); err != nil {
+		return err
+	}
+	if cleaner, ok := s.ex.(interface {
+		RemoveProjectNetworks(context.Context, string) error
+	}); ok && d.VPC != nil {
+		_ = s.st.CleanupWorkloadNetwork(ctx, d.ProjectID, id, d.VPC, cleaner.RemoveProjectNetworks)
+	}
+	return nil
 }
 
 func (s *Service) Runtime(ctx context.Context, id string) string {

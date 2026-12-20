@@ -31,7 +31,7 @@ func (s *Server) handleAdminer(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	address, key, err := s.databases.Adminer(ctx, d.ProjectID)
+	address, key, err := s.databases.Adminer(ctx, d)
 	if s.databaseError(w, err) {
 		return
 	}

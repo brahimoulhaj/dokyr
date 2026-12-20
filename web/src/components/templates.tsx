@@ -1,3 +1,4 @@
+import { VpcChoice } from '../components/vpc'
 import { ServerPicker, nodesKey, useServers } from './app-placement'
 import { databasesQuery } from '../lib/databases'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,6 +24,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const templates = useQuery(templatesQuery)
+  const [vpc, setVpc] = useState<string | null>(null)
   const [runtime, setRuntime] = useState('')
   const [withDatabase, setWithDatabase] = useState(false)
   const [worker, setWorker] = useState('')
@@ -51,7 +53,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const provision = withDatabase && !!template?.database
   const create = useMutation({
     mutationFn: (tpl: Template) =>
-      api<{ app: App }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } }),
+      api<{ app: App }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: vpc ?? '', name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } }),
     onSuccess: ({ app }) => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       queryClient.invalidateQueries({ queryKey: nodesKey })
@@ -152,6 +154,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
         </label>
         {provision && <ServerPicker database value={worker} onChange={setWorker} />}
       </div>}
+      <VpcChoice value={vpc} onChange={setVpc} required={provision || !!template?.services.length || !!template?.database} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <FormActions>
         <Button type="submit" disabled={!template || create.isPending}>

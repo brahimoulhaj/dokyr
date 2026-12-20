@@ -31,7 +31,11 @@ func TestDockerProjectIsolation(t *testing.T) {
 	}()
 	launch := func(kind Kind, name, key string) string {
 		t.Helper()
-		id, err := d.CreateContainer(ctx, ContainerSpec{Kind: kind, ResourceID: name, Name: d.prefix + "-" + name, Image: testImage, ProjectNetwork: key, Aliases: []string{name}, Command: []string{"sh", "-c", "echo " + name + " >/tmp/index.html; exec httpd -h /tmp -f -p 8080"}})
+		resource := name
+		if name == "s3" {
+			resource = "object-store"
+		}
+		id, err := d.CreateContainer(ctx, ContainerSpec{Kind: kind, ResourceID: resource, Name: d.prefix + "-" + name, Image: testImage, ProjectNetwork: key, Aliases: []string{name}, Command: []string{"sh", "-c", "echo " + name + " >/tmp/index.html; exec httpd -h /tmp -f -p 8080"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,6 +47,7 @@ func TestDockerProjectIsolation(t *testing.T) {
 	}
 	d.panel = launch(KindService, "panel", "")
 	d.proxy = launch(KindProxy, "proxy", "")
+	launch(KindService, "s3", "")
 	a := launch(KindApp, "frontend", "A")
 	db := launch(KindDatabase, "main-db", "A")
 	b := launch(KindApp, "other", "B")
@@ -56,6 +61,14 @@ func TestDockerProjectIsolation(t *testing.T) {
 		out, err := d.ExecOutput(ctx, from, Command{Args: []string{"sh", "-c", "if wget -T 2 -qO /dev/null http://" + host + ":8080/; then echo yes; else echo no; fi"}})
 		if err != nil || (out == "yes\n") != want {
 			t.Fatalf("connect to %s from %s, want %t: %q %v", host, from, want, out, err)
+		}
+	}
+	launch(KindService, "mail", "")
+	launch(KindService, "registry", "")
+	launch(KindService, "powerdns", "")
+	for _, from := range []string{a, b, legacy} {
+		for suffix := range platformServices {
+			check(from, suffix, true)
 		}
 	}
 	check(a, "main-db", true)

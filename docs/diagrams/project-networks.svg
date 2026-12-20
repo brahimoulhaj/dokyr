@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="project-networks-title project-networks-desc" id="project-networks-root">
-        <title id="project-networks-title">Private networks per project</title>
+        <title id="project-networks-title">Private networks per service</title>
         <desc id="project-networks-desc">A trusted proxy forwards approved routes to each project while direct private traffic between projects is blocked.</desc>
         <defs>
       <style>#project-networks-root .diagram-container { overflow:auto }</style>
@@ -8,16 +8,16 @@
           <marker id="project-networks-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a7c15"/></marker>
 </defs>
 <rect x="0" y="0" width="960" height="600" fill="#f3f4f6" stroke="none" />
-<text x="32" y="40" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#4a7c15">DOKYR  /  04   PROJECT NETWORKS</text>
+<text x="32" y="40" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#4a7c15">DOKYR  /  04   PRIVATE NETWORKS</text>
 <text x="32" y="84" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" font-weight="700" fill="#1b1f27">Private networks per project</text>
 <rect x="32" y="548" width="896" height="1" fill="#b5bac6" stroke="none" />
-<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">VPC is optional. Existing populated projects stay shared until migrated.</text>
+<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">Only services on the same VPC can connect privately, even across projects.</text>
 <rect x="32" y="252" width="360" height="264" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
 <rect x="48" y="240" width="114" height="24" fill="#f3f4f6" stroke="none" />
-<text x="60" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">PROJECT A</text>
+<text x="60" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">VPC A</text>
 <rect x="568" y="252" width="360" height="264" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
 <rect x="584" y="240" width="105" height="24" fill="#f3f4f6" stroke="none" />
-<text x="596" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">PROJECT B</text>
+<text x="596" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">VPC B</text>
 <path d="M212 364 V408" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#project-networks-arrow)"/>
 <path d="M748 364 V408" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#project-networks-arrow)"/>
 <path d="M324 156 H220 Q212 156 212 164 V284" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#project-networks-arrow-accent)"/>
@@ -27,13 +27,13 @@
 <text x="480" y="175" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#ffffff">Approved routes only</text>
 <rect x="80" y="284" width="264" height="80" fill="#ffffff" stroke="#b5bac6" />
 <text x="212" y="318" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">App A</text>
-<text x="212" y="343" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Project A network</text>
+<text x="212" y="343" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Network A</text>
 <rect x="80" y="408" width="264" height="80" fill="#ffffff" stroke="#b5bac6" />
 <text x="212" y="442" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Database A</text>
 <text x="212" y="467" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Internal only</text>
 <rect x="616" y="284" width="264" height="80" fill="#ffffff" stroke="#b5bac6" />
 <text x="748" y="318" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">App B</text>
-<text x="748" y="343" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Project B network</text>
+<text x="748" y="343" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Network B</text>
 <rect x="616" y="408" width="264" height="80" fill="#ffffff" stroke="#b5bac6" />
 <text x="748" y="442" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Database B</text>
 <text x="748" y="467" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Internal only</text>

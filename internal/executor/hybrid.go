@@ -153,8 +153,16 @@ func (d *Docker) attach(ctx context.Context, id, overlay string) error {
 	}
 	nets := c.Container.NetworkSettings.Networks
 	bridgeName, overlayName := d.network, d.network+"-swarm"
+	// Platform services can have many private endpoints in addition to
+	// their original infrastructure bridge.
 	var observed Container
-	d.readProjectNetworks(&observed, nets)
+	kind := Kind("")
+	if c.Container.Config != nil {
+		kind = Kind(c.Container.Config.Labels[d.labelKind()])
+	}
+	if kind == KindApp || kind == KindDatabase || (kind == "" && nets[d.network] == nil) {
+		d.readProjectNetworks(&observed, nets)
+	}
 	if key := observed.ProjectNetwork; key != "" {
 		bridgeName = d.projectName(key, false)
 		// New hybrid containers already use only the project's overlay.

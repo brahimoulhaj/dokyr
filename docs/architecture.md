@@ -7,9 +7,8 @@ and accepts web requests through Caddy. You can keep existing containers there
 and run selected apps as Docker Swarm services. Adding a VM gives Swarm another
 place to run work. Public DNS and the panel can stay where they are.
 
-**Private project networking (VPC) is optional and on by default.** Projects that already
-contain apps or databases at upgrade keep their shared network. Check
-**Project → Settings** before relying on isolation. See [Project boundaries](#project-boundaries).
+**Projects group workloads in the UI.** Choose a private network separately
+when creating an app or database. See [VPC membership](#project-boundaries).
 
 ## Who does what
 
@@ -169,61 +168,43 @@ There is no need to publish a database port for this connection.
 
 ## Project boundaries
 
-![Caddy routes traffic to apps on two dedicated networks. Each app reaches its own database.](diagrams/project-networks.svg)
+![Two VPCs share the router. Each app reaches its own database.](diagrams/project-networks.svg)
 
-**Project → Settings** shows the network policy. The project API returns
-`private_network`. The first workload creates the network, so an empty private
-project may have no Docker network yet. Renaming a project keeps its network.
+Select **Connect to a VPC** when creating an app or database. Choose an
+existing name or type a new one. Leaving the box unchecked gives that
+workload its own isolated network. Project membership does not grant access.
+Moving a database with an explicit network selection keeps its connectivity.
 
-| Runtime | Private network | Members |
-| --- | --- | --- |
-| Standalone | `dokyr-project-<lowercase-project-id>` | Local apps, extra processes and databases |
-| Swarm or hybrid | Same name with `-swarm` appended | Services and standalone containers on the project's attachable overlay |
+| Workload | Project | VPC | Private access |
+| --- | --- | --- | --- |
+| WordPress | Sites | shop | MariaDB |
+| MariaDB | Data | shop | WordPress |
+| Frontend | Sites | dashboard | Backend |
+| Backend | APIs | dashboard | Frontend |
+| Worker | APIs | Unchecked | No other app or database |
 
-During a hybrid upgrade, running private containers keep their project bridge
-and join only their own project overlay. Containers stopped during migration
-join that overlay when started. The project ID stays the same across hosts.
+Use unique service names within a VPC. For example, WordPress can resolve
+`${db.main.HOST}` and the frontend can use `${app.backend.HOST}`.
+Ambiguous references fail deployment. A template that provisions a database
+or a stack of connected services uses the selected VPC for all its members.
 
-Caddy and the containerized panel join project networks for routing and health
-checks. Adminer joins on demand. An explicitly enabled database TLS gateway
-can reach its database. These are trusted components. Ordinary private workloads
-do not join the shared infrastructure network. Dokyr checks network ownership
-and fails deployment if it cannot provision the right network.
+Standalone Docker uses a bridge. Swarm and hybrid deployments use an attachable
+overlay across hosts. Dokyr creates the network on first use and checks its
+ownership. The panel and Caddy join for health checks and routing. Built-in S3,
+registry, mail and DNS services are available across networks. Their access
+controls and credentials still apply. Adminer connects on demand.
+Existing tenant permissions still limit which networks users can discover
+and join. A matching name in another tenant grants no access.
 
 ### Upgrading a populated installation
 
-Existing populated projects remain shared until you choose to migrate them.
-Platform admins can also choose shared networking when creating a project.
-Any project on the shared network can potentially reach listening services
-on other shared projects. Review access before disabling a VPC.
-
-1. As server owner, open **Project → Settings → Check migration**. Review the
-   destination and workload counts. Start stopped workloads and let deployments
-   and database operations finish. An empty project can switch immediately.
-2. Check backups, DNS aliases, published ports and dependencies on other
-   projects. Replace cross-project Docker names with appropriate authenticated
-   endpoints before enabling isolation. On OrbStack, private standalone bridges
-   block outbound internet and host port publishing.
-3. Confirm the direction. Dokyr snapshots panel data before starting a populated
-   migration. Back up database contents and volumes separately. Running standalone
-   containers join the destination without restarting. Their original connections
-   remain available during testing. Both networks can reach attached workloads.
-4. For Swarm, follow the listed app links and deploy, then check again.
-   Review the image or Git revision first. With several services, deploy once
-   on both networks, select **Switch new deployments**, then deploy again on
-   the destination. A single service needs only the destination deployment.
-   Normal deployment strategies apply, including potential downtime for
-   stateful workloads.
-5. Test public routes, internal DNS and database reads and writes on the new
-   network. Select **Finish migration** to disconnect remaining old endpoints.
-   Connections using old IPs can drop. Repeat the checks after the switch.
-   Until you finish, **Reverse direction** starts the return path. Complete
-   any requested redeployments and check again. Reversing the network change
-   does not roll back application code or data.
-
-The panel saves the migration phase across restarts. If a step fails, check
-Docker membership and rerun the check. Finish project migrations before
-upgrading the server to Swarm or moving databases between projects.
+An upgrade leaves existing workload connections intact. **Legacy network**
+indicates the previous project policy. Finish any migration already underway
+under **Project → Settings**. It only affects legacy workloads. For a new
+workload that depends on a legacy one, plan their transition together.
+Verify backups, create replacements on the same named VPC, test connectivity
+and switch routes before retiring old workloads. Avoid running two writers
+against the same data volume.
 
 ### Check connectivity
 
@@ -233,8 +214,8 @@ For a Swarm service use `docker service inspect --format '{{json .Spec.TaskTempl
 Compare the network ID with `docker network inspect NETWORK`. A worker may
 only show an overlay while it has local endpoints.
 
-- Check a known listening port from another app in the same project using its
-  internal name. From a different private project, verify the same connection
+- Check a known listening port from another app on the same VPC using its
+  internal name. From a different VPC, verify the same connection
   fails using both the name and the private IP.
 - Keep Docker's firewall and inter-network isolation enabled. Published ports
   and public Caddy routes are separate entry points. Require authentication
@@ -245,14 +226,9 @@ only show an overlay while it has local endpoints.
   there. Private app containers on that bridge lack internet egress and cannot
   publish raw host ports. Use Caddy for inbound web requests. A public database
   gateway also joins the infrastructure network to publish its TLS port.
-- Docker needs an available subnet for each project. If network creation
-  fails, check the daemon address pools and subnet conflicts. Deleting an
-  empty project triggers network cleanup. After disabling VPC, leave the
-  former network in place. Docker still resolves the original network name
-  when restarting a container, even after it disconnects. Check the panel logs if
-  another endpoint keeps the network in use.
+- Docker needs an available subnet per VPC and per isolated workload. Check daemon address pools if provisioning fails.
 
-Project networks do not change user permissions, provide dedicated hosts or
+Private networks do not change user permissions, provide dedicated hosts or
 isolate privileged operators. See [Security](security.md) and [Users and roles](users-and-roles.md).
 
 ## Operations and failure checks

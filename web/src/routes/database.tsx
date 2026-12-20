@@ -1,3 +1,4 @@
+import { VpcLabel } from '../components/vpc'
 import { DatabaseHost } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -144,7 +145,7 @@ function DatabaseProject({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
         {!projects.data?.some((p) => p.id === d.project_id) && <option value={d.project_id}>{d.project_id}</option>}
         {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </DatabaseSelect>
-      <p className="text-xs text-muted">{t.databases.projectMoveHint}</p>
+      <p className="text-xs text-muted">{d.vpc == null ? t.databases.projectMoveHint : <VpcLabel value={d.vpc} />}</p>
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <Button disabled={!projects.data?.length || projectId === d.project_id}>{save.isPending ? t.common.saving : t.common.save}</Button>
     </fieldset>

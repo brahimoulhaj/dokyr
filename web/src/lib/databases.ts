@@ -3,6 +3,7 @@ import { poll } from './live'
 
 export type DatabaseEngine = { id: string; name: string; versions: string[]; port: number }
 export type DatabaseInstance = {
+  vpc: string | null
   worker_id?: string
   id: string; project_id: string; name: string; engine: string; version: string
   database_name: string; username: string; cpu_limit: number; memory_mb: number

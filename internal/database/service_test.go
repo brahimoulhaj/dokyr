@@ -301,3 +301,34 @@ func TestDatabaseOperationRecovery(t *testing.T) {
 		t.Fatalf("deleted instance result = %+v, %v", got, err)
 	}
 }
+
+func TestVPCDatabaseReferences(t *testing.T) {
+	svc, h, p := testService(t)
+	ctx := t.Context()
+	q, err := svc.st.CreateProject(ctx, "other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, wrong, isolated := "web", "other", ""
+	in := input(p, "mariadb", "11.4")
+	in.VPC = &name
+	d, err := svc.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	net, err := svc.st.WorkloadNetwork(ctx, q.ID, "app", &name)
+	if err != nil || len(h.specs) == 0 || h.specs[0].ProjectNetwork != net {
+		t.Fatalf("database network %q %v", net, err)
+	}
+	env := map[string]string{"DB": "${db.main.HOST}"}
+	for _, v := range []*string{&wrong, &isolated, nil} {
+		if _, err := ResolveAppEnvironment(ctx, svc.st, store.App{ProjectID: p.ID, VPC: v}, env); err == nil {
+			t.Fatal("resolved across networks")
+		}
+	}
+	got, err := ResolveAppEnvironment(ctx, svc.st, store.App{ProjectID: q.ID, VPC: &name}, env)
+	if err != nil || got["DB"] != ContainerName(d.ID) {
+		t.Fatal(got, err)
+	}
+}

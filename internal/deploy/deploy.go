@@ -719,10 +719,12 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	// 2. Create and start the new container: next to the old one (rolling), or in its place
 	// once it is stopped (recreate). Mounts are checked first, so a bad one costs no gap.
 	project, err := s.opts.Store.GetProject(ctx, app.ProjectID)
-	projectNetwork := ""
-	if project.PrivateNetwork {
-		projectNetwork = app.ProjectID
+	if err != nil {
+		fail("", err)
+		return
 	}
+	projectNetwork, err := s.opts.Store.WorkloadNetwork(ctx, app.ProjectID, app.ID, app.VPC)
+	preparing := app.VPC == nil && project.NetworkPhase == "prepare"
 	if err != nil {
 		fail("", err)
 		return
@@ -784,7 +786,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		replicas = 1
 	}
 	if replicas > 0 {
-		if project.NetworkPhase == "prepare" {
+		if preparing {
 			projectNetwork = app.ProjectID
 		}
 		name = "swarm-" + name
@@ -802,7 +804,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name:           name,
 		Replicas:       replicas,
-		DualNetwork:    replicas > 0 && project.NetworkPhase == "prepare",
+		DualNetwork:    replicas > 0 && preparing,
 		ProjectNetwork: projectNetwork,
 		Placement:      placement,
 		PullAuth:       pullAuth,
@@ -1244,7 +1246,7 @@ func (s *Service) resolveEnvironment(ctx context.Context, app store.App) (env ma
 		return nil, inherited, err
 	}
 	if slices.ContainsFunc(slices.Collect(maps.Values(env)), func(v string) bool { return strings.Contains(v, "${app.") }) {
-		apps, err := s.opts.Store.ListApps(ctx, app.ProjectID)
+		apps, err := s.opts.Store.AppPeers(ctx, app)
 		if err != nil {
 			return nil, inherited, fmt.Errorf("project apps: %w", err)
 		}
@@ -1252,7 +1254,7 @@ func (s *Service) resolveEnvironment(ctx context.Context, app store.App) (env ma
 			return nil, inherited, err
 		}
 	}
-	env, err = database.ResolveEnvironment(ctx, s.opts.Store, app.ProjectID, env)
+	env, err = database.ResolveAppEnvironment(ctx, s.opts.Store, app, env)
 	return env, inherited, err
 }
 

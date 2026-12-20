@@ -350,6 +350,17 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 	}
 
 	endpoints := map[string]*network.EndpointSettings{target: {Aliases: spec.Aliases}}
+	if spec.Kind == KindService && spec.ResourceID != "" && d.platformResource(spec.Name) == spec.ResourceID && d.proxy != "" {
+		d.projects.Lock()
+		defer d.projects.Unlock()
+		nets, err := d.projectNetworks(ctx, "")
+		if err != nil {
+			return "", err
+		}
+		for _, n := range nets {
+			endpoints[n.name] = &network.EndpointSettings{Aliases: spec.Aliases, GwPriority: -1}
+		}
+	}
 	if publicGate {
 		target = d.network
 		endpoints[target] = &network.EndpointSettings{GwPriority: 1}

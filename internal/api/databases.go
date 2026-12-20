@@ -117,6 +117,8 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only creation fields are accepted; runtime and credential fields are server-owned.
 	var in struct {
+		VPC *string `json:"vpc"`
+
 		ProjectID    string  `json:"project_id"`
 		WorkerID     string  `json:"worker_id"`
 		Name         string  `json:"name"`
@@ -127,13 +129,13 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 		CPULimit     float64 `json:"cpu_limit"`
 		MemoryMB     int64   `json:"memory_mb"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
 	if !s.validDatabaseTarget(w, r, in.WorkerID) {
 		return
 	}
-	d, op, err := s.databases.CreateWithOperation(r.Context(), store.DBInstance{WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name,
+	d, op, err := s.databases.CreateWithOperation(r.Context(), store.DBInstance{VPC: in.VPC, WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name,
 		Engine: in.Engine, Version: in.Version, DatabaseName: in.DatabaseName, Username: in.Username, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 	if s.databaseError(w, err) {
 		return

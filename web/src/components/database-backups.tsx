@@ -1,3 +1,4 @@
+import { VpcChoice } from './vpc'
 import { ServerPicker } from './app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -30,6 +31,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
   const [database, setDatabase] = useState(WHOLE_INSTANCE)
   const [connection, setConnection] = useState('')
   const [worker, setWorker] = useState('')
+  const [vpc, setVpc] = useState<string | null>(null)
   const [name, setName] = useState('')
   const ready = d.status === 'running' && d.runtime === 'running' && d.desired_state === 'running'
   const selectedStorage = connection || storage.data?.[0]?.id || ''
@@ -44,7 +46,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
   })
   // A whole-instance backup restores into a brand-new instance in the same project.
   const restoreInstance = useMutation({
-    mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>(`/databases/${d.id}/restore-instance`, { method: 'POST', body: { backup_id: restoring?.id, name, worker_id: worker, project_id: d.project_id, cpu_limit: d.cpu_limit, memory_mb: d.memory_mb } }), t.operationRunning.create(name)),
+    mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>(`/databases/${d.id}/restore-instance`, { method: 'POST', body: { backup_id: restoring?.id, name, worker_id: worker, vpc: vpc ?? '', project_id: d.project_id, cpu_limit: d.cpu_limit, memory_mb: d.memory_mb } }), t.operationRunning.create(name)),
     onSuccess: (created) => {
       setRestoring(null)
       qc.invalidateQueries({ queryKey: databasesQuery.queryKey })
@@ -74,7 +76,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
           {remove.error && remove.variables === b.id && <p className="text-xs text-danger">{remove.error.message}</p>}
         </div>
         <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${b.id}`} items={[
-          { label: b.scope === 'instance' ? t.restoreInstance : t.restoreBackup, disabled: busy || !b.ready || b.status !== 'succeeded' || (b.scope !== 'instance' && !ready), onSelect: () => { submit.reset(); restoreInstance.reset(); setName(''); setRestoring(b) } },
+          { label: b.scope === 'instance' ? t.restoreInstance : t.restoreBackup, disabled: busy || !b.ready || b.status !== 'succeeded' || (b.scope !== 'instance' && !ready), onSelect: () => { submit.reset(); restoreInstance.reset(); setName(''); setVpc(null); setRestoring(b) } },
           ...(can.remove ? [{ label: remove.isPending && remove.variables === b.id ? tc.working : t.deleteBackup, danger: true, disabled: busy || remove.isPending || (b.status !== 'succeeded' && b.status !== 'failed'), onSelect: () => setDeleting(b.id) }] : []),
         ]} />
       </li>)}</ul>
@@ -94,6 +96,7 @@ export function DatabaseBackups({ d, busy }: { d: DatabaseInstance; busy: boolea
     </Sheet>
     <Sheet open={!!restoring} onOpenChange={(open) => { if (!open) setRestoring(null) }} title={instanceRestore ? t.restoreInstance : t.restoreBackup} description={instanceRestore ? t.restoreInstanceHint : t.restoreHint}>
       <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); if (instanceRestore) restoreInstance.mutate(); else submit.mutate('restore') }}>
+        {instanceRestore && <VpcChoice value={vpc} onChange={setVpc} />}
         {instanceRestore
           ? <Field name="restore-instance-name" autoFocus label={t.newInstanceName} value={name} onChange={(e) => setName(e.target.value)} pattern="[a-z][a-z0-9\-]*" maxLength={48} required />
           : <Field name="restore-name" autoFocus label={t.newDatabase} value={name} onChange={(e) => setName(e.target.value)} pattern="[a-z][a-z0-9_]*" maxLength={48} required />}

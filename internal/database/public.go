@@ -203,7 +203,7 @@ func (s *Service) ensureGate(ctx context.Context, d store.DBInstance, force bool
 	if err != nil || creds["tls_cert"] == "" {
 		return errors.New("the public port's TLS certificate is missing; open the port again")
 	}
-	projectNetwork, err := s.st.ProjectNetwork(ctx, d.ProjectID)
+	projectNetwork, err := s.st.WorkloadNetwork(ctx, d.ProjectID, d.ID, d.VPC)
 	if err != nil {
 		return err
 	}

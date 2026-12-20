@@ -66,6 +66,7 @@ type App struct {
 	WatchPaths          string
 	PublishedPorts      string
 	Aliases             string
+	Vpc                 sql.NullString
 }
 
 type AppHealthCheck struct {
@@ -166,6 +167,7 @@ type DbInstance struct {
 	PublicPort   int64
 	PublicAllow  string
 	WorkerID     string
+	Vpc          sql.NullString
 }
 
 type DbOperation struct {

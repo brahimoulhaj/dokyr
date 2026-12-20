@@ -279,6 +279,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/s3-connections/{id}/test", s.requireAuth(s.handleTestS3))
 	mux.HandleFunc("DELETE /api/s3-connections/{id}", s.requireAuth(s.handleDeleteS3))
 
+	mux.HandleFunc("GET /api/vpcs", s.requireAuth(s.handleVPCs))
 	mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleListProjects))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearch))
 	mux.HandleFunc("GET /api/changes", s.requireAuth(s.handleChanges))

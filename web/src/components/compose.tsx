@@ -1,3 +1,4 @@
+import { VpcChoice } from '../components/vpc'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, type ComposeResult } from '../lib/api'
@@ -38,7 +39,8 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
   const t = useT()
   const queryClient = useQueryClient()
   const [file, setFile] = useState('')
-  const send = (compose: string, dry_run: boolean) => api<ComposeResult>(`/projects/${projectId}/compose`, { method: 'POST', body: { compose, dry_run } })
+  const [vpc, setVpc] = useState<string | null>(null)
+  const send = (compose: string, dry_run: boolean) => api<ComposeResult>(`/projects/${projectId}/compose`, { method: 'POST', body: { compose, vpc: vpc ?? '', dry_run } })
   // Checked as it is typed, by the converter itself: what it accepts here is what it creates.
   const typed = useDebounced(file, 400)
   const check = useQuery({
@@ -108,6 +110,7 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
           {file.trim() === '' ? '' : problem ? problem : valid ? t.compose.valid(valid.apps.length, valid.notes.length) : t.compose.checking}
         </p>
       </div>
+      <VpcChoice value={vpc} onChange={setVpc} required={(valid?.apps.length ?? 0) > 1} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <FormActions>
         <Button type="submit" disabled={!valid || create.isPending}>

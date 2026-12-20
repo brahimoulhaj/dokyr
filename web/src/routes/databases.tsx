@@ -1,3 +1,4 @@
+import { VpcChoice, VpcLabel } from '../components/vpc'
 import { ServerPicker, DatabaseHost } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -95,7 +96,7 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <DatabaseStatus value={shownStatus(d)} />
-        <span className="text-muted">{engineLabel(d.engine)} {d.version} <DatabaseHost worker={d.worker_id} /></span>
+        <span className="text-muted">{engineLabel(d.engine)} {d.version} <VpcLabel value={d.vpc} /> <DatabaseHost worker={d.worker_id} /></span>
         {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
       </span>
       <span className="min-w-0 text-xs text-muted">
@@ -123,13 +124,14 @@ export function DatabaseSelect({ label, value, onChange, children }: { label: st
 }
 
 /** engine fixes the engine; onCreated receives the new instance instead of opening its page. */
-export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, onCreated }: { onDone: () => void; projectId?: string; engine?: string; defaults?: { name?: string; database?: string }; onCreated?: (d: DatabaseAccepted) => void }) {
+export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, onCreated }: { onDone: () => void; projectId?: string; engine?: string; defaults?: { vpc?: string | null; name?: string; database?: string }; onCreated?: (d: DatabaseAccepted) => void }) {
   const t = useT()
   const projects = useQuery(projectsQuery)
   const engines = useQuery(enginesQuery)
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [project, setProject] = useState('')
+  const [vpc, setVpc] = useState<string | null>(null)
   const [worker, setWorker] = useState('')
   const [name, setName] = useState(defaults?.name ?? 'main')
   const [engine, setEngine] = useState(fixedEngine ?? 'postgres')
@@ -142,7 +144,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const create = useMutation({
     mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>('/databases', { method: 'POST', body: {
       project_id: projectId || project || projects.data?.[0]?.id, name, engine, version: version || versions[0],
-      worker_id: worker, database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
+      worker_id: worker, vpc: defaults ? defaults.vpc : vpc ?? '', database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
     } }), t.databases.operationRunning.create(name)),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: databasesQuery.queryKey })
@@ -158,6 +160,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
       {projectId
         ? <Field name="database-project" label={t.databases.project} readOnly value={projects.data?.find((p) => p.id === projectId)?.name ?? projectId} />
         : <DatabaseSelect label={t.databases.project} value={project || projects.data?.[0]?.id || ''} onChange={setProject}>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>}
+      {defaults ? <VpcLabel value={defaults.vpc ?? null} /> : <VpcChoice value={vpc} onChange={setVpc} />}
       <Field name="instance-name" label={t.common.name} hint={t.databases.nameHint} required autoFocus maxLength={48} pattern="[a-z][a-z0-9-]*" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="grid grid-cols-2 gap-4">
         <DatabaseSelect label={t.databases.engine} value={engine} onChange={(v) => { setEngine(v); setVersion('') }}>{engines.data?.filter((e) => !fixedEngine || e.id === fixedEngine).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</DatabaseSelect>

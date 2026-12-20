@@ -17,7 +17,7 @@ privately to the maintainers rather than in a public issue.
 - **Inside an app there is no sandbox between roles.** A maintainer can open an app's
   terminal and read its variables. Projects do not separate users either.
 - **App containers are not trusted.** An app may be compromised from the internet; it
-  shares a Docker network with the proxy and the panel. See [project networks](architecture.md#project-boundaries) for shared legacy projects, published ports and trusted gateways.
+  shares a Docker network with the proxy and the panel. See [private networks](architecture.md#project-boundaries) for shared legacy projects, published ports and trusted gateways.
 
 ## What the panel does
 
@@ -103,8 +103,8 @@ database instances and the proxy when they are next recreated.
 
 Ordered by how much they matter.
 
-1. **Trusted components span project networks.** Caddy and the containerized panel
-   communicate with apps over plain HTTP. Shared projects can also reach each
+1. **Trusted components span private networks.** Caddy and the containerized panel
+   communicate with apps over plain HTTP. Built-in S3, registry, DNS and mail servers also join workload networks. Keep their administrative interfaces authenticated. Legacy shared projects can reach each
    other. During a [network migration](architecture.md#upgrading-a-populated-installation)
    workloads may temporarily be reachable on both networks.
 2. **Railpack and Nixpacks read the repository inside the panel container** (root, Docker

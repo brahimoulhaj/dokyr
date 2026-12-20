@@ -145,14 +145,18 @@ func (s *Server) networkScope(ctx context.Context, id string) (executor.NetworkS
 		return scope, err
 	}
 	for _, a := range apps {
-		scope.Apps[a.ID] = a.CurrentDeploymentID
+		if a.VPC == nil {
+			scope.Apps[a.ID] = a.CurrentDeploymentID
+		}
 	}
 	dbs, err := s.store.ListProjectDBInstances(ctx, id)
 	if err != nil {
 		return scope, err
 	}
 	for _, d := range dbs {
-		scope.Databases[d.ID] = d.WorkerID
+		if d.VPC == nil {
+			scope.Databases[d.ID] = d.WorkerID
+		}
 	}
 	deps, err := s.store.ListUnfinishedDeployments(ctx)
 	if err != nil {

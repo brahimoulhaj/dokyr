@@ -183,6 +183,7 @@ export type EnvScope = 'runtime' | 'build' | 'both'
 export type EnvMeta = { scope: EnvScope; secret: boolean }
 
 export type App = {
+  vpc: string | null
   mounts: AppMount[]
   processes: AppProcess[]
   /** What each extra process is doing right now; only on a single app. */

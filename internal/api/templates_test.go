@@ -230,4 +230,17 @@ func TestTemplates(t *testing.T) {
 	if err != nil || auto.Environment["WORDPRESS_DB_HOST"] != "${db.auto-db.HOST}:${db.auto-db.PORT}" {
 		t.Fatalf("WordPress connection = %q, %v", auto.Environment["WORDPRESS_DB_HOST"], err)
 	}
+
+	// VPC membership connects projects without granting access to a different
+	// network, even for a database in the very same project.
+	name := "shop"
+	linked := call("POST", base+"wordpress", map[string]any{"name": "blog", "vpc": name}, 201)
+	endpoint := "/api/apps/" + linked["app"].(map[string]any)["id"].(string) + "/database"
+	call("POST", endpoint, map[string]any{"instance_id": maria.ID}, 422)
+	shared, err := svc.Create(ctx, store.DBInstance{VPC: &name, ProjectID: other.ID, Name: "blogdb", Engine: "mariadb", Version: "11.4", DatabaseName: "app", Username: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	call("POST", endpoint, map[string]any{"instance_id": shared.ID}, 200)
 }

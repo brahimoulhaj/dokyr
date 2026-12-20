@@ -1,6 +1,13 @@
 // Texts of a project's page: its apps, the new app form and the project settings.
 
 export const en = {
+  connectVpc: 'Connect to a VPC',
+  vpcHint: 'Select or name a VPC. Services on it can connect privately across projects.',
+  isolatedHint: 'Isolated from other apps and databases. Built-in services remain available.',
+  vpcName: 'VPC name',
+  isolated: 'Isolated',
+  legacy: 'Legacy network',
+  stackVpc: 'These services need a common VPC. Choose one or enter a new name.',
   privateNetwork: 'Private project network (VPC)',
   sharedNetwork: 'Shared network',
   sharedHint: 'Other projects on this network can reach listening services.',
@@ -70,6 +77,13 @@ export const en = {
 }
 
 export const fr: typeof en = {
+  connectVpc: 'Se connecter à un VPC',
+  vpcHint: 'Choisissez ou nommez un VPC pour relier des services de différents projets.',
+  isolatedHint: 'Isolé des autres applications et bases. Les services intégrés restent disponibles.',
+  vpcName: 'Nom du VPC',
+  isolated: 'Isolé',
+  legacy: 'Ancien réseau',
+  stackVpc: 'Ces services nécessitent un VPC commun. Choisissez un réseau ou saisissez un nouveau nom.',
   privateNetwork: 'Réseau privé du projet (VPC)',
   sharedNetwork: 'Réseau partagé',
   sharedHint: 'Les autres projets sur ce réseau peuvent joindre les services en écoute.',
@@ -139,6 +153,13 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
+  connectVpc: 'الاتصال بشبكة VPC',
+  vpcHint: 'اختر شبكة أو اكتب اسمًا جديدًا لربط الخدمات بشكل خاص عبر المشاريع.',
+  isolatedHint: 'معزول عن التطبيقات وقواعد البيانات الأخرى. تبقى الخدمات المدمجة متاحة.',
+  vpcName: 'اسم شبكة VPC',
+  isolated: 'معزول',
+  legacy: 'الشبكة القديمة',
+  stackVpc: 'تحتاج هذه الخدمات إلى شبكة مشتركة. اختر شبكة أو أدخل اسمًا جديدًا.',
   privateNetwork: 'شبكة خاصة بالمشروع (VPC)',
   sharedNetwork: 'شبكة مشتركة',
   sharedHint: 'يمكن للمشاريع الأخرى على هذه الشبكة الوصول إلى الخدمات المتاحة.',
@@ -207,6 +228,13 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
+  connectVpc: 'Conectar a una VPC',
+  vpcHint: 'Elige o nombra una VPC para conectar servicios de distintos proyectos de forma privada.',
+  isolatedHint: 'Aislado de otras aplicaciones y bases de datos. Los servicios integrados siguen disponibles.',
+  vpcName: 'Nombre de la VPC',
+  isolated: 'Aislado',
+  legacy: 'Red anterior',
+  stackVpc: 'Estos servicios necesitan una VPC común. Elige una o escribe un nombre nuevo.',
   privateNetwork: 'Red privada del proyecto (VPC)',
   sharedNetwork: 'Red compartida',
   sharedHint: 'Los demás proyectos de esta red pueden acceder a los servicios en escucha.',

@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.54.0',
+    date: '2026-12-20',
+    changes: {
+      en: [
+        'Choose a VPC when creating an app or database. Services on the same VPC can connect privately across projects. Leave the box unchecked to isolate a workload.',
+        'Existing connections stay in place. Built-in storage, registry, mail and DNS services remain available across networks.',
+      ],
+      fr: [
+        'Choisissez un VPC à la création d’une application ou d’une base de données. Les services du même VPC communiquent en privé entre projets. Laissez la case décochée pour isoler un service.',
+        'Les connexions existantes sont conservées. Le stockage, le registre, la messagerie et le DNS intégrés restent accessibles sur tous les réseaux.',
+      ],
+      ar: [
+        'اختر شبكة VPC عند إنشاء تطبيق أو قاعدة بيانات. تتصل الخدمات على الشبكة نفسها بشكل خاص عبر المشاريع. اترك الخيار دون تحديد لعزل الخدمة.',
+        'تبقى الاتصالات الحالية كما هي. تظل خدمات التخزين والسجل والبريد وDNS المدمجة متاحة عبر الشبكات.',
+      ],
+      es: [
+        'Elige una VPC al crear una aplicación o base de datos. Los servicios de la misma VPC pueden conectarse de forma privada entre proyectos. Deja la casilla sin marcar para aislar un servicio.',
+        'Se mantienen las conexiones existentes. El almacenamiento, el registro, el correo y el DNS integrados siguen disponibles en todas las redes.',
+      ],
+    },
+  },
+  {
     version: '0.53.0',
     date: '2026-12-20',
     changes: {

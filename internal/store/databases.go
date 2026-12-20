@@ -13,6 +13,7 @@ import (
 // DBInstance contains no credentials. Passwords are read separately and encrypted
 // with the same panel key as app environments.
 type DBInstance struct {
+	VPC          *string   `json:"vpc"`
 	WorkerID     string    `json:"worker_id,omitempty"`
 	ID           string    `json:"id"`
 	ProjectID    string    `json:"project_id"`
@@ -34,13 +35,13 @@ type DBInstance struct {
 }
 
 const dbInstanceCols = `id, project_id, name, engine, version, database_name, username,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id`
+ cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc`
 
 func scanDBInstance(row scanner) (DBInstance, error) {
 	var d DBInstance
 	var created, updated string
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Engine, &d.Version, &d.DatabaseName, &d.Username,
-		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID)
+		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -58,9 +59,9 @@ func (s *Store) CreateDBInstance(ctx context.Context, in DBInstance, credentials
 	}
 	did, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO db_instances
- (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at, worker_id)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
-		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts, in.WorkerID)
+ (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at, worker_id,vpc)
+ VALUES (?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
+		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts, in.WorkerID, in.VPC)
 	if err != nil {
 		return DBInstance{}, conflict(err)
 	}
@@ -88,7 +89,7 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		return DBInstance{}, err
 	}
 	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)`, projectID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ? AND org_id=(SELECT org_id FROM projects WHERE id=?))`, projectID, d.ProjectID).Scan(&exists); err != nil {
 		return DBInstance{}, err
 	}
 	if !exists {
@@ -107,7 +108,7 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		if exists {
 			return DBInstance{}, ErrDBInstanceBusy
 		}
-		if d.Status != "stopped" || d.DesiredState != StateStopped {
+		if d.VPC == nil && (d.Status != "stopped" || d.DesiredState != StateStopped) {
 			var private bool
 			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?,?) AND private_network=1)", d.ProjectID, projectID).Scan(&private); err != nil {
 				return DBInstance{}, err

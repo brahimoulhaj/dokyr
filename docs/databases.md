@@ -58,7 +58,9 @@ Each project's **Databases** tab lists only its own instances, with engine/versi
 current status and panel-managed database names. Open an instance to manage its databases,
 users and permissions, or use **New instance** to create one in that project.
 `GET /api/projects/{id}/databases` provides the same scoped list without credentials.
-Use **Settings → Project** to move an instance. If either project has a
+Use **Settings → Project** to regroup an instance. Its selected VPC or
+isolated network stays the same. The following rules apply to legacy
+instances only. If either project has a
 private network, stop the database before moving it. Start it afterwards.
 Dokyr replaces the stopped container on the destination network and reuses
 its volume and credentials. Existing clients lose their connections. Moving
@@ -71,8 +73,8 @@ Update app references before redeploying. The API returns HTTP 409 with
 
 In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
-`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References are limited to that app's
-project and applied on its next deployment; a missing or stopped instance fails the deploy.
+`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads)
+and apply on its next deployment; a missing or stopped instance fails the deploy.
 Connection → Reveal shows only the application credentials and requires a browser session.
 
 The connection screen is framework-neutral. Use the environment variable names and URL

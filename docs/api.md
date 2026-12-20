@@ -11,21 +11,18 @@ passphrase: restoring the panel, handing over ownership, the host terminal.
 AI agents reach the same API through the MCP endpoint `/mcp`, with the same permissions:
 see [AI agents (MCP)](mcp.md).
 
-## Project networking
+## App and database networking
 
-`POST /api/projects` accepts `private_network` (default `true`). Choosing
-`false` requires a platform administrator with project admin permissions.
-Existing projects report the deployment policy in `private_network` and
-the migration stage in `network_phase` (empty, `prepare` or `switch`).
+`GET /api/vpcs` lists available network names. Set `vpc` on app, database,
+template, Compose and whole-instance restore requests. A value of `"shop"`
+joins or creates that VPC. Use `""` to isolate the workload. Names start
+with a lowercase letter and contain up to 48 lowercase letters, digits or
+hyphens. The UI sends an explicit choice. Older clients that omit the field
+retain legacy behavior. Responses identify those workloads with `vpc: null`.
 
-The server owner's browser session can preview a migration with
-`GET /api/projects/{id}/network`. It returns the target `private_network`,
-`phase`, workload counts and app IDs in `redeploy`. To advance one step,
-POST the returned phase and target to the same URL with `confirm` set to
-`true`. Include `reverse: true` to change direction during a migration.
-Check again after each step or conflict. Follow the
-[migration guide](architecture.md#upgrading-a-populated-installation)
-before disconnecting old endpoints.
+The project `private_network` and `network_phase` fields and the
+`/api/projects/{id}/network` migration endpoint concern legacy workloads only.
+See [networking](architecture.md#project-boundaries).
 
 ## API version
 

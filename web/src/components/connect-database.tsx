@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { api, appQuery, templatesQuery, type App, type Template } from '../lib/api'
-import { databaseCatalogQuery, projectDatabasesQuery } from '../lib/databases'
+import { databaseCatalogQuery, databasesQuery } from '../lib/databases'
 import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
 import { DatabaseSelect, NewDatabase } from '../routes/databases'
@@ -39,7 +39,7 @@ export function DatabasePrompt({ app }: { app: App }) {
       )}
       <Sheet open={open} onOpenChange={(o) => { setOpen(o); if (!o) setCreating(false) }} title={creating ? t.connectDb.newTitle(engine) : t.connectDb.title(engine)}>
         {open && (creating ? (
-          <NewDatabase projectId={app.project_id} engine={template.database.engine} defaults={{ name: `${app.name}-db`, database: template.database.name }}
+          <NewDatabase projectId={app.project_id} engine={template.database.engine} defaults={{ vpc: app.vpc, name: `${app.name}-db`, database: template.database.name }}
             onDone={() => setCreating(false)} onCreated={(d) => { setMade(d.id); setCreating(false) }} />
         ) : (
           <ConnectForm app={app} template={template} engine={engine} preferred={made} onNew={() => setCreating(true)} onDone={() => setOpen(false)} />
@@ -53,8 +53,8 @@ export function DatabasePrompt({ app }: { app: App }) {
 function ConnectForm({ app, template, engine, preferred, onNew, onDone }: { app: App; template: Template; engine: string; preferred: string; onNew: () => void; onDone: () => void }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const all = useQuery(projectDatabasesQuery(app.project_id))
-  const instances = (all.data ?? []).filter((d) => d.engine === template.database!.engine)
+  const all = useQuery(databasesQuery)
+  const instances = (all.data ?? []).filter((d) => d.engine === template.database!.engine && (app.vpc == null ? d.vpc == null && d.project_id === app.project_id : !!app.vpc && d.vpc === app.vpc))
   const [picked, setPicked] = useState({ instance: '', database: '', user: '' })
   const instance = instances.find((d) => d.id === (picked.instance || preferred)) ?? instances[0]
   const catalog = useQuery({ ...databaseCatalogQuery(instance?.id ?? ''), enabled: !!instance })

@@ -53,10 +53,12 @@ func appProblem(in store.AppInput) string {
 // deployed.
 func (s *Server) handleImportCompose(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		VPC *string `json:"vpc"`
+
 		Compose string `json:"compose"`
 		DryRun  bool   `json:"dry_run"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
 	p, err := s.store.GetProject(r.Context(), r.PathValue("id"))
@@ -112,6 +114,7 @@ func (s *Server) handleImportCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	var created []store.App
 	for i, app := range result.Apps {
+		app.VPC = in.VPC
 		a, err := s.store.CreateApp(r.Context(), p.ID, app)
 		if err != nil {
 			// All the services or none: a stack with a part missing would not work.
