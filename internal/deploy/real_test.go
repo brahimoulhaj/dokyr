@@ -26,7 +26,8 @@ func TestRealDeploy(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Docker; skipped with -short")
 	}
-	name := fmt.Sprintf("deploytest-%d", time.Now().UnixNano())
+	// Leave room for -project-<26 character ID>-swarm within Swarm's 63-byte limit.
+	name := fmt.Sprintf("dt-%x", time.Now().UnixNano())
 	ex, err := executor.NewDocker(executor.Options{Network: name, LabelPrefix: name})
 	if err != nil {
 		t.Fatal(err)
