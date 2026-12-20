@@ -1,4 +1,12 @@
 export const en = {
+  wg: 'Set up WireGuard automatically',
+  wgHint: 'Installs wireguard-tools + nftables on Debian or Ubuntu and uses 192.168.231.1/24. Reserve this subnet. Allow UDP 51820 from workers. Dokyr blocks external access to Swarm ports 2377, 7946 and 4789.',
+  wgPrepare: 'Run on the trusted worker with Docker and sudo. Copy only its public key below.',
+  wgEndpoint: 'Manager IPv4 reachable from the worker',
+  wgKey: 'Worker WireGuard public key',
+  wgAuthorize: 'Authorize worker on the private network',
+  wgToken: 'Run on the manager. Keep the worker token private.',
+  wgJoin: 'Run on the worker and enter the token when prompted',
   appServer: 'Application server',
   dbServer: 'Database server',
   pinned: 'Local storage stays on the selected server. Moving it requires a data migration.',
@@ -37,6 +45,14 @@ export const en = {
   workerStep: 'Run the returned command on a trusted VPS with Docker installed and private connectivity to the manager. This list refreshes every 15 seconds.',
 }
 export const fr: typeof en = {
+  wg: 'Configurer WireGuard automatiquement',
+  wgHint: 'Installe wireguard-tools + nftables sous Debian ou Ubuntu et utilise 192.168.231.1/24. Réservez ce sous-réseau. Autorisez UDP 51820 depuis les workers. Dokyr bloque l’accès externe aux ports Swarm 2377, 7946 et 4789.',
+  wgPrepare: 'Exécutez sur le worker de confiance avec Docker et sudo. Copiez uniquement sa clé publique ci-dessous.',
+  wgEndpoint: 'IPv4 du gestionnaire accessible depuis le worker',
+  wgKey: 'Clé publique WireGuard du worker',
+  wgAuthorize: 'Autoriser le worker sur le réseau privé',
+  wgToken: 'Exécutez sur le gestionnaire. Gardez le jeton confidentiel.',
+  wgJoin: 'Exécutez sur le worker et entrez le jeton à la demande',
   appServer: 'Serveur de l’application',
   dbServer: 'Serveur de base de données',
   pinned: 'Les données restent sur le serveur choisi. Un changement nécessite leur migration.',
@@ -75,6 +91,14 @@ export const fr: typeof en = {
   workerStep: 'Exécutez la commande obtenue sur un VPS de confiance équipé de Docker et relié au gestionnaire par un réseau privé. La liste se met à jour toutes les 15 secondes.',
 }
 export const es: typeof en = {
+  wg: 'Configurar WireGuard automáticamente',
+  wgHint: 'Instala wireguard-tools + nftables en Debian o Ubuntu y usa 192.168.231.1/24. Reserva esta subred. Permite UDP 51820 desde los nodos. Dokyr bloquea el acceso externo a los puertos Swarm 2377, 7946 y 4789.',
+  wgPrepare: 'Ejecuta en el nodo de confianza con Docker y sudo. Copia solo su clave pública aquí.',
+  wgEndpoint: 'IPv4 del administrador accesible desde el nodo',
+  wgKey: 'Clave pública de WireGuard del nodo',
+  wgAuthorize: 'Autorizar el nodo en la red privada',
+  wgToken: 'Ejecuta en el administrador. Mantén el token en secreto.',
+  wgJoin: 'Ejecuta en el nodo e introduce el token cuando se solicite',
   appServer: 'Servidor de la aplicación',
   dbServer: 'Servidor de la base de datos',
   pinned: 'Los datos permanecen en el servidor elegido. Para moverlos se necesita una migración.',
@@ -113,6 +137,14 @@ export const es: typeof en = {
   workerStep: 'Ejecuta el comando obtenido en un VPS de confianza con Docker y conexión privada al administrador. La lista se actualiza cada 15 segundos.',
 }
 export const ar: typeof en = {
+  wg: 'إعداد WireGuard تلقائيًا',
+  wgHint: 'يثبّت wireguard-tools + nftables على Debian أو Ubuntu ويستخدم 192.168.231.1/24. احجز هذه الشبكة واسمح بالمنفذ UDP 51820 من العمال وسيحظر Dokyr الوصول الخارجي إلى منافذ Swarm 2377 و7946 و4789.',
+  wgPrepare: 'نفّذ الأمر على العامل الموثوق مع Docker وsudo ثم انسخ مفتاحه العام فقط أدناه.',
+  wgEndpoint: 'عنوان IPv4 للمدير الذي يمكن للعامل الوصول إليه',
+  wgKey: 'مفتاح WireGuard العام للعامل',
+  wgAuthorize: 'السماح للعامل بالاتصال بالشبكة الخاصة',
+  wgToken: 'نفّذ على المدير واحتفظ بالرمز سرًا.',
+  wgJoin: 'نفّذ على العامل وأدخل الرمز عند الطلب',
   appServer: 'خادم التطبيق',
   dbServer: 'خادم قاعدة البيانات',
   pinned: 'تبقى البيانات على الخادم المحدد. يتطلب نقلها ترحيل البيانات.',

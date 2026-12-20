@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button, ConfirmButton, ErrorNote, Field, Panel, QueryState } from '../components/ui'
 import { Sheet } from '../components/sheet'
 import { api } from '../lib/api'
@@ -31,10 +31,11 @@ export function ServersSettings() {
         <ul className="divide-y divide-line">{query.data.apps.map(app => <li key={app.id}><RuntimeRow app={app} nodes={nodes} hybrid={mode === "hybrid"} replicas={replicas} /></li>)}</ul>
       </Panel>}
       <Sheet open={joining} onOpenChange={setJoining} title={t.add}>
-        <div className="space-y-4 text-sm">
+        <div className="space-y-4 p-5 text-sm">
+          {query.data.wireguard_prepare ? <WireGuardWorker prepare={query.data.wireguard_prepare} /> : <>
           <p>{t.managerStep}</p>
           <pre className="overflow-x-auto border border-line bg-bg p-3 text-xs">sudo docker swarm join-token worker</pre>
-          <p>{t.workerStep}</p>
+          <p>{t.workerStep}</p></>}
         </div>
       </Sheet>
     </>
@@ -80,11 +81,12 @@ function NodeRow({ node }: { node: Node }) {
 function Migration({ onSuccess }: { onSuccess: (snapshot: string) => void }) {
   const t = useT().servers
   const client = useQueryClient()
+  const [wireguard, setWireguard] = useState(false)
   const [address, setAddress] = useState('')
   const [backups, setBackups] = useState(false)
   const check = useMutation({ mutationFn: () => api<Plan>('/docker/migration') })
   const migrate = useMutation({
-    mutationFn: () => api<{ snapshot: string }>('/docker/migration', { method: 'POST', body: { address: address.trim(), backups } }),
+    mutationFn: () => api<{ snapshot: string }>('/docker/migration', { method: 'POST', body: { address: wireguard ? '' : address.trim(), wireguard, backups } }),
     onSuccess: async ({ snapshot }) => {
       onSuccess(snapshot)
       await client.invalidateQueries({ queryKey: ['docker'] })
@@ -98,9 +100,10 @@ function Migration({ onSuccess }: { onSuccess: (snapshot: string) => void }) {
       {plan && !migrate.error && <>
         <p className="text-muted">{t.plan}</p>
         <p className="font-mono text-xs">{plan.overlay} · {containers} {plan.containers}</p>
-        <Field label={t.address} value={address} placeholder="10.0.0.5" dir="ltr" onChange={e => setAddress(e.target.value)} />
+        <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={wireguard} onChange={e => setWireguard(e.target.checked)} />{t.wg}</label>
+        {wireguard ? <p className="text-sm text-muted">{t.wgHint}</p> : <Field name="manager-address" label={t.address} value={address} placeholder="10.0.0.5" dir="ltr" onChange={e => setAddress(e.target.value)} />}
         <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={backups} onChange={e => setBackups(e.target.checked)} />{t.backups}</label>
-        <Button disabled={!address.trim() || !backups || migrate.isPending || migrate.isSuccess} onClick={() => migrate.mutate()}>
+        <Button disabled={(!wireguard && !address.trim()) || !backups || migrate.isPending || migrate.isSuccess} onClick={() => migrate.mutate()}>
           {plan.resume ? t.resume : t.enable}{migrate.isPending && '…'}
         </Button>
       </>}
@@ -110,4 +113,42 @@ function Migration({ onSuccess }: { onSuccess: (snapshot: string) => void }) {
       </Button>}
     </div>
   </Panel>
+}
+
+function Script({ code }: { code: string }) {
+  const t = useT().common
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [copied, setCopied] = useState('')
+  return <div className="space-y-2">
+    <textarea ref={area} dir="ltr" readOnly className="block w-full border border-line bg-bg p-2 font-mono text-xs" rows={5} value={code} onFocus={e => e.target.select()} />
+    <Button variant="ghost" onClick={async () => {
+      try { await navigator.clipboard.writeText(code); setCopied(code) }
+      catch { area.current?.select(); setCopied(document.execCommand('copy') ? code : '') }
+    }}>{copied === code ? t.copied : t.copy}</Button>
+  </div>
+}
+
+function WireGuardWorker({ prepare }: { prepare: string }) {
+  const t = useT().servers
+  const [endpoint, setEndpoint] = useState('')
+  const [key, setKey] = useState('')
+  const peer = useMutation({
+    mutationFn: () => api<{ address: string; command: string }>('/docker/wireguard/peers', {
+      method: 'POST', body: { endpoint: endpoint.trim(), public_key: key.trim() },
+    }),
+  })
+  return <>
+    <p>{t.wgPrepare}</p>
+    <Script code={prepare} />
+    <Field name="wg-endpoint" label={t.wgEndpoint} dir="ltr" value={endpoint} disabled={peer.isPending} onChange={e => { setEndpoint(e.target.value); peer.reset() }} />
+    <Field name="wg-public-key" label={t.wgKey} dir="ltr" value={key} disabled={peer.isPending} onChange={e => { setKey(e.target.value); peer.reset() }} />
+    <Button disabled={!key.trim() || !endpoint.trim() || peer.isPending || peer.isSuccess} onClick={() => peer.mutate()}>{t.wgAuthorize}</Button>
+    {peer.error && <ErrorNote>{peer.error.message}</ErrorNote>}
+    {peer.data && <>
+      <p>{t.wgToken}</p>
+      <Script code="sudo docker swarm join-token -q worker" />
+      <p>{t.wgJoin} · <code>{peer.data.address}</code></p>
+      <Script code={peer.data.command} />
+    </>}
+  </>
 }

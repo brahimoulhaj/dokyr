@@ -481,6 +481,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		return cfg.Proxy.Image
 	}
+	apiSrv.SetWireGuard(func(ctx context.Context, command string) (string, error) {
+		var out strings.Builder
+		code, err := ex.RunHostCommand(ctx, helperImage(ctx), "", command, &out)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("host command exited %d", code)
+		}
+		return out.String(), err
+	})
 	apiSrv.SetHostTerminal(func(ctx context.Context, user string, cols, rows uint) (executor.Terminal, error) {
 		return ex.OpenHostTerminal(ctx, helperImage(ctx), user, cols, rows)
 	})

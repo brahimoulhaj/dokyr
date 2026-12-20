@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/swarm-multi-vps]
+    branches: [main, codex/swarm-multi-vps, codex/swarm-wireguard]
   pull_request:
 
 permissions:

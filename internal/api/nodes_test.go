@@ -132,3 +132,41 @@ func TestSwarmPlacementAccess(t *testing.T) {
 		t.Fatal(item)
 	}
 }
+
+func TestWireGuardMigration(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	e.srv.SetMigration(&testMigration{}, t.TempDir())
+	calls := 0
+	e.srv.SetWireGuard(func(_ context.Context, _ string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "dokyr-key 2du7/I/qg6BiFdc089V4xym66ZqI6H66IxxQ9p3wPHw=", nil
+		}
+		return "dokyr-address 192.168.231.2", nil
+	})
+	const path = "/api/docker/wireguard/peers"
+	const migrate = "/api/docker/migration"
+	peer := map[string]any{"endpoint": "192.168.252.15", "public_key": "2du7/I/qg6BiFdc089V4xym66ZqI6H66IxxQ9p3wPH0="}
+	e.must(409, "POST", path, peer)
+	e.must(422, "POST", migrate, map[string]any{"wireguard": true})
+	e.must(422, "POST", migrate, map[string]any{"wireguard": true, "backups": true, "address": "10.0.0.1"})
+	if calls != 0 {
+		t.Fatal("unconfirmed migration ran a host command")
+	}
+	e.must(200, "POST", migrate, map[string]any{"wireguard": true, "backups": true})
+	e.join("admin@example.com", "admin").must(403, "POST", path, peer)
+	token := e.must(201, "POST", "/api/tokens", map[string]any{"name": "test"})["token"].(string)
+	if code, _ := e.bearer(token, "POST", path, peer); code != 403 {
+		t.Fatal(code)
+	}
+	e.must(422, "POST", path, map[string]any{"endpoint": "$(id)"})
+	if calls != 1 {
+		t.Fatal("unauthorized or malformed peer reached host")
+	}
+	for range 2 {
+		if got := e.must(200, "POST", path, peer); got["address"] != "192.168.231.2" {
+			t.Fatal(got)
+		}
+	}
+}

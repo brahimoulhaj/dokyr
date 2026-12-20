@@ -108,6 +108,43 @@ It does not automatically remove networks or leave the swarm. Switching apps
 back leaves the manager active. Avoid downgrading to a build without hybrid
 support while services are active.
 
+### Automatic private networking with WireGuard
+
+For a standalone Linux host without a provider network, choose **Set up
+WireGuard automatically** during migration. This option creates a new Swarm.
+It cannot change the address of an existing Swarm. Leave the box unchecked
+to keep using your own private network.
+
+- Use Docker on systemd hosts with Bash, iptables, kernel WireGuard support
+  and root access. Dokyr installs wireguard-tools and nftables with apt if
+  missing. Reserve 192.168.231.0/24 on all hosts. Overlapping routes stop setup.
+- Allow UDP 51820 to the manager from worker addresses. Keep the manager
+  endpoint stable. Dokyr leaves provider firewalls unchanged. The dedicated
+  dokyr-wg-guard systemd unit blocks incoming host traffic to TCP 2377,
+  TCP/UDP 7946 and UDP 4789 outside dokyr-wg and loopback. Check for other
+  uses of these ports first. Allow the Swarm ports inside the tunnel in any
+  other host firewall and allow forwarding between trusted workers on the hub.
+- The manager uses 192.168.231.1. Its public key is recorded in the panel data
+  directory. Back up /etc/wireguard securely on each host. The panel snapshot
+  excludes these files. A failed migration may leave installed packages,
+  firewall rules and the tunnel in place. Fix the error and retry with the
+  same mode. Check the wg-quick@dokyr-wg and dokyr-wg-guard units on the host.
+
+In **Add worker**, run the preparation script on the new Docker host.
+Verify and paste its **public** key and enter the manager IPv4 address
+reachable from that host (usually its public address). Approval immediately
+grants the peer private network access. Only authorize trusted hosts. The
+same key receives the same address when retried. Obtain the worker token
+on the manager over SSH and run the final script in an interactive worker
+terminal. Enter the token at the hidden prompt. Never paste it into the panel.
+The script checks the tunnel before joining with the private control and
+data addresses. Configure separate SSH access below for stateful placement.
+
+Draining a worker leaves its WireGuard permissions intact. After removing it
+from Swarm, revoke its key on the manager with
+`sudo wg set dokyr-wg peer PUBLIC_KEY remove` and remove that peer block from
+`/etc/wireguard/dokyr-wg.conf` before rebooting. Preserve all other peer blocks.
+
 ## Managing Swarm workers
 
 This feature is in development after v0.50.0. Install the matching panel and

@@ -23,7 +23,7 @@ export type Node = {
 type RuntimeApp = { id: string; name: string; eligible: boolean; persistent: boolean; locked: boolean; runtime: string; current: string; registry_image: boolean; hosts: string[] | null; desired_hosts: string[] | null }
 
 export const nodesKey = ['docker', 'nodes'] as const
-type Inventory = { enabled: boolean; mode: string; replicas: number; nodes: Node[]; apps: RuntimeApp[] | null }
+type Inventory = { wireguard_prepare?: string; enabled: boolean; mode: string; replicas: number; nodes: Node[]; apps: RuntimeApp[] | null }
 
 export function useServers() {
   const owner = useCan().serverOwner

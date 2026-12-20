@@ -4,13 +4,14 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"panel/internal/account"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"panel/internal/account"
 	"panel/internal/executor"
 	"panel/internal/store"
+	"panel/internal/wireguard"
 )
 
 type hybridDocker interface {
@@ -46,7 +47,7 @@ func (s *Server) handleMigration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.migrating.Unlock()
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	active, err := s.store.ListUnfinishedDeployments(ctx)
 	if err != nil || len(active) > 0 {
@@ -63,10 +64,21 @@ func (s *Server) handleMigration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Address string `json:"address"`
-		Backups bool   `json:"backups"`
+		WireGuard bool   `json:"wireguard"`
+		Address   string `json:"address"`
+		Backups   bool   `json:"backups"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.WireGuard {
+		if in.Address != "" || s.wgRun == nil {
+			invalid(w, "Select one network mode")
+			return
+		}
+		in.Address = wireguard.Address
+	} else if s.wgKey() != "" {
+		invalid(w, "Resume with WireGuard")
 		return
 	}
 	if !in.Backups || in.Address == "" {
@@ -80,7 +92,21 @@ func (s *Server) handleMigration(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		snapshot = filepath.Join(dir, "panel.sqlite")
-		return s.store.Snapshot(ctx, snapshot)
+		if err := s.store.Snapshot(ctx, snapshot); err != nil {
+			return err
+		}
+		if in.WireGuard {
+			key, err := s.wgRun.Manager(ctx)
+			if err != nil {
+				return err
+			}
+			marker := filepath.Join(s.migrationDir, "wireguard.pub")
+			if err := os.WriteFile(marker+".tmp", []byte(key), 0600); err != nil {
+				return err
+			}
+			return os.Rename(marker+".tmp", marker)
+		}
+		return nil
 	}, func(id string) error {
 		marker := filepath.Join(s.migrationDir, "swarm-overlay")
 		if err := os.WriteFile(marker+".tmp", []byte(id), 0600); err != nil {

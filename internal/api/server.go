@@ -19,6 +19,7 @@ import (
 	"panel/internal/proxy"
 	"panel/internal/storage"
 	"panel/internal/store"
+	"panel/internal/wireguard"
 )
 
 type Server struct {
@@ -50,6 +51,7 @@ type Server struct {
 	hybrid         hybridDocker
 	migrationDir   string
 	migrating      sync.Mutex
+	wgRun          wireguard.Runner
 	buildDefaults  store.BuildLimits
 	restart        func() // restarts the panel; nil = it cannot restart itself
 	orphans        OrphanContainers
@@ -397,6 +399,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleListEvents))
 	mux.HandleFunc("GET /api/events/search", s.requireAuth(s.handleSearchEvents))
 	mux.HandleFunc("GET /api/host/metrics", s.requireAuth(s.handleHostMetrics))
+	mux.HandleFunc("POST /api/docker/wireguard/peers", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleWireGuard)))))
 	mux.HandleFunc("GET /api/docker/migration", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleMigration)))))
 	mux.HandleFunc("POST /api/docker/migration", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleMigration)))))
 	mux.HandleFunc("PUT /api/docker/runtime/{id}", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleRuntime)))))
