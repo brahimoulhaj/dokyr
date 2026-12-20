@@ -58,13 +58,14 @@ Each project's **Databases** tab lists only its own instances, with engine/versi
 current status and panel-managed database names. Open an instance to manage its databases,
 users and permissions, or use **New instance** to create one in that project.
 `GET /api/projects/{id}/databases` provides the same scoped list without credentials.
-An instance's **Settings → Project** selector moves it between projects, preserving its
-data, users, credentials, container and volume. Moves are rejected while an operation is
-active or if the destination already has an instance with the same name. App references
-then resolve in the destination project; old-project references must be updated before
-deploying again. Running apps keep their existing connections. This immediate metadata
-save uses loading/success/error toasts and `PATCH /api/databases/{id}` with
-`{"project_id":"…"}`; container and SQL operations continue to use the durable queue.
+Use **Settings → Project** to move an instance. If either project has a
+private network, stop the database before moving it. Start it afterwards.
+Dokyr replaces the stopped container on the destination network and reuses
+its volume and credentials. Existing clients lose their connections. Moving
+between two legacy shared projects remains a metadata change and can be
+done while running. Active operations and duplicate names block moves.
+Update app references before redeploying. The API returns HTTP 409 with
+`network_change` for a live move between networks.
 
 ## Connecting an app
 

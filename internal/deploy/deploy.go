@@ -718,6 +718,15 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 
 	// 2. Create and start the new container: next to the old one (rolling), or in its place
 	// once it is stopped (recreate). Mounts are checked first, so a bad one costs no gap.
+	project, err := s.opts.Store.GetProject(ctx, app.ProjectID)
+	projectNetwork := ""
+	if project.PrivateNetwork {
+		projectNetwork = app.ProjectID
+	}
+	if err != nil {
+		fail("", err)
+		return
+	}
 	mounts, err := s.prepareMounts(app, dep)
 	if err != nil {
 		fail("", err)
@@ -775,6 +784,9 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		replicas = 1
 	}
 	if replicas > 0 {
+		if project.NetworkPhase == "prepare" {
+			projectNetwork = app.ProjectID
+		}
 		name = "swarm-" + name
 		logw.printf("Creating Swarm service %s with %d replicas", name, replicas)
 	} else {
@@ -788,22 +800,24 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		logw.printf("Start command: %s", app.StartCommand)
 	}
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
-		Name:       name,
-		Replicas:   replicas,
-		Placement:  placement,
-		PullAuth:   pullAuth,
-		Aliases:    append([]string{AppHost(app.ID)}, app.Aliases...),
-		Ports:      publishedPorts(app.Ports),
-		Image:      image,
-		Kind:       executor.KindApp,
-		ResourceID: app.ID,
-		Labels:     map[string]string{labelDeployment: dep.ID},
-		CPUs:       app.CPULimit,
-		MemoryMB:   app.MemoryMB,
-		Env:        containerEnv(withEnv, dep.Port),
-		Entrypoint: entrypoint,
-		Command:    command,
-		Mounts:     mounts,
+		Name:           name,
+		Replicas:       replicas,
+		DualNetwork:    replicas > 0 && project.NetworkPhase == "prepare",
+		ProjectNetwork: projectNetwork,
+		Placement:      placement,
+		PullAuth:       pullAuth,
+		Aliases:        append([]string{AppHost(app.ID)}, app.Aliases...),
+		Ports:          publishedPorts(app.Ports),
+		Image:          image,
+		Kind:           executor.KindApp,
+		ResourceID:     app.ID,
+		Labels:         map[string]string{labelDeployment: dep.ID},
+		CPUs:           app.CPULimit,
+		MemoryMB:       app.MemoryMB,
+		Env:            containerEnv(withEnv, dep.Port),
+		Entrypoint:     entrypoint,
+		Command:        command,
+		Mounts:         mounts,
 	})
 	if err != nil {
 		fail("", err)
@@ -852,7 +866,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	// The extra processes (workers, schedulers) start once the main container is healthy,
 	// and must stay up too: a broken one fails the deployment before anything is switched.
-	if processIDs, err = s.startProcesses(ctx, withEnv, dep, image, mounts, logw); err != nil {
+	if processIDs, err = s.startProcesses(ctx, withEnv, dep, image, projectNetwork, mounts, logw); err != nil {
 		fail(containerID, err)
 		return
 	}

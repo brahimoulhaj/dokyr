@@ -337,9 +337,25 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err := host.EnsureNetwork(ctx); err != nil {
 		return errors.New("Docker network is unavailable; start the instance to retry")
 	}
+	projectNetwork, err := s.st.ProjectNetwork(ctx, d.ProjectID)
+	if err != nil {
+		return err
+	}
 	c, err := host.InspectContainer(ctx, ContainerName(id))
+	// Moving a stopped database changes its network. Recreate only the
+	// owned container, preserving the named data volume and credentials.
+	if err == nil && c.Kind == executor.KindDatabase && c.ResourceID == id && c.ProjectNetwork != projectNetwork && !c.DualNetwork {
+		if c.Running {
+			return errors.New("stop the database to change its network")
+		}
+		if err := host.RemoveContainer(ctx, c.ID, false); err != nil {
+			return errors.New("could not replace the stopped database container")
+		}
+		err = executor.ErrNotFound
+	}
 	if errors.Is(err, executor.ErrNotFound) {
 		spec := driver.Spec(d, creds)
+		spec.ProjectNetwork = projectNetwork
 		spec.Name, spec.Kind, spec.ResourceID = ContainerName(id), executor.KindDatabase, id
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
 		if err := host.PullImage(ctx, spec.Image, nil, nil); err != nil {

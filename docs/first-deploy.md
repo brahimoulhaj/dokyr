@@ -23,6 +23,10 @@ domain, storage, a registry and notifications. All of them can be skipped and do
 Projects → **Create a project**. A project is a folder for related apps: it holds their
 routes, shared variables and databases.
 
+**Private project network (VPC)** is checked by default. Platform administrators
+can clear it to allow connections from other shared projects. The server owner
+can [change the network later](architecture.md#upgrading-a-populated-installation).
+
 ## 2. Add an app
 
 In the project, add an app and pick its source.

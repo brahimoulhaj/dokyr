@@ -1761,6 +1761,9 @@ func TestProcesses(t *testing.T) {
 	names := func() map[string]bool {
 		out := map[string]bool{}
 		for _, c := range e.containers() {
+			if c.ProjectNetwork != app.ProjectID {
+				t.Fatalf("%s attached to %q", c.Name, c.ProjectNetwork)
+			}
 			out[c.Name] = c.Running
 		}
 		return out

@@ -54,6 +54,7 @@ func TestRealInstanceBackupRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := New(ctx, st, ex)
+			var projectID string
 			var instances []string
 			s3Name := network + "-s3"
 			t.Cleanup(func() {
@@ -66,6 +67,9 @@ func TestRealInstanceBackupRestore(t *testing.T) {
 					_ = exec.CommandContext(c, "docker", "volume", "rm", VolumeName(id)).Run()
 				}
 				_ = exec.CommandContext(c, "docker", "rm", "-f", s3Name).Run()
+				if projectID != "" {
+					_ = ex.RemoveProjectNetworks(c, projectID)
+				}
 				_ = exec.CommandContext(c, "docker", "network", "rm", network).Run()
 				ex.Close()
 				st.Close()
@@ -106,6 +110,7 @@ func TestRealInstanceBackupRestore(t *testing.T) {
 			}
 
 			p, _ := st.CreateProject(ctx, "test", "")
+			projectID = p.ID
 			src, err := svc.Create(ctx, input(p, engine.name, engine.version))
 			if err != nil {
 				t.Fatal(err)

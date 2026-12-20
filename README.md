@@ -1,7 +1,8 @@
 # Dokyr
 
-A lightweight, single-node PaaS panel: one Go binary with an embedded React app, SQLite for
-state, Docker for workloads and Caddy in front. Deploy apps from images or Git, put domains
+Dokyr is a lightweight PaaS panel with optional Swarm workers. One Go binary serves
+the embedded React app. SQLite stores panel state, Docker runs workloads and Caddy
+handles web traffic. Deploy apps from images or Git, put domains
 and HTTPS in front of them, run databases, and manage it all from one web panel.
 
 Progress is tracked in [Roadmap.md](Roadmap.md). Detailed guides live in [docs/](docs/README.md).
@@ -21,6 +22,8 @@ It installs Docker if needed, starts the panel and prints a one-time setup link
 [Install and update](docs/install.md).
 
 Fresh installations can opt into [single-node Docker Swarm](docs/install.md#single-node-swarm-opt-in). Existing installations keep standalone Docker.
+
+New projects default to an optional [private Docker network](docs/architecture.md#project-boundaries). Populated projects stay shared on upgrade until the owner [migrates them](docs/architecture.md#upgrading-a-populated-installation).
 
 ### First steps
 
@@ -46,6 +49,7 @@ Later versions install from the panel (Settings → Updates) or over SSH with `d
 
 | Guide | What it covers |
 |---|---|
+| [Architecture](docs/architecture.md) | Docker, Swarm, VM workers, private networking, routing and project boundaries |
 | [Install and update](docs/install.md) | installer options, custom images, updates |
 | [First deploy](docs/first-deploy.md) | project, app, variables, domain and HTTPS |
 | [Configuration](docs/configuration.md) | `DOKYR_*` environment variables, builds, proxy |

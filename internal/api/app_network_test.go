@@ -9,6 +9,9 @@ func TestAppPortsAndAliases(t *testing.T) {
 	e.srv.authRate.max = 1000
 	e.signIn()
 	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Mail"})["id"].(string)
+	if e.must(200, "GET", "/api/projects/"+pid, nil)["private_network"] != true {
+		t.Fatal("new project should use a private network")
+	}
 	ports := []map[string]any{{"host_port": 25, "container_port": 25}, {"host_port": 993, "container_port": 993, "protocol": "TCP"}}
 	app := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "wamail", "image": "stalwartlabs/stalwart:latest", "port": 8080,
 		"ports": ports, "aliases": []string{"srv-captain--wamail"}})
@@ -26,6 +29,7 @@ func TestAppPortsAndAliases(t *testing.T) {
 	e.must(422, "PATCH", path, map[string]any{"aliases": []string{"Not A Name!"}})
 	e.must(422, "PATCH", path, map[string]any{"aliases": []string{"dokyr-proxy"}})
 
+	e.must(403, "PATCH", path, map[string]any{"aliases": []string{"swarm-app-" + pid + "-012345"}})
 	m := e.join("m@b.co", "maintainer")
 	m.must(200, "PATCH", path, map[string]any{"memory_limit_mb": 128}) // keeps what the admin set
 	m.must(403, "PATCH", path, map[string]any{"ports": []map[string]any{}})

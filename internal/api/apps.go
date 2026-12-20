@@ -66,16 +66,18 @@ var (
 // ---- JSON shapes ----
 
 type projectJSON struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	AppCount    int       `json:"app_count"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	NetworkPhase   string    `json:"network_phase"`
+	PrivateNetwork bool      `json:"private_network"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	AppCount       int       `json:"app_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func toProjectJSON(p store.Project) projectJSON {
-	return projectJSON{p.ID, p.Name, p.Description, p.AppCount, p.CreatedAt, p.UpdatedAt}
+	return projectJSON{p.NetworkPhase, p.PrivateNetwork, p.ID, p.Name, p.Description, p.AppCount, p.CreatedAt, p.UpdatedAt}
 }
 
 type appJSON struct {
@@ -107,7 +109,7 @@ type appJSON struct {
 	WatchPaths          []string                    `json:"watch_paths"` // Git apps: a push deploys only when it touches one; empty = every push
 	StartCommand        string                      `json:"start_command"`
 	Ports               []store.AppPort             `json:"ports"`          // published on the server, past the proxy
-	Aliases             []string                    `json:"aliases"`        // extra names on the shared network
+	Aliases             []string                    `json:"aliases"`        // extra names on the project network
 	Template            string                      `json:"template"`       // id of the template the app was created from; "" = none
 	NeedsRedeploy       bool                        `json:"needs_redeploy"` // settings changed since the running deployment; only on GET /api/apps/{id}
 	Strategy            string                      `json:"strategy"`       // rolling or recreate, from the mounts
@@ -369,8 +371,9 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		PrivateNetwork *bool  `json:"private_network"`
+		Name           string `json:"name"`
+		Description    string `json:"description"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -379,7 +382,12 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	if !validProject(w, in.Name, in.Description) {
 		return
 	}
-	p, err := s.store.CreateProject(r.Context(), in.Name, in.Description)
+	private := in.PrivateNetwork == nil || *in.PrivateNetwork
+	if !private && (!isAdmin(userFrom(r.Context())) || !userFrom(r.Context()).PlatformAdmin) {
+		writeError(w, 403, "forbidden", "Only a platform administrator can select shared networking")
+		return
+	}
+	p, err := s.store.CreateProjectWithNetwork(r.Context(), in.Name, in.Description, private)
 	if s.storeError(w, "create project", err, "a project with this name already exists") {
 		return
 	}
@@ -424,6 +432,10 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toProjectJSON(p))
 }
 
+func (s *Server) SetProjectNetworkCleanup(remove func(context.Context, string) error) {
+	s.removeProjectNetworks = remove
+}
+
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	p, err := s.store.GetProject(r.Context(), r.PathValue("id"))
 	if s.storeError(w, "get project", err, "") {
@@ -432,6 +444,11 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	err = s.store.DeleteProject(r.Context(), p.ID)
 	if s.storeError(w, "delete project", err, "delete the project's apps and database instances first") {
 		return
+	}
+	if s.removeProjectNetworks != nil {
+		if err := s.removeProjectNetworks(r.Context(), p.ID); err != nil {
+			s.log.Warn("clean up project network", "project", p.ID, "error", err)
+		}
 	}
 	s.audit(r, "project.delete", "project", p.ID, p.Name, "")
 	w.WriteHeader(http.StatusNoContent)

@@ -73,7 +73,7 @@ func (d *Docker) isService(name string) bool {
 
 // Keep identity labels on the service only. Task containers are disposable and
 // must never be independently adopted or removed by deployment cleanup.
-func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string) (string, error) {
+func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string, target string) (string, error) {
 	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Ports)+len(s.ExtraHosts) > 0 {
 		return "", errors.New("unsupported Swarm workload")
 	}
@@ -100,10 +100,19 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
 		TaskTemplate: swarm.TaskSpec{
 			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, Mounts: mounts},
-			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.cluster().network, Aliases: s.Aliases}},
+			Networks:      []swarm.NetworkAttachmentConfig{{Target: target, Aliases: s.Aliases}},
 			Placement:     placement,
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
+	}
+	if s.DualNetwork {
+		if s.ProjectNetwork == "" {
+			return "", errors.New("missing migration network")
+		}
+		spec.TaskTemplate.Networks = append(spec.TaskTemplate.Networks, swarm.NetworkAttachmentConfig{Target: d.cluster().network, Aliases: s.Aliases})
+	}
+	if s.ProjectNetwork != "" {
+		spec.TaskTemplate.ContainerSpec.CapabilityDrop = []string{"CAP_NET_RAW"}
 	}
 	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec, EncodedRegistryAuth: auth})
 	if err != nil {
@@ -265,12 +274,17 @@ func (d *Docker) ProbeTargets(ctx context.Context, name string) ([]string, error
 		return nil, err
 	}
 	var targets []string
+	networks := s.Spec.TaskTemplate.Networks
+	if len(networks) != 1 && !(len(networks) == 2 && s.Spec.Labels[d.projectLabel()] != "") {
+		return nil, errors.New("unexpected service networks")
+	}
+	target := networks[0].Target
 	for _, t := range tasks.Items {
 		if t.DesiredState != swarm.TaskStateRunning || t.Status.State != swarm.TaskStateRunning {
 			continue
 		}
 		for _, a := range t.NetworksAttachments {
-			if a.Network.ID == d.cluster().network && len(a.Addresses) > 0 {
+			if a.Network.ID == target && len(a.Addresses) > 0 {
 				targets = append(targets, a.Addresses[0].Addr().String())
 				break
 			}

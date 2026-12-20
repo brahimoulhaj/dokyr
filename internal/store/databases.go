@@ -71,6 +71,8 @@ func (s *Store) GetDBInstance(ctx context.Context, did string) (DBInstance, erro
 	return scanDBInstance(s.db.QueryRowContext(ctx, `SELECT `+dbInstanceCols+` FROM db_instances WHERE id = ?`, did))
 }
 
+var ErrDBNetworkMove = errors.New("stop the database before moving it between project networks")
+
 var ErrDBInstanceBusy = errors.New("store: database operation in progress")
 
 // MoveDBInstance changes project membership only. Instance-owned resources and
@@ -99,6 +101,21 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		return DBInstance{}, ErrDBInstanceBusy
 	}
 	if d.ProjectID != projectID {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?, ?) AND network_phase <> '')`, d.ProjectID, projectID).Scan(&exists); err != nil {
+			return DBInstance{}, err
+		}
+		if exists {
+			return DBInstance{}, ErrDBInstanceBusy
+		}
+		if d.Status != "stopped" || d.DesiredState != StateStopped {
+			var private bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?,?) AND private_network=1)", d.ProjectID, projectID).Scan(&private); err != nil {
+				return DBInstance{}, err
+			}
+			if private {
+				return DBInstance{}, ErrDBNetworkMove
+			}
+		}
 		if err := affected(tx.ExecContext(ctx, `UPDATE db_instances SET project_id = ?, updated_at = ? WHERE id = ?`, projectID, now(), did)); err != nil {
 			return DBInstance{}, err
 		}

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wireguard-title wireguard-desc" id="wireguard-root">
+        <title id="wireguard-title">A home VM joins a public manager</title>
+        <desc id="wireguard-desc">The VM opens a WireGuard tunnel to the VPS and joins Swarm using private addresses.</desc>
+        <defs>
+      <style>#wireguard-root .diagram-container { overflow:auto }</style>
+          <marker id="wireguard-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5d6474"/></marker>
+          <marker id="wireguard-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a7c15"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="600" fill="#f3f4f6" stroke="none" />
+<text x="32" y="40" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#4a7c15">DOKYR  /  02   WIREGUARD</text>
+<text x="32" y="84" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" font-weight="700" fill="#1b1f27">A home VM joins a public manager</text>
+<rect x="32" y="548" width="896" height="1" fill="#b5bac6" stroke="none" />
+<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">Allow UDP 51820 at the VPS. Keep Swarm ports on the private network.</text>
+<rect x="32" y="144" width="320" height="352" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
+<rect x="48" y="132" width="132" height="24" fill="#f3f4f6" stroke="none" />
+<text x="60" y="149" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">HOME NETWORK</text>
+<rect x="608" y="144" width="320" height="352" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
+<rect x="624" y="132" width="114" height="24" fill="#f3f4f6" stroke="none" />
+<text x="636" y="149" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">PUBLIC VPS</text>
+<path d="M320 224 H640" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#wireguard-arrow)"/>
+<path d="M192 264 V376" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#wireguard-arrow)"/>
+<path d="M768 264 V376" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#wireguard-arrow)"/>
+<path d="M320 404 H640" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#wireguard-arrow-accent)"/>
+<path d="M640 428 H320" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#wireguard-arrow-accent)"/>
+<rect x="64" y="184" width="256" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="192" y="218" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Linux VM</text>
+<text x="192" y="243" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Behind home NAT</text>
+<rect x="640" y="184" width="256" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="768" y="218" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">VPS endpoint</text>
+<text x="768" y="243" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Public IPv4</text>
+<rect x="64" y="376" width="256" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="192" y="410" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Swarm worker</text>
+<text x="192" y="435" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">192.168.231.2</text>
+<rect x="640" y="376" width="256" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="768" y="410" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Swarm manager</text>
+<text x="768" y="435" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">192.168.231.1</text>
+<text x="480" y="204" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400" fill="#5d6474">UDP 51820</text>
+<text x="480" y="248" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">VM initiates</text>
+<text x="480" y="386" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#4a7c15">WIREGUARD</text>
+<text x="480" y="456" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">Swarm traffic</text>
+</svg>

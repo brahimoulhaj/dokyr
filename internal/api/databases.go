@@ -44,6 +44,10 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 		invalid(w, err.Error())
 		return true
 	}
+	if errors.Is(err, store.ErrDBNetworkMove) {
+		writeError(w, 409, "network_change", err.Error())
+		return true
+	}
 	if errors.Is(err, database.ErrBusy) {
 		writeError(w, 409, "busy", err.Error())
 		return true

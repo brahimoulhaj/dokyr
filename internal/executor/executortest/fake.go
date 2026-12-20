@@ -121,7 +121,7 @@ func (f *Fake) CreateContainer(_ context.Context, spec executor.ContainerSpec) (
 		labels[k] = v
 	}
 	f.containers[id] = &executor.Container{
-		ID: id, Name: spec.Name, Image: spec.Image, Kind: spec.Kind, ResourceID: spec.ResourceID,
+		ProjectNetwork: spec.ProjectNetwork, ID: id, Name: spec.Name, Image: spec.Image, Kind: spec.Kind, ResourceID: spec.ResourceID,
 		Labels: labels, State: "created", CreatedAt: time.Now(),
 	}
 	return id, nil

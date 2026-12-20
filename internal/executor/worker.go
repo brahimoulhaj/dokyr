@@ -63,7 +63,7 @@ func (w *Workers) Host(ctx context.Context, id string) (*Docker, error) {
 		if w.Manager.Hybrid() {
 			name += "-swarm"
 		}
-		d = &Docker{cli: cli, network: name, prefix: w.Manager.prefix, workerAddr: addr}
+		d = &Docker{manager: w.Manager, cli: cli, network: name, prefix: w.Manager.prefix, workerAddr: addr}
 		w.clients[id] = d
 	}
 	w.mu.Unlock()

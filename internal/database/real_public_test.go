@@ -67,6 +67,7 @@ func TestRealPublicPort(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := New(ctx, st, ex)
+			var projectID string
 			svc.GateImage = func(context.Context) (string, error) { return image, nil }
 			svc.PublicHost = "host.docker.internal"
 			var did string
@@ -80,11 +81,15 @@ func TestRealPublicPort(t *testing.T) {
 					_ = ex.RemoveContainer(c, ContainerName(did), true)
 					_ = exec.CommandContext(c, "docker", "volume", "rm", VolumeName(did)).Run()
 				}
+				if projectID != "" {
+					_ = ex.RemoveProjectNetworks(c, projectID)
+				}
 				_ = exec.CommandContext(c, "docker", "network", "rm", network).Run()
 				ex.Close()
 				st.Close()
 			})
 			p, _ := st.CreateProject(ctx, "test", "")
+			projectID = p.ID
 			d, err := svc.Create(ctx, input(p, engine.name, engine.version))
 			if err != nil {
 				t.Fatal(err)

@@ -202,6 +202,13 @@ func TestDatabaseReferences(t *testing.T) {
 	if _, err := ResolveEnvironment(ctx, svc.st, other.ID, env); err == nil {
 		t.Fatal("cross-project reference exposed a credential")
 	}
+	if _, err := svc.MoveProject(ctx, d.ID, other.ID); !errors.Is(err, store.ErrDBNetworkMove) {
+		t.Fatalf("live move: %v", err)
+	}
+	if err := svc.Action(ctx, d.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
 	before, err := svc.st.GetDBInstance(ctx, d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -211,8 +218,15 @@ func TestDatabaseReferences(t *testing.T) {
 	if err != nil || moved.ProjectID != other.ID || moved.Status != before.Status || moved.DesiredState != before.DesiredState || moved.ID != d.ID {
 		t.Fatalf("move = %+v, %v", moved, err)
 	}
-	if len(h.commands) != commands || len(h.specs) != specs || svc.Runtime(ctx, d.ID) != "running" {
-		t.Fatal("move modified the running database")
+	if len(h.commands) != commands || len(h.specs) != specs {
+		t.Fatal("metadata change modified the database")
+	}
+	if err := svc.Action(ctx, d.ID, "start"); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	if len(h.specs) <= specs || h.specs[len(h.specs)-1].ProjectNetwork != other.ID {
+		t.Fatal("database did not move to the destination network")
 	}
 	if _, err := ResolveEnvironment(ctx, svc.st, p.ID, env); err == nil {
 		t.Fatal("old project still resolves moved database")

@@ -11,6 +11,22 @@ passphrase: restoring the panel, handing over ownership, the host terminal.
 AI agents reach the same API through the MCP endpoint `/mcp`, with the same permissions:
 see [AI agents (MCP)](mcp.md).
 
+## Project networking
+
+`POST /api/projects` accepts `private_network` (default `true`). Choosing
+`false` requires a platform administrator with project admin permissions.
+Existing projects report the deployment policy in `private_network` and
+the migration stage in `network_phase` (empty, `prepare` or `switch`).
+
+The server owner's browser session can preview a migration with
+`GET /api/projects/{id}/network`. It returns the target `private_network`,
+`phase`, workload counts and app IDs in `redeploy`. To advance one step,
+POST the returned phase and target to the same URL with `confirm` set to
+`true`. Include `reverse: true` to change direction during a migration.
+Check again after each step or conflict. Follow the
+[migration guide](architecture.md#upgrading-a-populated-installation)
+before disconnecting old endpoints.
+
 ## API version
 
 `GET /api/meta` needs no sign-in and reports, beside the release (`version`), an

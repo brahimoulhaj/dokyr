@@ -244,7 +244,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 	}
 
-	ex, err := executor.NewDocker(executor.Options{})
+	dockerOpts := executor.Options{ProxyContainer: brand.Slug + "-proxy"}
+	if inContainer() {
+		dockerOpts.PanelContainer, err = os.Hostname()
+		if err != nil {
+			return err
+		}
+	}
+	ex, err := executor.NewDocker(dockerOpts)
 	if err != nil {
 		return err
 	}
@@ -457,6 +464,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	dockerMetrics := dockermetrics.New(metricsClient)
 	go dockerMetrics.Run(ctx)
 	apiSrv.SetDockerMetrics(dockerMetrics)
+	apiSrv.SetProjectNetworkCleanup(ex.RemoveProjectNetworks)
+	apiSrv.SetProjectMigrator(workers, cfg.DataDir)
 	if cfg.Swarm {
 		apiSrv.SetSwarm(ex, cfg.SwarmReplicas)
 	} else {

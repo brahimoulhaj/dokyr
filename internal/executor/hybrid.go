@@ -152,11 +152,29 @@ func (d *Docker) attach(ctx context.Context, id, overlay string) error {
 		return errors.New("missing container networks")
 	}
 	nets := c.Container.NetworkSettings.Networks
-	bridge := nets[d.network]
+	bridgeName, overlayName := d.network, d.network+"-swarm"
+	var observed Container
+	d.readProjectNetworks(&observed, nets)
+	if key := observed.ProjectNetwork; key != "" {
+		bridgeName = d.projectName(key, false)
+		// New hybrid containers already use only the project's overlay.
+		if nets[bridgeName] == nil {
+			if nets[d.projectName(key, true)] == nil {
+				return errors.New("unexpected private project attachment")
+			}
+			return nil
+		}
+		net, err := d.ensureProject(ctx, key, true)
+		if err != nil {
+			return err
+		}
+		overlayName, overlay = net.name, net.id
+	}
+	bridge := nets[bridgeName]
 	if bridge == nil {
 		return nil
 	}
-	if ep := nets[d.network+"-swarm"]; ep != nil {
+	if ep := nets[overlayName]; ep != nil {
 		if ep.NetworkID != overlay {
 			return errors.New("unknown overlay attachment")
 		}

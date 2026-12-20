@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.53.0',
+    date: '2026-12-20',
+    changes: {
+      en: [
+        'New projects get a private Docker network (VPC) by default on standalone Docker and Swarm. Platform admins can choose a shared network instead.',
+        'Projects with apps or databases keep their current network. Server owners can check and migrate them in Project → Settings, with time to test before disconnecting the old network.',
+      ],
+      fr: [
+        'Les nouveaux projets utilisent par défaut un réseau Docker privé (VPC) sur Docker autonome et Swarm. Les administrateurs de la plateforme peuvent choisir un réseau partagé.',
+        'Les projets avec des applications ou des bases de données conservent leur réseau. Le propriétaire du serveur peut lancer la migration dans les paramètres du projet et tester le nouveau réseau avant de déconnecter l’ancien.',
+      ],
+      ar: [
+        'تستخدم المشاريع الجديدة شبكة Docker خاصة (VPC) افتراضيًا على Docker المستقل وSwarm. يمكن لمسؤولي المنصة اختيار شبكة مشتركة.',
+        'تحتفظ المشاريع التي تضم تطبيقات أو قواعد بيانات بشبكتها الحالية. يمكن لمالك الخادم بدء الترحيل من إعدادات المشروع واختبار الشبكة الجديدة قبل فصل القديمة.',
+      ],
+      es: [
+        'Los proyectos nuevos usan una red privada de Docker (VPC) por defecto en Docker independiente y Swarm. Los administradores de la plataforma pueden elegir una red compartida.',
+        'Los proyectos con aplicaciones o bases de datos conservan su red actual. El propietario del servidor puede iniciar la migración en los ajustes del proyecto y probar la nueva red antes de desconectar la anterior.',
+      ],
+    },
+  },
+  {
     version: '0.52.0',
     date: '2026-12-20',
     changes: {

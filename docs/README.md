@@ -5,6 +5,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 
 ## Using Dokyr
 
+- [Architecture and VM walkthrough](architecture.md) explains how the panel, Docker, WireGuard and Caddy work together.
 - [Install and update](install.md): requirements, one-line install, what it leaves on the server, updates, custom images.
 - [First deploy](first-deploy.md): project, app from an image or Git, variables, domain and HTTPS.
 - [Configuration](configuration.md): `DOKYR_*` environment variables, builds, proxy settings.

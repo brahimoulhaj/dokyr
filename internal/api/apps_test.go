@@ -243,6 +243,8 @@ func TestDeployBusy(t *testing.T) {
 	if m := e.must(409, "POST", "/api/apps/"+id+"/deploy", nil); m["error"].(map[string]any)["code"] != "busy" {
 		t.Errorf("second deploy = %v", m)
 	}
+	e.must(409, "GET", "/api/projects/"+pid+"/network", nil)
+	e.must(409, "POST", "/api/projects/"+pid+"/network", map[string]any{"confirm": true, "phase": "", "private_network": false})
 	e.must(409, "DELETE", "/api/apps/"+id, nil)
 	e.deployer.Wait()
 	if got := e.list("/api/deployments/active"); len(got) != 0 {

@@ -43,12 +43,16 @@ func TestRealDeploy(t *testing.T) {
 		}
 		t.Skipf("no Docker daemon: %v", err)
 	}
+	var projectID string
 	t.Cleanup(func() {
 		clean, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		list, _ := ex.ListContainers(clean)
 		for _, c := range list {
 			_ = ex.RemoveContainer(clean, c.ID, true)
+		}
+		if projectID != "" {
+			_ = ex.RemoveProjectNetworks(clean, projectID)
 		}
 		_ = exec.CommandContext(clean, "docker", "network", "rm", name).Run()
 		ex.Close()
@@ -93,6 +97,7 @@ func TestRealDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	projectID = p.ID
 	app, err := st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", SourceType: store.SourceImage, Image: realImage, Port: 80, Environment: map[string]string{"RELEASE": "1"}})
 	if err != nil {
 		t.Fatal(err)

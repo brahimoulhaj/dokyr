@@ -80,10 +80,23 @@ func (s *Service) ensureAdminer(ctx context.Context) (string, string, error) {
 	return address, s.adminerKey, nil
 }
 
-func (s *Service) Adminer(ctx context.Context) (string, string, error) {
+func (s *Service) Adminer(ctx context.Context, projectID string) (string, string, error) {
 	address, key, err := s.ensureAdminer(ctx)
 	if err != nil {
 		return "", "", err
+	}
+	if networks, ok := s.ex.(interface {
+		ConnectAdminer(context.Context, string) error
+	}); ok {
+		key, err := s.st.ProjectNetwork(ctx, projectID)
+		if err != nil {
+			return "", "", err
+		}
+		if key != "" {
+			if err := networks.ConnectAdminer(ctx, key); err != nil {
+				return "", "", err
+			}
+		}
 	}
 	// Wait for PHP, so the first click also works immediately after provisioning.
 	client := &http.Client{Timeout: time.Second}

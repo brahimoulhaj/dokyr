@@ -49,6 +49,10 @@ func (s *Server) handleMigration(w http.ResponseWriter, r *http.Request) {
 	defer s.migrating.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
+	if moving, err := s.store.NetworkMigrationActive(ctx); err != nil || moving {
+		writeError(w, 409, "network_busy", "Finish project network migrations first")
+		return
+	}
 	active, err := s.store.ListUnfinishedDeployments(ctx)
 	if err != nil || len(active) > 0 {
 		writeError(w, 409, "deployments_active", "Wait for pending deployments to finish")

@@ -329,12 +329,15 @@ func TestDatabaseAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkProjectDatabases(2)
+	call("PATCH", path, move, "session", 409)
+	call("POST", path+"/stop", nil, "session", 202)
+	svc.Wait()
 	moved := call("PATCH", path, move, "session", 200)
 	var updated databaseJSON
 	if err := json.Unmarshal(moved.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.ProjectID != emptyProject.ID || updated.Host != d.Host || updated.Volume != d.Volume || updated.Status != current.Status {
+	if updated.ProjectID != emptyProject.ID || updated.Host != d.Host || updated.Volume != d.Volume || updated.Status != "stopped" {
 		t.Fatalf("move changed instance identity/state: %+v", updated)
 	}
 	if strings.Contains(moved.Body.String(), creds["password"]) || strings.Contains(moved.Body.String(), password) {

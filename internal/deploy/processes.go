@@ -26,24 +26,25 @@ func processContainerName(appID, deploymentID, process string) string {
 // deployment's image with the main container's environment, mounts and limits, and waits
 // StartGrace for all of them to stay up. The ids it returns are of every container it
 // created, also when it fails, so the caller can remove them.
-func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.Deployment, image string, mounts []executor.Mount, logw *logWriter) ([]string, error) {
+func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.Deployment, image, projectNetwork string, mounts []executor.Mount, logw *logWriter) ([]string, error) {
 	ex := s.opts.Executor
 	var ids []string
 	for _, p := range app.Processes {
 		name := processContainerName(app.ID, dep.ID, p.Name)
 		logw.printf("Starting process %s: %s", p.Name, p.Command)
 		id, err := ex.CreateContainer(ctx, executor.ContainerSpec{
-			Name:       name,
-			Image:      image,
-			Kind:       executor.KindApp,
-			ResourceID: app.ID,
-			Labels:     map[string]string{labelDeployment: dep.ID, labelProcess: p.Name},
-			CPUs:       app.CPULimit,
-			MemoryMB:   app.MemoryMB,
-			Env:        containerEnv(app, dep.Port),
-			Entrypoint: []string{"/bin/sh", "-c"},
-			Command:    []string{p.Command},
-			Mounts:     mounts,
+			Name:           name,
+			Image:          image,
+			Kind:           executor.KindApp,
+			ResourceID:     app.ID,
+			ProjectNetwork: projectNetwork,
+			Labels:         map[string]string{labelDeployment: dep.ID, labelProcess: p.Name},
+			CPUs:           app.CPULimit,
+			MemoryMB:       app.MemoryMB,
+			Env:            containerEnv(app, dep.Port),
+			Entrypoint:     []string{"/bin/sh", "-c"},
+			Command:        []string{p.Command},
+			Mounts:         mounts,
 		})
 		if err != nil {
 			return ids, fmt.Errorf("process %s: %w", p.Name, err)

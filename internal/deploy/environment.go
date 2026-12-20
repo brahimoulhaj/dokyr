@@ -49,7 +49,7 @@ func resolveEnvironment(app, project map[string]string, inherit bool) (map[strin
 	return out, nil
 }
 
-// AppHost is the name an app answers on inside the shared network. Unlike a container's
+// AppHost is the name an app answers on inside its project network. Unlike a container's
 // name it stays the same from one deployment to the next, so other apps can keep it.
 func AppHost(appID string) string { return "app-" + strings.ToLower(appID) }
 

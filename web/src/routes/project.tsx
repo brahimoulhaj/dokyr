@@ -112,6 +112,7 @@ export function ProjectPage() {
       {tab === 'environment' && <ProjectEnvironment projectId={p.id} />}
       {tab === 'settings' && (
         <Panel title={t.project.settingsTitle}>
+          <ProjectNetwork key={`${p.id}-${p.network_phase}-${p.private_network}`} project={p} apps={apps.data ?? []} />
           <ProjectSettings key={p.updated_at} project={p} />
         </Panel>
       )}
@@ -329,6 +330,76 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
         <span aria-hidden className="me-1 font-mono">&gt;_</span>{t.terminal.title}
       </Link>
     </li>
+  )
+}
+
+type NetworkCheck = Pick<Project, 'private_network'> & {
+  phase: Project['network_phase']
+  containers: number
+  services: number
+  redeploy: string[]
+  isolated_bridge: boolean
+}
+
+function ProjectNetwork({ project, apps }: { project: Project; apps: App[] }) {
+  const can = useCan()
+  const t = useT()
+  const client = useQueryClient()
+  const url = `/projects/${project.id}/network`
+  const review = useMutation({ mutationFn: () => api<NetworkCheck>(url) })
+  const plan = review.data
+  const moving = !!project.network_phase
+  const target = project.network_phase === 'switch' ? project.private_network : !project.private_network
+  const change = useMutation({
+    mutationFn: (reverse: boolean) => api<Project>(url, {
+      method: 'POST',
+      body: { phase: plan?.phase, private_network: plan?.private_network, confirm: true, reverse },
+    }),
+    onSuccess: (updated) => {
+      client.setQueryData(projectQuery(project.id).queryKey, updated)
+      client.invalidateQueries({ queryKey: projectsQuery.queryKey, exact: true })
+    },
+  })
+  const busy = change.isPending || review.isPending
+  const label = target ? t.project.enableVpc : t.project.disableVpc
+  return (
+    <div className="space-y-3 border-b border-line p-5 text-sm">
+      <strong className={moving ? 'text-warn' : 'text-fg'}>
+        {moving ? t.project.migrating + ' · ' + label : project.private_network ? t.project.privateNetwork : t.project.sharedNetwork}
+      </strong>
+      <p className="max-w-2xl text-xs text-muted">
+        {moving ? t.project.overlap : project.private_network ? t.project.privateHint : t.project.sharedHint}
+      </p>
+      {can.serverOwner && <>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => { change.reset(); review.mutate() }}>
+          {review.isPending ? t.common.working : moving ? t.project.checkNetwork : t.project.checkNetwork + ' · ' + label}
+        </Button>
+        {plan && <div className="space-y-3 border border-line bg-bg p-4">
+          <p>{t.project.containers} {plan.containers} · Swarm {plan.services}</p>
+          <p className="max-w-2xl text-xs text-muted">{target ? t.project.privateHint : t.project.sharedHint}</p>
+          {plan.isolated_bridge && target && <p className="text-xs text-warn">{t.project.orbWarning}</p>}
+          {plan.services > 0 && <p className="text-xs text-muted">{t.project.rolloutHint}</p>}
+          {plan.redeploy.length > 0 ? <>
+            <p>{t.project.redeployNext}</p>
+            <ul className="space-y-1">
+              {plan.redeploy.map(id => <li key={id}>
+                <Link className="text-accent hover:underline" to="/projects/$projectId/apps/$appId" params={{ projectId: project.id, appId: id }}>
+                  {apps.find(a => a.id === id)?.name ?? id} ↗
+                </Link>
+              </li>)}
+            </ul>
+          </> : plan.containers + plan.services > 0 && <p className="text-xs text-warn">{plan.phase === 'switch' ? t.project.cutoverHint : t.project.prepareHint}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {!plan.redeploy.length && <ConfirmButton key={review.submittedAt} variant="ghost" disabled={busy} pending={change.isPending && !change.variables}
+              label={plan.phase === 'switch' ? t.project.finish : plan.phase === 'prepare' ? t.project.advance : label}
+              confirm={t.project.confirmChange} onConfirm={() => change.mutate(false)} />}
+            {moving && <ConfirmButton variant="ghost" disabled={busy} pending={change.isPending && change.variables}
+              label={t.project.reverse} confirm={t.project.confirmChange} onConfirm={() => change.mutate(true)} />}
+          </div>
+        </div>}
+        {(review.error || change.error) && <ErrorNote>{(review.error ?? change.error)?.message}</ErrorNote>}
+      </>}
+    </div>
   )
 }
 

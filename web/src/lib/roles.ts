@@ -14,6 +14,7 @@ export function useCan() {
     manageUsers: role === 'owner',
     /** The host terminal, the panel's backups, sign-in configuration: owner and admins. */
     admin,
+    platformAdmin: admin && !!me?.platform_admin,
     mailOperations: admin && !!me?.platform_admin,
     /** Delete apps, databases, domains and other resources: everyone but maintainers. */
     remove: admin,

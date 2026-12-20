@@ -127,6 +127,11 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err := m.ensureContainer(ctx); err != nil {
 		return err
 	}
+	if networks, ok := m.opts.Executor.(interface{ RestoreProjectNetworks(context.Context) error }); ok {
+		if err := networks.RestoreProjectNetworks(ctx); err != nil {
+			return fmt.Errorf("restore proxy networks: %w", err)
+		}
+	}
 	if err := m.waitReady(ctx); err != nil {
 		return err
 	}

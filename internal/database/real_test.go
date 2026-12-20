@@ -45,6 +45,7 @@ func TestRealDatabaseInstances(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := New(ctx, st, ex)
+			var projectID, destinationID string
 			var did string
 			t.Cleanup(func() {
 				cancel()
@@ -57,11 +58,18 @@ func TestRealDatabaseInstances(t *testing.T) {
 						t.Errorf("test volume cleanup: %v %s", err, out)
 					}
 				}
+				if projectID != "" {
+					_ = ex.RemoveProjectNetworks(cleanup, projectID)
+					if destinationID != "" {
+						_ = ex.RemoveProjectNetworks(cleanup, destinationID)
+					}
+				}
 				_ = exec.CommandContext(cleanup, "docker", "network", "rm", network).Run()
 				ex.Close()
 				st.Close()
 			})
 			p, err := st.CreateProject(ctx, "test", "")
+			projectID = p.ID
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -269,6 +277,29 @@ func TestRealDatabaseInstances(t *testing.T) {
 			}
 			if err := runSQL("INSERT INTO persistence_probe VALUES (2);\n"); err != nil {
 				t.Fatal("database did not survive container recreation", err)
+			}
+			other, err := st.CreateProject(ctx, "destination", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			destinationID = other.ID
+			if err := svc.Action(ctx, did, "stop"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			if _, err := svc.MoveProject(ctx, did, other.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.Action(ctx, did, "start"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			container, err := ex.InspectContainer(ctx, ContainerName(did))
+			if err != nil || container.ProjectNetwork != other.ID {
+				t.Fatalf("wrong network after move: %q %v", container.ProjectNetwork, err)
+			}
+			if err := runSQL("INSERT INTO persistence_probe VALUES (3);\n"); err != nil {
+				t.Fatal("database did not survive the move", err)
 			}
 		})
 	}

@@ -147,6 +147,8 @@ export const meQuery = {
 }
 
 export type Project = {
+  private_network: boolean
+  network_phase: '' | 'prepare' | 'switch'
   id: string
   name: string
   description: string

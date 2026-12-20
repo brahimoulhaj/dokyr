@@ -23,6 +23,9 @@ import (
 )
 
 type Server struct {
+	projectMigrator       projectMigrator
+	removeProjectNetworks func(context.Context, string) error
+
 	// multiTenant: the panel is shared by organisations that must not reach the server
 	// itself (see scope.go). Off, everything works as for one company.
 	multiTenant    bool
@@ -319,6 +322,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}", s.requireAuth(s.handleGetProject))
 	mux.HandleFunc("PATCH /api/projects/{id}", s.requireAuth(s.handleUpdateProject))
 	mux.HandleFunc("DELETE /api/projects/{id}", s.requireAuth(s.handleDeleteProject))
+	mux.HandleFunc("GET /api/projects/{id}/network", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleProjectNetwork)))))
+	mux.HandleFunc("POST /api/projects/{id}/network", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleProjectNetwork)))))
 	mux.HandleFunc("GET /api/projects/{id}/environment", s.requireAuth(s.handleGetProjectEnv))
 	mux.HandleFunc("PUT /api/projects/{id}/environment", s.requireAuth(s.handlePutProjectEnv))
 	mux.HandleFunc("GET /api/projects/{id}/apps", s.requireAuth(s.handleListApps))

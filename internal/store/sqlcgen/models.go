@@ -398,6 +398,8 @@ type Project struct {
 	EnvInherit       int64
 	EnvironmentOrder string
 	OrgID            string
+	PrivateNetwork   int64
+	NetworkPhase     string
 }
 
 type Redirect struct {

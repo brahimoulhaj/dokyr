@@ -2,6 +2,8 @@
 
 Back to the [docs index](README.md).
 
+See [Architecture and VM walkthrough](architecture.md) to choose a runtime and connect a worker.
+
 ## Requirements
 
 - Linux, amd64 or arm64. Ubuntu and Debian are what the installer is tried on.
@@ -89,7 +91,7 @@ a Swarm member while Dokyr still uses the standalone runtime.
    **Enable Swarm**. Dokyr takes a local SQLite snapshot in
    `before-swarm-*/panel.sqlite` under the panel data directory, initializes
    a single manager and connects running managed containers and the panel
-   to the attachable `dokyr-swarm` overlay. The snapshot contains sensitive
+   to their corresponding overlays. Private projects use dedicated overlays and legacy workloads use `dokyr-swarm`. The snapshot contains sensitive
    data and excludes the encryption key and workload data.
 4. Check **Overview → Docker** for **Hybrid** and verify existing routes
    and database connections. The original `dokyr` bridge stays in use.

@@ -355,7 +355,8 @@ CREATE TABLE projects (
     description TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
-, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]', org_id TEXT NOT NULL DEFAULT '');
+, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]', org_id TEXT NOT NULL DEFAULT '', private_network INTEGER NOT NULL DEFAULT 1 CHECK (private_network IN (0,1)), network_phase TEXT NOT NULL DEFAULT ''
+    CHECK (network_phase IN ('', 'prepare', 'switch')));
 
 CREATE TABLE redirects (
     id         TEXT PRIMARY KEY,

@@ -41,21 +41,23 @@ type scanner interface{ Scan(...any) error }
 // ---- projects ----
 
 type Project struct {
-	ID          string
-	Name        string
-	Description string
-	AppCount    int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	NetworkPhase   string
+	PrivateNetwork bool
+	ID             string
+	Name           string
+	Description    string
+	AppCount       int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
-const projectSelect = `SELECT p.id, p.name, p.description,
+const projectSelect = `SELECT p.id, p.name, p.description, p.private_network,p.network_phase,
 	(SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id), p.created_at, p.updated_at FROM projects p`
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
 	var created, updated string
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.AppCount, &created, &updated)
+	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.PrivateNetwork, &p.NetworkPhase, &p.AppCount, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
@@ -64,10 +66,14 @@ func scanProject(row scanner) (Project, error) {
 }
 
 func (s *Store) CreateProject(ctx context.Context, name, description string) (Project, error) {
+	return s.CreateProjectWithNetwork(ctx, name, description, true)
+}
+
+func (s *Store) CreateProjectWithNetwork(ctx context.Context, name, description string, private bool) (Project, error) {
 	pid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects (id, org_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		pid, ownerOrg(ctx), name, description, ts, ts)
+		`INSERT INTO projects (id, org_id, name, description, created_at, updated_at,private_network) VALUES (?, ?, ?, ?, ?, ?,?)`,
+		pid, ownerOrg(ctx), name, description, ts, ts, private)
 	if err != nil {
 		return Project{}, conflict(err)
 	}
@@ -76,6 +82,43 @@ func (s *Store) CreateProject(ctx context.Context, name, description string) (Pr
 
 func (s *Store) GetProject(ctx context.Context, projectID string) (Project, error) {
 	return scanProject(s.db.QueryRowContext(ctx, projectSelect+` WHERE p.id = ?`, projectID))
+}
+
+// ProjectNetwork returns the stable project key, or the empty key for legacy shared projects.
+func (s *Store) ProjectNetwork(ctx context.Context, id string) (string, error) {
+	var private bool
+	err := s.db.QueryRowContext(ctx, "SELECT private_network FROM projects WHERE id = ?", id).Scan(&private)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil || !private {
+		return "", err
+	}
+	return id, nil
+}
+
+// ChangeProjectNetwork compares the preflight against the latest state before
+// committing. A concurrent deployment must never straddle a phase change.
+func (s *Store) ChangeProjectNetwork(ctx context.Context, p Project, private bool, phase string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET private_network=?,network_phase=?,updated_at=?
+ WHERE id=? AND private_network=? AND network_phase=?
+ AND NOT EXISTS(SELECT 1 FROM deployments d JOIN apps a ON a.id=d.app_id WHERE a.project_id=projects.id AND d.status IN ('queued','running'))
+ AND NOT EXISTS(SELECT 1 FROM db_operations o WHERE o.project_id=projects.id AND o.status IN ('queued','running'))`,
+		private, phase, now(), p.ID, p.PrivateNetwork, p.NetworkPhase)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// NetworkMigrationActive checks all tenants before a host-wide runtime change.
+func (s *Store) NetworkMigrationActive(ctx context.Context) (bool, error) {
+	var active bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE network_phase <> '')`).Scan(&active)
+	return active, err
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
@@ -152,7 +195,7 @@ type App struct {
 	Mounts              []AppMount
 	Processes           []AppProcess // started with every deployment, next to the main container
 	Ports               []AppPort    // published on the server
-	Aliases             []string     // extra names on the shared network, next to the app's own
+	Aliases             []string     // extra names on the project network, next to the app's own
 	Environment         map[string]string
 	EnvMeta             map[string]EnvVarMeta // scope and secrecy of the variables that are not the default
 	EnvOrder            []string              // the variables as their owner ordered them, comments between: see NormalizeEnvOrder
