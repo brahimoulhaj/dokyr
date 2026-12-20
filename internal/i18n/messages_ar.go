@@ -7,6 +7,12 @@ package i18n
 
 func init() {
 	catalogs["ar"] = map[string]string{
+		"confirm deletion with the agent name":                   "أدخل اسم الوكيل لتأكيد الحذف",
+		"range must be one of 24h, 7d, 30d":                      "اختر فترة 24 ساعة أو 7 أيام أو 30 يومًا",
+		"agent management is unavailable":                        "إدارة الوكلاء غير متاحة",
+		"an agent with this name already exists":                 "يوجد وكيل بهذا الاسم بالفعل",
+		"the agent operation failed; check Docker and try again": "فشلت عملية الوكيل. تحقق من Docker وحاول مرة أخرى.",
+
 		"Choose a VPC or cancel the pending change": "اختر شبكة أو ألغ التغيير المعلق",
 
 		"Choose a VPC or runtime": "اختر شبكة أو بيئة تشغيل",

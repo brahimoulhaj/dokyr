@@ -7,6 +7,12 @@ package i18n
 
 func init() {
 	catalogs["fr"] = map[string]string{
+		"confirm deletion with the agent name":                   "Saisissez le nom de l’agent pour confirmer la suppression",
+		"range must be one of 24h, 7d, 30d":                      "Choisissez une période de 24 h, 7 jours ou 30 jours",
+		"agent management is unavailable":                        "La gestion des agents est indisponible",
+		"an agent with this name already exists":                 "Un agent porte déjà ce nom",
+		"the agent operation failed; check Docker and try again": "L’opération sur l’agent a échoué. Vérifiez Docker et réessayez.",
+
 		"Choose a VPC or cancel the pending change": "Choisissez un VPC ou annulez le changement prévu",
 
 		"Choose a VPC or runtime": "Choisissez un VPC ou un mode d’exécution",
