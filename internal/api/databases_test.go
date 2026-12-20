@@ -26,6 +26,8 @@ import (
 
 type databaseTestHost struct{ *executortest.Fake }
 
+func (databaseTestHost) VerifyDatabaseVolume(context.Context, string, bool) error { return nil }
+
 func (h databaseTestHost) ExecStream(context.Context, string, executor.Command, io.Reader, io.Writer) error {
 	return nil
 }
@@ -330,6 +332,7 @@ func TestDatabaseAPI(t *testing.T) {
 	}
 	checkProjectDatabases(2)
 	call("PATCH", path, move, "session", 409)
+	call("PUT", path+"/placement", map[string]string{"vpc": "app-data"}, "session", 422)
 	call("POST", path+"/stop", nil, "session", 202)
 	svc.Wait()
 	moved := call("PATCH", path, move, "session", 200)
@@ -361,6 +364,10 @@ func TestDatabaseAPI(t *testing.T) {
 	call("POST", path+"/stop", nil, "session", 202)
 	svc.Wait()
 	call("GET", path+"/adminer/", nil, "session", 409)
+	changed := call("PUT", path+"/placement", map[string]string{"vpc": "app-data"}, "session", 200)
+	if !strings.Contains(changed.Body.String(), `"vpc":"app-data"`) {
+		t.Fatal(changed.Body.String())
+	}
 	call("POST", path+"/start", nil, "session", 202)
 	svc.Wait()
 	call("POST", path+"/restart", nil, "session", 202)

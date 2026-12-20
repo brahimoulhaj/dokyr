@@ -83,7 +83,7 @@ func (s *Service) pgOwners(ctx context.Context, d store.DBInstance, c map[string
 	cmd := adminCommand(d, c, db, "")
 	cmd.Args = append(cmd.Args, "-A", "-t")
 	var out bytes.Buffer
-	if err := stream.ExecStream(ctx, ContainerName(d.ID), cmd, strings.NewReader(pgOwnersSQL), &out); err != nil {
+	if err := stream.ExecStream(ctx, runtimeName(d), cmd, strings.NewReader(pgOwnersSQL), &out); err != nil {
 		return nil, err
 	}
 	owners := []string{}
@@ -266,7 +266,7 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 		return hostErr
 	}
 	run := func(db, sql string) error {
-		return host.Exec(ctx, ContainerName(d.ID), adminCommand(d, credentials, db, sql))
+		return host.Exec(ctx, runtimeName(d), adminCommand(d, credentials, db, sql))
 	}
 	if _, e = s.Catalog(ctx, d.ID); e != nil {
 		return errors.New("Restore failed: the database catalog could not be saved")

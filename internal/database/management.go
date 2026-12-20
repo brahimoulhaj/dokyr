@@ -199,7 +199,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 	if hostErr != nil {
 		return hostErr
 	}
-	run := func(db, sql string) error { return host.Exec(ctx, ContainerName(d.ID), adminCommand(d, c, db, sql)) }
+	run := func(db, sql string) error { return host.Exec(ctx, runtimeName(d), adminCommand(d, c, db, sql)) }
 	switch op.Action {
 	case "catalog_sync":
 		res, err := s.syncCatalog(ctx, d, c, catalog)
@@ -250,7 +250,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 			if d.Engine == "postgres" {
 				verify = adminCommand(d, c, "postgres", "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="+sqlLiteral(p["name"])+" AND shobj_description(oid,'pg_authid')="+sqlLiteral(marker)+") THEN RAISE EXCEPTION 'existing role is not owned by this operation'; END IF; END $$;\n")
 			}
-			if verifyErr := host.Exec(ctx, ContainerName(d.ID), verify); verifyErr != nil {
+			if verifyErr := host.Exec(ctx, runtimeName(d), verify); verifyErr != nil {
 				return errors.New("User creation failed; the name may already exist on the server. Existing users are never replaced")
 			}
 		}

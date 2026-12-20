@@ -1,5 +1,5 @@
-import { VpcLabel } from '../components/vpc'
-import { DatabaseHost } from '../components/app-placement'
+import { EditVpc, VpcLabel } from '../components/vpc'
+import { DatabaseHost, useServers } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -73,6 +73,7 @@ export function DatabasePage() {
       {tab === 'logs' && <DatabaseLogs id={d.id} />}
       {tab === 'metrics' && <ResourceMetrics kind="databases" id={d.id} />}
       {tab === 'settings' && <div className="space-y-5">
+        <DatabasePlacement key={JSON.stringify([d.id, d.vpc, d.swarm_service])} d={d} busy={busy} />
         <DatabaseProject key={`${d.id}:${d.project_id}`} d={d} busy={busy} />
         <DatabasePublicAccess d={d} busy={busy} />
         {can.remove && <RemoveDatabase d={d} busy={busy} />}
@@ -121,6 +122,41 @@ function DatabaseLogs({ id }: { id: string }) {
     <div className="p-4"><QueryState loading={logs.isPending} error={logs.error} what={t.databases.logs} />
       {logs.data && <pre dir="ltr" tabIndex={0} aria-label={t.databases.logs} className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-all text-xs leading-relaxed">{logs.data.length ? logs.data.map((l) => `${l.time} ${l.text}`).join('\n') : t.databases.noLogs}</pre>}
     </div>
+  </Panel>
+}
+
+function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const servers = useServers()
+  const [vpc, setVpc] = useState<string | null | undefined>(d.vpc)
+  const [swarm, setSwarm] = useState(d.swarm_service)
+  const stopped = d.status === 'stopped' && d.desired_state === 'stopped'
+  const save = useMutation({
+    mutationFn: () => api<DatabaseInstance>(`/databases/${d.id}/placement`, {
+      method: 'PUT',
+      body: { vpc: vpc === d.vpc ? undefined : vpc, swarm_service: swarm === d.swarm_service ? undefined : swarm },
+    }),
+    onSuccess: updated => {
+      qc.setQueryData(databaseQuery(d.id).queryKey, updated)
+      qc.invalidateQueries({ queryKey: ['databases'] })
+      qc.invalidateQueries({ queryKey: ['vpcs'] })
+    },
+  })
+  return <Panel title={t.project.dbPlacement}>
+    <form className="max-w-xl space-y-4 p-4 text-sm" onSubmit={e => { e.preventDefault(); save.mutate() }}>
+      <p>{t.servers.current} · {d.swarm_service ? 'Swarm' : t.servers.container} · <VpcLabel value={d.vpc} /></p>
+      <p className="text-xs text-muted">VPC</p>
+      <EditVpc value={vpc} onChange={setVpc} legacy={d.vpc == null} />
+      {servers.owner && <label className="flex items-center gap-2">
+        <input type="checkbox" checked={swarm} disabled={!!d.worker_id || !servers.data?.enabled} onChange={e => setSwarm(e.target.checked)} />
+        Swarm · {t.servers.manager}
+      </label>}
+      <p className="text-xs text-muted">{t.project.dbVpcHint}</p>
+      {!stopped && <p className="text-xs text-warn">{t.project.stopFirst}</p>}
+      {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+      <Button disabled={busy || !stopped || vpc === undefined || save.isPending || (vpc === d.vpc && swarm === d.swarm_service)}>{t.common.save}</Button>
+    </form>
   </Panel>
 }
 

@@ -332,3 +332,61 @@ func TestVPCDatabaseReferences(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+type placementHost struct {
+	*testHost
+	volume string
+}
+
+func (h *placementHost) VerifyDatabaseVolume(_ context.Context, volume string, _ bool) error {
+	if h.volume != volume {
+		return errors.New("missing volume")
+	}
+	return nil
+}
+
+func TestStoppedDatabaseRuntime(t *testing.T) {
+	svc, h, p := testService(t)
+	ctx := t.Context()
+	host := &placementHost{testHost: h}
+	svc.ex = host
+	d, err := svc.Create(ctx, input(p, "postgres", "17"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	action := func(op string) {
+		t.Helper()
+		if err := svc.Action(ctx, d.ID, op); err != nil {
+			t.Fatal(err)
+		}
+		svc.Wait()
+	}
+	action("stop")
+	swarm := true
+	if _, err := svc.ConfigureStopped(ctx, d.ID, nil, &swarm); err == nil {
+		t.Fatal("accepted missing volume")
+	}
+	if _, err := h.InspectContainer(ctx, ContainerName(d.ID)); err != nil {
+		t.Fatal("lost stopped container", err)
+	}
+	host.volume = VolumeName(d.ID)
+	for _, useSwarm := range []bool{true, false} {
+		updated, err := svc.ConfigureStopped(ctx, d.ID, nil, &useSwarm)
+		if err != nil || updated.SwarmService != useSwarm || updated.VPC != nil {
+			t.Fatalf("runtime change %v %v", updated, err)
+		}
+		action("start")
+		spec := h.specs[len(h.specs)-1]
+		if svc.Runtime(ctx, d.ID) != "running" || spec.Mounts[0].Volume != host.volume || spec.ProjectNetwork != p.ID || spec.Name != runtimeName(updated) {
+			t.Fatal("changed storage or network")
+		}
+		if useSwarm && (spec.Replicas != 1 || len(spec.Aliases) != 1 || spec.Aliases[0] != ContainerName(d.ID)) {
+			t.Fatal("expected one service replica with original hostname")
+		}
+		if !useSwarm && spec.Replicas != 0 {
+			t.Fatal("expected standalone container")
+		}
+		action("stop")
+	}
+}

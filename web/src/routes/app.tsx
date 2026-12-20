@@ -1,3 +1,4 @@
+import { EditVpc, VpcLabel } from '../components/vpc'
 import { AppPlacement, nodesKey } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -626,7 +627,7 @@ function RuntimeLogs({ app }: { app: App }) {
 
 // ---- settings ----
 
-export const settingsSections = ['general', 'source', 'resources', 'environment', 'volumes', 'processes', 'health', 'webhook', 'danger'] as const
+export const settingsSections = ['general', 'vpc', 'source', 'resources', 'environment', 'volumes', 'processes', 'health', 'webhook', 'danger'] as const
 export type SettingsSection = (typeof settingsSections)[number]
 
 /** App settings, grouped by family: a vertical menu (a strip on phones) and one section. */
@@ -661,6 +662,7 @@ function Settings({ app }: { app: App }) {
         ))}
       </nav>
       <div className="min-w-0 flex-1 space-y-6">
+        {section === 'vpc' && <AppVpc key={JSON.stringify([app.id, app.vpc, app.pending_vpc])} app={app} />}
         {section === 'general' && <AppPlacement app={app} settings />}
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
         {section === 'source' && <SourceSettings key={app.id} app={app} />}
@@ -716,6 +718,34 @@ function SectionForm(props: {
       </form>
     </Panel>
   )
+}
+
+function AppVpc({ app }: { app: App }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const selected = app.pending_vpc ?? app.vpc
+  const [value, setValue] = useState<string | null | undefined>(selected)
+  const save = useMutation({
+    mutationFn: (cancel: boolean) => api<App>(`/apps/${app.id}/vpc`, { method: 'PUT', body: cancel ? { cancel: true } : { vpc: value } }),
+    onSuccess: updated => {
+      qc.setQueryData(appQuery(app.id).queryKey, updated)
+      qc.invalidateQueries({ queryKey: appsQuery(app.project_id).queryKey })
+      qc.invalidateQueries({ queryKey: ['vpcs'] })
+    },
+  })
+  return <Panel title="VPC">
+    <form className="space-y-4 p-4 text-sm" onSubmit={e => { e.preventDefault(); save.mutate(value === app.vpc) }}>
+      <p>{t.servers.current} · <VpcLabel value={app.vpc} /></p>
+      {app.pending_vpc != null && <p className="text-warn">{t.project.nextVpc} · <VpcLabel value={app.pending_vpc} /></p>}
+      <EditVpc value={value} onChange={setValue} legacy={app.vpc == null} />
+      <p className="text-xs text-muted">{t.project.appVpcHint}</p>
+      {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={save.isPending || value === undefined || selected === value || value === app.vpc}>{t.app.saveSettings}</Button>
+        {app.pending_vpc != null && <Button type="button" variant="ghost" disabled={save.isPending} onClick={() => save.mutate(true)}>{t.project.cancelVpc}</Button>}
+      </div>
+    </form>
+  </Panel>
 }
 
 function GeneralSettings({ app }: { app: App }) {

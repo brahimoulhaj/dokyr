@@ -7,6 +7,14 @@ package i18n
 
 func init() {
 	catalogs["es"] = map[string]string{
+		"Choose a VPC or cancel the pending change": "Elige una VPC o cancela el cambio pendiente",
+
+		"Choose a VPC or runtime": "Elige una VPC o un modo de ejecución",
+
+		"stop the database before changing its VPC or runtime": "Detén la base de datos antes de cambiar su VPC o ejecución",
+
+		"this database host does not support runtime changes": "Este servidor de base de datos no permite cambiar el modo de ejecución",
+
 		"Choose the same VPC for the app and database": "Selecciona la misma VPC para la aplicación y la base de datos",
 
 		"Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter": "Usa hasta 48 letras minúsculas, dígitos o guiones y empieza con una letra",

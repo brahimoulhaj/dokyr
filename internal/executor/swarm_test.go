@@ -12,13 +12,22 @@ import (
 
 // Exercise the real SDK request formats without initializing Swarm on the test host.
 func TestSwarmServiceLifecycle(t *testing.T) {
-	t.Run("legacy", func(t *testing.T) { testServiceNetwork(t, "", "overlay-id", false) })
-	t.Run("private", func(t *testing.T) { testServiceNetwork(t, "ABC", "private-id", false) })
-	t.Run("transition", func(t *testing.T) { testServiceNetwork(t, "ABC", "private-id", true) })
+	t.Run("legacy", func(t *testing.T) { testServiceNetwork(t, "", "overlay-id", false, false) })
+	t.Run("private", func(t *testing.T) { testServiceNetwork(t, "ABC", "private-id", false, false) })
+	t.Run("transition", func(t *testing.T) { testServiceNetwork(t, "ABC", "private-id", true, false) })
+	t.Run("database", func(t *testing.T) { testServiceNetwork(t, "ABC", "private-id", false, true) })
 }
 
-func testServiceNetwork(t *testing.T, project, target string, dual bool) {
-	const name = "swarm-app-test-123456"
+func testServiceNetwork(t *testing.T, project, target string, dual, database bool) {
+	name := "swarm-app-test-123456"
+	kind, n := KindApp, 2
+	var mounts []Mount
+	if database {
+		name = "swarm-db-test"
+		kind = KindDatabase
+		n = 1
+		mounts = []Mount{{Volume: "test-db-test-data", Target: "/data"}}
+	}
 	created := false
 	var service swarm.Service
 	service.ID = "service-id"
@@ -76,6 +85,9 @@ func testServiceNetwork(t *testing.T, project, target string, dual bool) {
 				t.Error(err)
 			}
 			task := service.Spec.TaskTemplate
+			if database && (len(task.ContainerSpec.Mounts) != 1 || task.ContainerSpec.Mounts[0].Source != "test-db-test-data" || task.ContainerSpec.StopGracePeriod == nil) {
+				t.Error("database storage or stop grace missing")
+			}
 			want := 1
 			if dual {
 				want = 2
@@ -128,7 +140,7 @@ func testServiceNetwork(t *testing.T, project, target string, dual bool) {
 	if err = d.EnableSwarm(ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := d.CreateContainer(ctx, ContainerSpec{DualNetwork: dual, ProjectNetwork: project, Name: name, Kind: KindApp, ResourceID: "test", Image: "nginx:1", MemoryMB: 64, Replicas: 2})
+	id, err := d.CreateContainer(ctx, ContainerSpec{DualNetwork: dual, ProjectNetwork: project, Name: name, Kind: kind, ResourceID: "test", Image: "nginx:1", MemoryMB: 64, Replicas: n, Mounts: mounts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,13 +154,15 @@ func testServiceNetwork(t *testing.T, project, target string, dual bool) {
 			t.Fatal(err)
 		}
 		c, err := d.InspectContainer(ctx, id)
-		if err != nil || c.Running != start || start && *service.Spec.Mode.Replicated.Replicas != 2 {
+		if err != nil || c.Running != start || start && int(*service.Spec.Mode.Replicated.Replicas) != n {
 			t.Fatalf("state %+v: %v", c, err)
 		}
 	}
-	targets, err := d.ProbeTargets(ctx, id)
-	if err != nil || strings.Join(targets, ",") != "10.0.0.3,10.0.0.4" {
-		t.Fatalf("probe targets %v: %v", targets, err)
+	if !database {
+		targets, err := d.ProbeTargets(ctx, id)
+		if err != nil || strings.Join(targets, ",") != "10.0.0.3,10.0.0.4" {
+			t.Fatalf("probe targets %v: %v", targets, err)
+		}
 	}
 	if err = d.RemoveContainer(ctx, id, true); err != nil || !removed {
 		t.Fatalf("remove: %v", err)

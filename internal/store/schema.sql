@@ -45,7 +45,7 @@ CREATE TABLE apps (
     desired_state         TEXT NOT NULL DEFAULT 'stopped',  -- running | stopped
     current_deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
     created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]', vpc TEXT,
+    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]', vpc TEXT, pending_vpc TEXT,
     UNIQUE (project_id, name)
 );
 
@@ -129,7 +129,7 @@ CREATE TABLE db_instances (
     status TEXT NOT NULL DEFAULT 'provisioning',
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT,
+    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0,
     UNIQUE(project_id, name)
 );
 

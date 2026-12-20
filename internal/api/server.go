@@ -291,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/databases", s.requireAuth(s.handleListDatabases))
 	mux.HandleFunc("POST /api/databases", s.requireAuth(s.handleCreateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}", s.requireAuth(s.handleGetDatabase))
+	mux.HandleFunc("PUT /api/databases/{id}/placement", s.requireAuth(sessionOnly(s.handleDBPlacement)))
 	mux.HandleFunc("PATCH /api/databases/{id}", s.requireAuth(s.handleUpdateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}/connection", s.requireAuth(sessionOnly(s.handleDatabaseConnection)))
 	mux.HandleFunc("/api/databases/{id}/adminer/", s.requireAuth(sessionOnly(s.handleAdminer)))
@@ -340,6 +341,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/apps/{id}", s.requireAuth(s.handleGetApp))
 	mux.HandleFunc("GET /api/apps/problems", s.requireAuth(s.handleAppProblems))
+	mux.HandleFunc("PUT /api/apps/{id}/vpc", s.requireAuth(s.handleAppVPC))
 	mux.HandleFunc("PATCH /api/apps/{id}", s.requireAuth(s.handleUpdateApp))
 	mux.HandleFunc("DELETE /api/apps/{id}", s.requireAuth(s.handleDeleteApp))
 	mux.HandleFunc("POST /api/apps/{id}/deploy", s.requireAuth(s.handleDeploy))

@@ -62,7 +62,13 @@ func New(ctx context.Context, st *store.Store, ex Host) *Service {
 }
 
 func ContainerName(id string) string { return brand.Slug + "-db-" + strings.ToLower(id) }
-func VolumeName(id string) string    { return ContainerName(id) + "-data" }
+func runtimeName(d store.DBInstance) string {
+	if d.SwarmService {
+		return "swarm-db-" + strings.ToLower(d.ID)
+	}
+	return ContainerName(d.ID)
+}
+func VolumeName(id string) string { return ContainerName(id) + "-data" }
 
 func Validate(d store.DBInstance) error {
 	if !instanceName.MatchString(d.Name) {
@@ -317,6 +323,11 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err != nil {
 		return errors.New("the assigned database worker is unavailable")
 	}
+	if d.RequireVolume || d.SwarmService {
+		if err := verifyPlacement(ctx, host, d); err != nil {
+			return err
+		}
+	}
 	if d.WorkerID != "" {
 		remote, ok := host.(*executor.Docker)
 		if !ok {
@@ -341,7 +352,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	c, err := host.InspectContainer(ctx, ContainerName(id))
+	c, err := host.InspectContainer(ctx, runtimeName(d))
 	// Moving a stopped database changes its network. Recreate only the
 	// owned container, preserving the named data volume and credentials.
 	if err == nil && c.Kind == executor.KindDatabase && c.ResourceID == id && c.ProjectNetwork != projectNetwork && !c.DualNetwork {
@@ -356,7 +367,11 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if errors.Is(err, executor.ErrNotFound) {
 		spec := driver.Spec(d, creds)
 		spec.ProjectNetwork = projectNetwork
-		spec.Name, spec.Kind, spec.ResourceID = ContainerName(id), executor.KindDatabase, id
+		spec.Name, spec.Kind, spec.ResourceID = runtimeName(d), executor.KindDatabase, id
+		if d.SwarmService {
+			spec.Replicas = 1
+			spec.Aliases = []string{ContainerName(id)}
+		}
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
 		if err := host.PullImage(ctx, spec.Image, nil, nil); err != nil {
 			return errors.New("the database image could not be downloaded; start the instance to retry")
@@ -484,15 +499,15 @@ func (s *Service) stop(ctx context.Context, id string) error {
 	if err := s.ex.RemoveContainer(ctx, GateName(id), true); err != nil {
 		return errors.New("the public gate could not be removed")
 	}
-	host, err := s.instanceHost(ctx, id)
+	host, name, err := s.instanceHost(ctx, id)
 	if err != nil {
 		return err
 	}
-	c, err := host.InspectContainer(ctx, ContainerName(id))
+	c, err := host.InspectContainer(ctx, name)
 	if err != nil && !errors.Is(err, executor.ErrNotFound) {
 		return errors.New("Docker is unavailable")
 	}
-	if err == nil && (c.Running || c.State == "restarting" || c.State == "paused") {
+	if err == nil && (c.Running || c.State == "starting" || c.State == "restarting" || c.State == "paused") {
 		if err := host.StopContainer(ctx, c.ID, 30*time.Second); err != nil {
 			return errors.New("the database could not be stopped")
 		}
@@ -526,11 +541,11 @@ func (s *Service) deleteInstance(ctx context.Context, id string) error {
 	if err := s.stop(ctx, id); err != nil {
 		return err
 	}
-	host, err := s.instanceHost(ctx, id)
+	host, name, err := s.instanceHost(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := host.RemoveContainer(ctx, ContainerName(id), false); err != nil {
+	if err := host.RemoveContainer(ctx, name, false); err != nil {
 		return errors.New("the database container could not be removed")
 	}
 	// Data volume is retained, as before. Operation snapshots have no FK to this row.
@@ -546,14 +561,14 @@ func (s *Service) deleteInstance(ctx context.Context, id string) error {
 }
 
 func (s *Service) Runtime(ctx context.Context, id string) string {
-	host, err := s.instanceHost(ctx, id)
+	host, name, err := s.instanceHost(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return "missing"
 	}
 	if err != nil {
 		return "unavailable"
 	}
-	c, err := host.InspectContainer(ctx, ContainerName(id))
+	c, err := host.InspectContainer(ctx, name)
 	if errors.Is(err, executor.ErrNotFound) {
 		return "missing"
 	}
@@ -568,11 +583,11 @@ func (s *Service) Logs(ctx context.Context, id string) ([]executor.LogLine, erro
 		return nil, err
 	}
 	lines := []executor.LogLine{}
-	host, err := s.instanceHost(ctx, id)
+	host, name, err := s.instanceHost(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	err = host.Logs(ctx, ContainerName(id), executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
+	err = host.Logs(ctx, name, executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
 	return lines, err
 }
 

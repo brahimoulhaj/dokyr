@@ -75,6 +75,7 @@ export const en = {
     settings: 'Settings',
   },
   settingsSections: {
+    vpc: 'VPC',
     label: 'Settings sections',
     general: 'General',
     source: 'Source',
@@ -263,6 +264,7 @@ export const fr: typeof en = {
     settings: 'Paramètres',
   },
   settingsSections: {
+    vpc: 'VPC',
     label: 'Sections des paramètres',
     general: 'Général',
     source: 'Source',
@@ -452,6 +454,7 @@ export const ar: typeof en = {
     settings: 'الإعدادات',
   },
   settingsSections: {
+    vpc: 'VPC',
     label: 'أقسام الإعدادات',
     general: 'عام',
     source: 'المصدر',
@@ -640,6 +643,7 @@ export const es: typeof en = {
     settings: 'Ajustes',
   },
   settingsSections: {
+    vpc: 'VPC',
     label: 'Secciones de ajustes',
     general: 'General',
     source: 'Origen',

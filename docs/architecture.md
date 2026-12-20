@@ -200,11 +200,20 @@ and join. A matching name in another tenant grants no access.
 
 An upgrade leaves existing workload connections intact. **Legacy network**
 indicates the previous project policy. Finish any migration already underway
-under **Project → Settings**. It only affects legacy workloads. For a new
-workload that depends on a legacy one, plan their transition together.
-Verify backups, create replacements on the same named VPC, test connectivity
-and switch routes before retiring old workloads. Avoid running two writers
-against the same data volume.
+under **Project → Settings** before changing individual workloads.
+
+In **App → Settings → VPC**, choose an existing network, name a new VPC or
+select **Isolated**. Save the change. A deployed app keeps its current network
+until its next successful deployment, including automatic deployments. You can
+cancel the pending change before deploying. Review other pending settings,
+source changes and database references before deploying. Stateful apps using
+the recreate strategy may have downtime. A failed deployment leaves the
+previous VPC selected and the requested change pending.
+
+For [database settings](databases.md#changing-the-vpc-or-runtime), plan a
+maintenance window. If moving a database and app together, stage the app
+change, stop and reconfigure the database, then start it and deploy the app.
+Clients on the original network lose access when the database moves.
 
 ### Check connectivity
 

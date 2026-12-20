@@ -145,6 +145,9 @@ func (s *Server) networkScope(ctx context.Context, id string) (executor.NetworkS
 		return scope, err
 	}
 	for _, a := range apps {
+		if a.VPC == nil && a.PendingVPC != nil {
+			return scope, errors.New("finish or cancel the pending app network change first")
+		}
 		if a.VPC == nil {
 			scope.Apps[a.ID] = a.CurrentDeploymentID
 		}
@@ -154,6 +157,9 @@ func (s *Server) networkScope(ctx context.Context, id string) (executor.NetworkS
 		return scope, err
 	}
 	for _, d := range dbs {
+		if d.VPC == nil && d.SwarmService {
+			return scope, errors.New("select a VPC in the Swarm database settings first")
+		}
 		if d.VPC == nil {
 			scope.Databases[d.ID] = d.WorkerID
 		}

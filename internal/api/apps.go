@@ -81,7 +81,8 @@ func toProjectJSON(p store.Project) projectJSON {
 }
 
 type appJSON struct {
-	VPC *string `json:"vpc"`
+	PendingVPC *string `json:"pending_vpc"`
+	VPC        *string `json:"vpc"`
 
 	Mounts              []store.AppMount            `json:"mounts"`
 	Processes           []store.AppProcess          `json:"processes"`
@@ -124,7 +125,7 @@ type appJSON struct {
 
 func toAppJSON(a store.App) appJSON {
 	return appJSON{
-		VPC:         a.VPC,
+		PendingVPC: a.PendingVPC, VPC: a.VPC,
 		Mounts:      a.Mounts,
 		Processes:   a.Processes,
 		Environment: store.VisibleEnvironment(a.Environment, a.EnvMeta), EnvironmentMeta: a.EnvMeta, EnvironmentOrder: a.EnvOrder,

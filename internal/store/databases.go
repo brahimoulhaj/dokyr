@@ -13,35 +13,37 @@ import (
 // DBInstance contains no credentials. Passwords are read separately and encrypted
 // with the same panel key as app environments.
 type DBInstance struct {
-	VPC          *string   `json:"vpc"`
-	WorkerID     string    `json:"worker_id,omitempty"`
-	ID           string    `json:"id"`
-	ProjectID    string    `json:"project_id"`
-	Name         string    `json:"name"`
-	Engine       string    `json:"engine"`
-	Version      string    `json:"version"`
-	DatabaseName string    `json:"database_name"`
-	Username     string    `json:"username"`
-	CPULimit     float64   `json:"cpu_limit"`
-	MemoryMB     int64     `json:"memory_mb"`
-	DesiredState string    `json:"desired_state"`
-	Status       string    `json:"status"`
-	Error        string    `json:"error"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	SwarmService  bool      `json:"swarm_service"`
+	RequireVolume bool      `json:"-"`
+	VPC           *string   `json:"vpc"`
+	WorkerID      string    `json:"worker_id,omitempty"`
+	ID            string    `json:"id"`
+	ProjectID     string    `json:"project_id"`
+	Name          string    `json:"name"`
+	Engine        string    `json:"engine"`
+	Version       string    `json:"version"`
+	DatabaseName  string    `json:"database_name"`
+	Username      string    `json:"username"`
+	CPULimit      float64   `json:"cpu_limit"`
+	MemoryMB      int64     `json:"memory_mb"`
+	DesiredState  string    `json:"desired_state"`
+	Status        string    `json:"status"`
+	Error         string    `json:"error"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// PublicPort is the host port of the public gate; 0 means internal only.
 	PublicPort  int    `json:"public_port"`
 	PublicAllow string `json:"public_allow"` // comma-separated IPs/CIDRs; empty = anyone
 }
 
 const dbInstanceCols = `id, project_id, name, engine, version, database_name, username,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc`
+ cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc,swarm_service,require_volume`
 
 func scanDBInstance(row scanner) (DBInstance, error) {
 	var d DBInstance
 	var created, updated string
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Engine, &d.Version, &d.DatabaseName, &d.Username,
-		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC)
+		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC, &d.SwarmService, &d.RequireVolume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}

@@ -30,7 +30,8 @@ func (s *Store) WorkloadNetwork(ctx context.Context, project, id string, vpc *st
 
 func (s *Store) VPCs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND vpc<>''
- UNION SELECT vpc FROM db_instances JOIN projects ON projects.id=db_instances.project_id WHERE org_id=? AND vpc<>'' ORDER BY vpc`, ownerOrg(ctx), ownerOrg(ctx))
+ UNION SELECT pending_vpc AS vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND pending_vpc<>''
+ UNION SELECT vpc FROM db_instances JOIN projects ON projects.id=db_instances.project_id WHERE org_id=? AND vpc<>'' ORDER BY vpc`, ownerOrg(ctx), ownerOrg(ctx), ownerOrg(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -120,4 +121,47 @@ func (s *Store) CleanupWorkloadNetwork(ctx context.Context, project, id string, 
 		}
 	}
 	return remove(ctx, key)
+}
+
+// StageAppVPC preserves live membership until the deployment switches traffic.
+// A nil target cancels a pending change. An empty string means isolation.
+func (s *Store) StageAppVPC(ctx context.Context, a App, target *string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE apps SET
+ vpc=CASE WHEN current_deployment_id IS NULL THEN COALESCE(?,vpc) ELSE vpc END,
+ pending_vpc=CASE WHEN current_deployment_id IS NOT NULL AND ? IS NOT vpc THEN ? END, updated_at=?
+ WHERE id=? AND vpc IS ? AND pending_vpc IS ?
+ AND NOT EXISTS(SELECT 1 FROM deployments WHERE app_id=? AND status IN ('queued','running'))
+ AND EXISTS(SELECT 1 FROM projects WHERE id=apps.project_id AND network_phase='')`, target, target, target, now(), a.ID, a.VPC, a.PendingVPC, a.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// SwitchAppNetwork updates both the live deployment pointer and membership.
+// Route rollback uses the same transaction to restore the previous values.
+func (s *Store) SwitchAppNetwork(ctx context.Context, a App, dep, state string, reverse bool) error {
+	from, to := a.VPC, a.PendingVPC
+	var pending *string
+	if reverse {
+		from, to, pending = to, from, to
+	}
+	return affected(s.db.ExecContext(ctx, `UPDATE apps SET current_deployment_id=NULLIF(?,''),desired_state=?,vpc=?,pending_vpc=?,updated_at=? WHERE id=? AND vpc IS ?`, dep, state, to, pending, now(), a.ID, from))
+}
+
+func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *string, swarm bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE db_instances SET vpc=?,swarm_service=?,require_volume=1,updated_at=?
+ WHERE id=? AND project_id=? AND status='stopped' AND desired_state='stopped'
+ AND vpc IS ? AND swarm_service=? AND NOT EXISTS(SELECT 1 FROM db_operations WHERE instance_id=? AND status IN ('queued','running'))
+ AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='')`, vpc, swarm, now(), d.ID, d.ProjectID, d.VPC, d.SwarmService, d.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	return nil
 }

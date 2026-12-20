@@ -69,6 +69,22 @@ done while running. Active operations and duplicate names block moves.
 Update app references before redeploying. The API returns HTTP 409 with
 `network_change` for a live move between networks.
 
+## Changing the VPC or runtime
+
+1. Verify a recent backup, then stop the instance. This disconnects clients.
+2. Open **Database → Settings → VPC and runtime**. Select a named VPC,
+   **Isolated**, or leave the current network unchanged.
+3. With Swarm enabled, the server owner can check **Swarm** for a database
+   stored on the manager. Leave it unchecked for a standalone container.
+   Databases on workers stay on their existing host.
+4. Save, then select **Start**. Check the status and test a query from an app
+   on the same VPC. Saving alone leaves the database stopped.
+
+The engine is recreated with the original local volume, hostname and
+credentials. Swarm runs one replica pinned to the manager. This provides
+neither data replication nor failover to another node. To return to a
+standalone container, stop the service, uncheck Swarm, save and start it.
+
 ## Connecting an app
 
 In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),

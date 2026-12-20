@@ -63,3 +63,42 @@ func TestWorkloadVPC(t *testing.T) {
 		t.Fatal(names, err)
 	}
 }
+
+func TestChangeRunningVPC(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	p := e.must(201, "POST", "/api/projects", map[string]any{"name": "web"})
+	a := e.must(201, "POST", "/api/projects/"+p["id"].(string)+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})
+	path := "/api/apps/" + a["id"].(string)
+	deploy := func() { t.Helper(); e.must(202, "POST", path+"/deploy", nil); e.deployer.Wait() }
+	deploy()
+	first := e.must(200, "GET", path, nil)["current_deployment_id"]
+	change := func(v string) map[string]any { return e.must(200, "PUT", path+"/vpc", map[string]any{"vpc": v}) }
+	e.must(422, "PUT", path+"/vpc", map[string]any{"vpc": "../bad"})
+	saved := change("shop")
+	if saved["vpc"] != nil || saved["pending_vpc"] != "shop" || saved["needs_redeploy"] != true || saved["current_deployment_id"] != first {
+		t.Fatal(saved)
+	}
+	e.ex.CrashOnStart["nginx:1"] = true
+	deploy()
+	current := e.must(200, "GET", path, nil)
+	if current["vpc"] != nil || current["current_deployment_id"] != first || current["pending_vpc"] != "shop" {
+		t.Fatal(current)
+	}
+	delete(e.ex.CrashOnStart, "nginx:1")
+	deploy()
+	current = e.must(200, "GET", path, nil)
+	if current["vpc"] != "shop" || current["pending_vpc"] != nil || current["needs_redeploy"] != false {
+		t.Fatal(current)
+	}
+	change("")
+	canceled := e.must(200, "PUT", path+"/vpc", map[string]any{"cancel": true})
+	if canceled["vpc"] != "shop" || canceled["pending_vpc"] != nil {
+		t.Fatal(canceled)
+	}
+	change("")
+	deploy()
+	if got := e.must(200, "GET", path, nil); got["vpc"] != "" {
+		t.Fatal(got)
+	}
+}

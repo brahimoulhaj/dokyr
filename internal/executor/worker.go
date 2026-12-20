@@ -162,3 +162,15 @@ func (d *Docker) CheckVolume(ctx context.Context, name, owner string, create boo
 	}
 	return nil
 }
+
+// VerifyDatabaseVolume never creates missing storage during a runtime change.
+func (d *Docker) VerifyDatabaseVolume(ctx context.Context, name string, swarm bool) error {
+	if swarm && d.cluster().manager == "" {
+		return errors.New("Swarm is unavailable on this host")
+	}
+	v, err := d.cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+	if err != nil || v.Volume.Driver != "local" || v.Volume.Name != name {
+		return errors.New("the original database volume is unavailable")
+	}
+	return nil
+}

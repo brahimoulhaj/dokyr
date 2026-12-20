@@ -551,6 +551,11 @@ func (s *Service) start(app store.App, dep store.Deployment, ready <-chan struct
 // run is one deployment from start to finish. Whatever happens, the record ends up
 // succeeded or failed, and a failed attempt leaves the previous container serving.
 func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) {
+	original := app
+	if app.PendingVPC != nil {
+		app.VPC = app.PendingVPC
+	}
+
 	st, ex := s.opts.Store, s.opts.Executor
 	// Bookkeeping must still be written when ctx is cancelled (shutdown mid-deploy).
 	final := context.WithoutCancel(ctx)
@@ -881,7 +886,13 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	phase(store.PhaseSwitching)
 	previous := app.CurrentDeploymentID
-	if err := st.SetAppCurrentDeployment(final, app.ID, dep.ID, store.StateRunning); err != nil {
+	switchDeployment := func(id, state string, reverse bool) error {
+		if original.PendingVPC != nil {
+			return st.SwitchAppNetwork(final, original, id, state, reverse)
+		}
+		return st.SetAppCurrentDeployment(final, app.ID, id, state)
+	}
+	if err := switchDeployment(dep.ID, store.StateRunning, false); err != nil {
 		fail(containerID, err)
 		return
 	}
@@ -892,7 +903,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	if err := s.route(ctx, app.ID, []string{store.Upstream(name, dep.Port)}); err != nil {
 		// Put the database back so it matches what the proxy still serves.
 		_ = st.SetAppDeployedConfig(final, app.ID, app.DeployedConfig)
-		if rbErr := st.SetAppCurrentDeployment(final, app.ID, previous, app.DesiredState); rbErr != nil {
+		if rbErr := switchDeployment(previous, app.DesiredState, true); rbErr != nil {
 			s.opts.Log.Error("revert current deployment", "error", rbErr)
 		}
 		fail(containerID, fmt.Errorf("switch route: %w", err))
@@ -906,6 +917,15 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		s.drain(ctx, app, dep.ID, check, logw)
 	}
 	s.removeOthers(final, app, dep.ID, logw)
+	if original.PendingVPC != nil && original.VPC != nil {
+		if cleaner, ok := ex.(interface {
+			RemoveProjectNetworks(context.Context, string) error
+		}); ok {
+			if err := st.CleanupWorkloadNetwork(final, app.ProjectID, app.ID, original.VPC, cleaner.RemoveProjectNetworks); err != nil {
+				s.opts.Log.Warn("clean up previous app network", "error", err)
+			}
+		}
+	}
 
 	if app.SourceType == store.SourceGit && !rollback {
 		s.cacheBuild(ctx, image, logw)
@@ -1287,6 +1307,9 @@ func (s *Service) environment(ctx context.Context, app store.App, logw *logWrite
 // project, a database or another app. When those values cannot be resolved right now (a
 // database is stopped), only the settings are compared.
 func (s *Service) NeedsRedeploy(ctx context.Context, app store.App) bool {
+	if app.PendingVPC != nil {
+		return true
+	}
 	if app.CurrentDeploymentID == "" || app.DeployedConfig == "" {
 		return false
 	}

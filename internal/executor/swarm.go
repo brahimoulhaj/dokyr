@@ -68,18 +68,29 @@ func (d *Docker) enableNetwork(ctx context.Context, name, expected string, befor
 }
 
 func (d *Docker) isService(name string) bool {
-	return d.cluster().manager != "" && strings.HasPrefix(name, "swarm-app-")
+	return d.cluster().manager != "" && (strings.HasPrefix(name, "swarm-app-") || strings.HasPrefix(name, "swarm-db-"))
+}
+
+func serviceKind(name string) Kind {
+	if strings.HasPrefix(name, "swarm-db-") {
+		return KindDatabase
+	}
+	return KindApp
 }
 
 // Keep identity labels on the service only. Task containers are disposable and
 // must never be independently adopted or removed by deployment cleanup.
 func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string, target string) (string, error) {
-	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Ports)+len(s.ExtraHosts) > 0 {
+	if !d.isService(s.Name) || s.Kind != serviceKind(s.Name) || len(s.Ports)+len(s.ExtraHosts) > 0 {
 		return "", errors.New("unsupported Swarm workload")
+	}
+	database := s.Kind == KindDatabase
+	if database && (s.Replicas != 1 || s.Placement != "" || len(s.Mounts) != 1 || s.Name != "swarm-db-"+strings.ToLower(s.ResourceID)) {
+		return "", errors.New("a database requires one manager replica and its local volume")
 	}
 	var mounts []mount.Mount
 	for _, m := range s.Mounts {
-		if m.Volume == "" || m.Source != "" || m.SubPath != "" || m.VolumeFile || s.Replicas != 1 || !strings.HasPrefix(s.Placement, "worker:") {
+		if m.Volume == "" || m.Source != "" || m.SubPath != "" || m.VolumeFile || s.Replicas != 1 || (!database && !strings.HasPrefix(s.Placement, "worker:")) {
 			return "", errors.New("persistent services require one pinned worker and named volumes")
 		}
 		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})
@@ -105,6 +116,10 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
 	}
+	if database {
+		grace := 30 * time.Second
+		spec.TaskTemplate.ContainerSpec.StopGracePeriod = &grace
+	}
 	if s.DualNetwork {
 		if s.ProjectNetwork == "" {
 			return "", errors.New("missing migration network")
@@ -127,7 +142,7 @@ func (d *Docker) ownedService(ctx context.Context, name string) (swarm.Service, 
 		return swarm.Service{}, wrapNotFound(err)
 	}
 	s := r.Service
-	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.Mode.Replicated == nil {
+	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(serviceKind(s.Spec.Name)) || s.Spec.Mode.Replicated == nil {
 		return swarm.Service{}, ErrNotFound
 	}
 	return s, nil
@@ -152,7 +167,7 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 	var count uint64
 	if start {
 		count, err = strconv.ParseUint(s.Spec.Labels[d.prefix+".replicas"], 10, 64)
-		if err != nil || count == 0 {
+		if err != nil || count == 0 || (serviceKind(name) == KindDatabase && count != 1) {
 			return errors.New("invalid Swarm replica count")
 		}
 	}
@@ -214,7 +229,7 @@ func (d *Docker) services(ctx context.Context, name string) ([]Container, error)
 	}
 	var out []Container
 	for _, s := range r.Items {
-		if !d.isService(s.Spec.Name) || name != "" && s.Spec.Name != name || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.TaskTemplate.ContainerSpec == nil {
+		if !d.isService(s.Spec.Name) || name != "" && s.Spec.Name != name || s.Spec.Labels[d.labelKind()] != string(serviceKind(s.Spec.Name)) || s.Spec.TaskTemplate.ContainerSpec == nil {
 			continue
 		}
 		c := Container{Name: s.Spec.Name, ID: s.Spec.Name, CreatedAt: s.CreatedAt, Image: s.Spec.TaskTemplate.ContainerSpec.Image, State: "starting"}

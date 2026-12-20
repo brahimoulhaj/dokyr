@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.55.0',
+    date: '2026-12-20',
+    changes: {
+      en: [
+        'Change an existing app’s VPC in Settings → VPC. The switch takes effect on the next successful deployment. You can cancel it before deploying.',
+        'Stop a database to change its VPC in Settings, then start it again. Server owners can also switch a manager database to a single Swarm replica pinned to its original volume.',
+      ],
+      fr: [
+        'Modifiez le VPC d’une application dans Paramètres → VPC. Le changement prendra effet au prochain déploiement réussi. Vous pouvez l’annuler avant de déployer.',
+        'Arrêtez la base pour changer son VPC dans les paramètres, puis redémarrez-la. Le propriétaire du serveur peut aussi passer une base du gestionnaire sur Swarm avec une seule réplique sur son volume d’origine.',
+      ],
+      ar: [
+        'غيّر شبكة VPC لتطبيق موجود من الإعدادات. يسري التغيير عند نجاح النشر التالي، ويمكنك إلغاؤه قبل النشر.',
+        'أوقف قاعدة البيانات لتغيير شبكة VPC من الإعدادات ثم شغّلها مجددًا. يمكن لمالك الخادم أيضًا تشغيل قاعدة بيانات المدير على Swarm بنسخة واحدة تستخدم وحدة التخزين الأصلية.',
+      ],
+      es: [
+        'Cambia la VPC de una aplicación en Ajustes → VPC. El cambio se aplica en el próximo despliegue correcto. Puedes cancelarlo antes de desplegar.',
+        'Detén la base de datos para cambiar su VPC en los ajustes y vuelve a iniciarla. El propietario del servidor también puede pasar una base del gestor a Swarm con una sola réplica en su volumen original.',
+      ],
+    },
+  },
+  {
     version: '0.54.0',
     date: '2026-12-20',
     changes: {

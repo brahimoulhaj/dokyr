@@ -20,6 +20,15 @@ with a lowercase letter and contain up to 48 lowercase letters, digits or
 hyphens. The UI sends an explicit choice. Older clients that omit the field
 retain legacy behavior. Responses identify those workloads with `vpc: null`.
 
+Use `PUT /api/apps/{id}/vpc` with `{"vpc":"shop"}` or `{"vpc":""}`.
+For deployed apps, `vpc` stays current while `pending_vpc` holds the next
+choice. Send `{"cancel":true}` to discard it. Never-deployed apps change
+immediately.
+
+A browser session can use `PUT /api/databases/{id}/placement` on a stopped
+instance with `vpc`, `swarm_service` or both. Omitted fields stay unchanged.
+Only the server owner can change the runtime. Start the database separately.
+
 The project `private_network` and `network_phase` fields and the
 `/api/projects/{id}/network` migration endpoint concern legacy workloads only.
 See [networking](architecture.md#project-boundaries).

@@ -3,6 +3,7 @@ import { poll } from './live'
 
 export type DatabaseEngine = { id: string; name: string; versions: string[]; port: number }
 export type DatabaseInstance = {
+  swarm_service: boolean
   vpc: string | null
   worker_id?: string
   id: string; project_id: string; name: string; engine: string; version: string

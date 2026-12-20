@@ -210,7 +210,7 @@ func (s *Service) backupOperation(ctx context.Context, op store.DBOperation) err
 		return hostErr
 	}
 	run := func(db, sql string) error {
-		return host.Exec(ctx, ContainerName(d.ID), adminCommand(d, credentials, db, sql))
+		return host.Exec(ctx, runtimeName(d), adminCommand(d, credentials, db, sql))
 	}
 	// Validate the whole download before creating the database it goes into.
 	spool, e := spoolBackup(ctx, objects, b.ObjectKey)
@@ -303,7 +303,7 @@ func (s *Service) uploadDump(ctx context.Context, objects BackupObjects, key str
 	done := make(chan error, 1)
 	go func() {
 		z := gzip.NewWriter(writer)
-		err := stream.ExecStream(dumpCtx, ContainerName(d.ID), cmd, nil, z)
+		err := stream.ExecStream(dumpCtx, runtimeName(d), cmd, nil, z)
 		closeErr := z.Close()
 		if err == nil {
 			err = closeErr
@@ -371,7 +371,7 @@ func (s *Service) loadSpool(ctx context.Context, d store.DBInstance, credentials
 	if d.Engine == "postgres" {
 		cmd.Args = append(cmd.Args, "--single-transaction")
 	}
-	return stream.ExecStream(ctx, ContainerName(d.ID), cmd, f, io.Discard)
+	return stream.ExecStream(ctx, runtimeName(d), cmd, f, io.Discard)
 }
 
 // deleteBackupObjects removes exactly the objects a backup recorded (all dumps and

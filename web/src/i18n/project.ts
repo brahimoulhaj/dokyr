@@ -1,6 +1,12 @@
 // Texts of a project's page: its apps, the new app form and the project settings.
 
 export const en = {
+  nextVpc: 'Next deployment',
+  cancelVpc: 'Cancel pending change',
+  appVpcHint: 'Deploy to apply the new network. Check that your dependencies are reachable there. Saving leaves the running app connected.',
+  dbPlacement: 'VPC and runtime',
+  dbVpcHint: 'Back up first. Save while stopped, then start the database. Swarm requires an enabled manager and keeps one replica on the original manager volume. Worker databases stay pinned.',
+  stopFirst: 'Stop the database before saving. This interrupts connections.',
   connectVpc: 'Connect to a VPC',
   vpcHint: 'Select or name a VPC. Services on it can connect privately across projects.',
   isolatedHint: 'Isolated from other apps and databases. Built-in services remain available.',
@@ -77,6 +83,12 @@ export const en = {
 }
 
 export const fr: typeof en = {
+  nextVpc: 'Prochain déploiement',
+  cancelVpc: 'Annuler le changement prévu',
+  appVpcHint: 'Déployez pour changer de réseau. Vérifiez que les dépendances sont accessibles. Enregistrer laisse l’application connectée.',
+  dbPlacement: 'VPC et mode d’exécution',
+  dbVpcHint: 'Sauvegardez les données, enregistrez à l’arrêt puis démarrez la base. Swarm nécessite un gestionnaire actif et conserve une réplique sur son volume initial. Les bases sur un worker restent sur ce worker.',
+  stopFirst: 'Arrêtez la base avant d’enregistrer. Les connexions seront interrompues.',
   connectVpc: 'Se connecter à un VPC',
   vpcHint: 'Choisissez ou nommez un VPC pour relier des services de différents projets.',
   isolatedHint: 'Isolé des autres applications et bases. Les services intégrés restent disponibles.',
@@ -153,6 +165,12 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
+  nextVpc: 'النشر التالي',
+  cancelVpc: 'إلغاء التغيير المعلق',
+  appVpcHint: 'انشر التطبيق لتطبيق الشبكة الجديدة. تحقق من توفر الخدمات المطلوبة فيها. يظل التطبيق متصلاً عند الحفظ.',
+  dbPlacement: 'الشبكة وبيئة التشغيل',
+  dbVpcHint: 'أنشئ نسخة احتياطية ثم احفظ الإعدادات أثناء توقف القاعدة وأعد تشغيلها. يتطلب Swarm مديرًا مفعّلًا ويستخدم نسخة واحدة على وحدة تخزين المدير الأصلية. تبقى قواعد العمال على نفس الخادم.',
+  stopFirst: 'أوقف قاعدة البيانات قبل الحفظ. سيؤدي ذلك إلى قطع الاتصالات.',
   connectVpc: 'الاتصال بشبكة VPC',
   vpcHint: 'اختر شبكة أو اكتب اسمًا جديدًا لربط الخدمات بشكل خاص عبر المشاريع.',
   isolatedHint: 'معزول عن التطبيقات وقواعد البيانات الأخرى. تبقى الخدمات المدمجة متاحة.',
@@ -228,6 +246,12 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
+  nextVpc: 'Próximo despliegue',
+  cancelVpc: 'Cancelar cambio pendiente',
+  appVpcHint: 'Despliega para cambiar de red. Comprueba que las dependencias sean accesibles. Guardar mantiene la aplicación conectada.',
+  dbPlacement: 'VPC y ejecución',
+  dbVpcHint: 'Haz una copia de seguridad, guarda con la base detenida e iníciala. Swarm necesita un gestor activo y mantiene una réplica en su volumen original. Las bases en nodos de trabajo permanecen allí.',
+  stopFirst: 'Detén la base antes de guardar. Se interrumpirán las conexiones.',
   connectVpc: 'Conectar a una VPC',
   vpcHint: 'Elige o nombra una VPC para conectar servicios de distintos proyectos de forma privada.',
   isolatedHint: 'Aislado de otras aplicaciones y bases de datos. Los servicios integrados siguen disponibles.',

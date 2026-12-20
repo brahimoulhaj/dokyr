@@ -67,6 +67,7 @@ type App struct {
 	PublishedPorts      string
 	Aliases             string
 	Vpc                 sql.NullString
+	PendingVpc          sql.NullString
 }
 
 type AppHealthCheck struct {
@@ -149,25 +150,27 @@ type DbDatabase struct {
 }
 
 type DbInstance struct {
-	ID           string
-	ProjectID    string
-	Name         string
-	Engine       string
-	Version      string
-	DatabaseName string
-	Username     string
-	Credentials  string
-	CpuLimit     float64
-	MemoryMb     int64
-	DesiredState string
-	Status       string
-	Error        string
-	CreatedAt    string
-	UpdatedAt    string
-	PublicPort   int64
-	PublicAllow  string
-	WorkerID     string
-	Vpc          sql.NullString
+	ID            string
+	ProjectID     string
+	Name          string
+	Engine        string
+	Version       string
+	DatabaseName  string
+	Username      string
+	Credentials   string
+	CpuLimit      float64
+	MemoryMb      int64
+	DesiredState  string
+	Status        string
+	Error         string
+	CreatedAt     string
+	UpdatedAt     string
+	PublicPort    int64
+	PublicAllow   string
+	WorkerID      string
+	Vpc           sql.NullString
+	SwarmService  int64
+	RequireVolume int64
 }
 
 type DbOperation struct {

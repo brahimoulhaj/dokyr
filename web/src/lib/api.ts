@@ -183,6 +183,7 @@ export type EnvScope = 'runtime' | 'build' | 'both'
 export type EnvMeta = { scope: EnvScope; secret: boolean }
 
 export type App = {
+  pending_vpc: string | null
   vpc: string | null
   mounts: AppMount[]
   processes: AppProcess[]
