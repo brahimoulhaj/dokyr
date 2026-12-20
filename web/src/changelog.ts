@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.56.0',
+    date: '2026-12-20',
+    changes: {
+      en: [
+        'Create and manage Hermes agents in AI Agents. Choose a model, connect messaging channels, and check logs or open a terminal from the panel.',
+        'Track token usage and estimated costs for each agent, set spending limits, and complete OAuth sign-ins from your browser.',
+      ],
+      fr: [
+        'Créez et gérez vos agents Hermes dans AI Agents. Choisissez un modèle, connectez vos messageries et consultez les journaux ou ouvrez un terminal depuis le panneau.',
+        'Suivez la consommation de jetons et les coûts estimés de chaque agent, fixez des plafonds de dépenses et terminez les connexions OAuth dans votre navigateur.',
+      ],
+      ar: [
+        'أنشئ وكلاء Hermes وأدرهم من قسم AI Agents. اختر نموذجًا واربط قنوات المراسلة وراجع السجلات أو افتح الطرفية من لوحة التحكم.',
+        'تابع استهلاك الرموز والتكاليف التقديرية لكل وكيل، وحدّد سقف الإنفاق وأكمل تسجيل الدخول عبر OAuth من متصفحك.',
+      ],
+      es: [
+        'Crea y gestiona agentes Hermes en AI Agents. Elige un modelo, conecta canales de mensajería y consulta los registros o abre una terminal desde el panel.',
+        'Revisa el consumo de tokens y los costes estimados de cada agente, fija límites de gasto y completa el inicio de sesión con OAuth desde el navegador.',
+      ],
+    },
+  },
+  {
     version: '0.55.0',
     date: '2026-12-20',
     changes: {
