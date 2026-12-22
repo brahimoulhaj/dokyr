@@ -152,7 +152,9 @@ from Swarm, revoke its key on the manager with
 If the manager or its overlay network cannot be used when the panel starts, the panel
 starts anyway. **Settings → Servers** shows the reason. Running apps are left alone.
 Deployments fail with that reason until Swarm is back. Dokyr checks every 30 seconds
-and needs no restart once it is fixed. It expects one manager and the original overlay
+and needs no restart once it is fixed. Then it reconnects the running containers and the
+proxy to their networks. The page keeps a warning until that is done, since some apps can
+be unreachable meanwhile. It expects one manager and the original overlay
 network. Dokyr never replaces a missing overlay itself.
 
 Swarm services keep at most three log files of 10 MB per replica, like standalone

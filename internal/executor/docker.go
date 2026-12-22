@@ -43,6 +43,7 @@ type Docker struct {
 	panel, proxy string
 	workerAddr   string
 	swarm        atomic.Pointer[cluster]
+	repair       atomic.Pointer[error] // see SwarmRepair
 	migration    sync.RWMutex
 	cli          *client.Client
 	network      string

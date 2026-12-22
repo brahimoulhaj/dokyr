@@ -50,6 +50,9 @@ func TestSuperviseFinishesAFailedStart(t *testing.T) {
 	if err := m.Start(t.Context()); err == nil || loads.Load() != 0 {
 		t.Fatalf("Start = %v, %d loads", err, loads.Load())
 	}
+	if m.StartError() == nil {
+		t.Error("StartError is nil after a failed start")
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { m.Supervise(ctx, 5*time.Millisecond); close(done) }()
@@ -59,6 +62,9 @@ func TestSuperviseFinishesAFailedStart(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // finished: no further start
 	cancel()
 	<-done
+	if err := m.StartError(); err != nil {
+		t.Errorf("StartError = %v after recovery", err)
+	}
 	if ex.calls.Load() != 3 || loads.Load() != 1 {
 		t.Errorf("%d network attempts, %d loads; want 3 and 1", ex.calls.Load(), loads.Load())
 	}

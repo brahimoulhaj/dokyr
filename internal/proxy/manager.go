@@ -68,9 +68,9 @@ type Manager struct {
 	last Config     // the configuration Caddy is running
 	// unserved are the hostnames last leaves out, see Unserved.
 	unserved []string
-	// unfinished is set while the last Start failed. Caddy can be healthy then and still
-	// lack a project network or the current configuration.
-	unfinished bool
+	// unfinished is why the last Start failed, nil when it did not. Caddy can be healthy
+	// then and still lack a project network or the current configuration.
+	unfinished error
 }
 
 func New(opts Options) (*Manager, error) {
@@ -116,10 +116,10 @@ func (m *Manager) adminListen() string {
 // Start makes sure the container runs with the current spec and configuration. It is safe
 // to call at any time: a healthy proxy is left running and only gets the configuration
 // pushed again.
-func (m *Manager) Start(ctx context.Context) error {
+func (m *Manager) Start(ctx context.Context) (err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.unfinished = true
+	defer func() { m.unfinished = err }()
 
 	cfg, unserved, raw, err := m.build(ctx)
 	if err != nil {
@@ -144,8 +144,16 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err := m.admin.Load(ctx, raw); err != nil {
 		return err
 	}
-	m.last, m.unserved, m.unfinished = cfg, unserved, false
+	m.last, m.unserved = cfg, unserved
 	return nil
+}
+
+// StartError is why the last Start failed, nil when it did not. Supervise starts again
+// until it succeeds.
+func (m *Manager) StartError() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unfinished
 }
 
 // Apply rebuilds the configuration from the database and pushes it. Call it after any
@@ -263,6 +271,9 @@ func (m *Manager) Supervise(ctx context.Context, interval time.Duration) {
 			}
 			continue
 		}
+		if ctx.Err() != nil {
+			return // the check was cut short; the proxy is not known to be down
+		}
 		startCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err := m.Start(startCtx)
 		cancel()
@@ -286,9 +297,7 @@ func (m *Manager) healthy(ctx context.Context) bool {
 	if err != nil || !c.Running || m.admin.Ping(ctx) != nil {
 		return false
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return !m.unfinished
+	return m.StartError() == nil
 }
 
 func (m *Manager) build(ctx context.Context) (_ Config, unserved []string, raw []byte, err error) {

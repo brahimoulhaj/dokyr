@@ -122,3 +122,58 @@ func TestProxySourceMailHostFirst(t *testing.T) {
 		t.Errorf("first site on the mail hostname = %+v", first)
 	}
 }
+
+type repairFakes struct {
+	overlay, proxy []error // results of each attempt; none left: success
+	starts         int
+	states         []string
+}
+
+func next(list *[]error) error {
+	if len(*list) == 0 {
+		return nil
+	}
+	err := (*list)[0]
+	*list = (*list)[1:]
+	return err
+}
+
+func (f *repairFakes) ReattachOverlay(context.Context) error { return next(&f.overlay) }
+func (f *repairFakes) Start(context.Context) error           { f.starts++; return next(&f.proxy) }
+func (f *repairFakes) StartError() error                     { return next(&f.proxy) }
+func (f *repairFakes) SetSwarmRepair(err error) {
+	state := ""
+	if err != nil {
+		state = strings.ReplaceAll(err.Error(), "\n", "+")
+	}
+	f.states = append(f.states, state)
+}
+
+// The warning in Settings goes only when both the containers and the proxy are back.
+func TestRepairNetworks(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	web, net := errors.New("web"), errors.New("net")
+	for _, tc := range []struct {
+		overlay, proxy []error
+		want           string
+	}{
+		{nil, nil, ""},
+		{[]error{web, web}, nil, "reconnect containers: web,reconnect containers: web,"},
+		{nil, []error{net, net}, "net,net,"},
+		{[]error{web}, []error{net, net}, "reconnect containers: web+net,net,"},
+	} {
+		f := &repairFakes{overlay: tc.overlay, proxy: tc.proxy}
+		repairNetworks(t.Context(), time.Millisecond, f, f, log)
+		if got := strings.Join(f.states, ","); got != tc.want || f.starts != 1 {
+			t.Errorf("states %q after %d starts, want %q", got, f.starts, tc.want)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f := &repairFakes{overlay: []error{ctx.Err()}}
+	repairNetworks(ctx, time.Millisecond, f, f, log)
+	if len(f.states) != 0 {
+		t.Errorf("a shutdown changed the state: %q", f.states)
+	}
+}

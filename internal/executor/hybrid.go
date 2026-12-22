@@ -28,8 +28,24 @@ var ErrSwarmUnavailable = errors.New("Docker Swarm is unavailable")
 // not created and their services are never reported as missing: taking the host for a
 // standalone one would start a second copy of a Swarm database on the same volume.
 func (d *Docker) SuspendSwarm(hybrid bool, cause error) {
+	d.SetSwarmRepair(errRepairPending) // first: no moment may look healthy in between
 	d.swarm.Store(&cluster{hybrid: hybrid, err: fmt.Errorf("%w: %w", ErrSwarmUnavailable, cause)})
 }
+
+var errRepairPending = errors.New("containers and the proxy are being reconnected")
+
+// SwarmRepair says what is still disconnected after Swarm was unavailable; nil when
+// nothing is. A Swarm that works again does not reconnect the containers and the proxy by
+// itself: SuspendSwarm sets this, and whoever repairs them reports with SetSwarmRepair.
+func (d *Docker) SwarmRepair() error {
+	if err := d.repair.Load(); err != nil {
+		return *err
+	}
+	return nil
+}
+
+// SetSwarmRepair records what is still disconnected, nil when the repair is done.
+func (d *Docker) SetSwarmRepair(err error) { d.repair.Store(&err) }
 
 // SwarmError says why Swarm cannot be used; nil when it works or is not in use.
 func (d *Docker) SwarmError() error { return d.cluster().err }

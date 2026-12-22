@@ -313,21 +313,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 				return
 			}
 			log.Info("swarm is back; deployments can run again")
-			reattachErr := ex.ReattachOverlay(ctx)
-			// Reconnects the proxy to the project networks and loads its configuration.
-			// Supervise repeats it if it fails.
-			if err := px.Start(ctx); err != nil && ctx.Err() == nil {
-				log.Error("proxy after swarm recovery; retrying in the background", "error", err)
-			}
-			if reattachErr != nil {
-				log.Error("reconnect containers to the Swarm network; retrying in the background", "error", reattachErr)
-				retry(ctx, 30*time.Second, ex.ReattachOverlay, func(err error) {
-					log.Error("containers still not on the Swarm network", "error", err)
-				})
-				if ctx.Err() == nil {
-					log.Info("containers are back on the Swarm network")
-				}
-			}
+			repairNetworks(ctx, 30*time.Second, ex, px, log)
 		}()
 	}
 
@@ -606,6 +592,43 @@ func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context
 			return fmt.Errorf("restore hybrid network: %w", err)
 		}
 		return nil
+	}
+}
+
+// repairNetworks reconnects the running containers and the proxy after Swarm came back. It
+// tries every interval until both are done, and keeps ex.SwarmRepair current meanwhile.
+func repairNetworks(ctx context.Context, interval time.Duration, ex interface {
+	ReattachOverlay(context.Context) error
+	SetSwarmRepair(error)
+}, px interface {
+	Start(context.Context) error
+	StartError() error
+}, log *slog.Logger) {
+	try := func(ctx context.Context, proxy func() error) error {
+		err := ex.ReattachOverlay(ctx)
+		if err != nil {
+			err = fmt.Errorf("reconnect containers: %w", err)
+		}
+		if err = errors.Join(err, proxy()); ctx.Err() == nil {
+			ex.SetSwarmRepair(err)
+		}
+		return err
+	}
+	// Start reconnects the proxy to the project networks and loads its configuration.
+	err := try(ctx, func() error {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return px.Start(ctx)
+	})
+	if err != nil && ctx.Err() == nil {
+		log.Error("networks not repaired after swarm recovery; retrying in the background", "error", err)
+		// The proxy's Supervise starts it again; here only its result is read.
+		retry(ctx, interval, func(ctx context.Context) error { return try(ctx, px.StartError) }, func(err error) {
+			log.Error("networks still not repaired", "error", err)
+		})
+	}
+	if ctx.Err() == nil {
+		log.Info("containers and proxy are back on their networks")
 	}
 }
 

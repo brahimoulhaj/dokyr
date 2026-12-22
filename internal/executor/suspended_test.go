@@ -118,6 +118,9 @@ func TestSuspendedSwarm(t *testing.T) {
 			if err := connect(); err != nil {
 				t.Fatalf("recovery: %v", err)
 			}
+			if d.SwarmRepair() == nil {
+				t.Error("Swarm is back, but nothing says the networks are not repaired yet")
+			}
 			if d.SwarmError() != nil || d.Hybrid() != hybrid {
 				t.Fatalf("after recovery: hybrid %v, %v", d.Hybrid(), d.SwarmError())
 			}

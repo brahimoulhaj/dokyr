@@ -73,7 +73,7 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	if s.mode() == "hybrid" && s.wgKey() != "" {
 		prepare = wireguard.Prepare()
 	}
-	writeJSON(w, 200, map[string]any{"wireguard_prepare": prepare, "enabled": manager != nil, "nodes": nodes, "apps": apps, "replicas": max(1, s.swarmReplicas), "mode": s.mode(), "degraded": degraded})
+	writeJSON(w, 200, map[string]any{"wireguard_prepare": prepare, "enabled": manager != nil, "nodes": nodes, "apps": apps, "replicas": max(1, s.swarmReplicas), "mode": s.mode(), "degraded": degraded, "repairing": s.swarmRepair()})
 }
 
 func (s *Server) handleNodeAvailability(w http.ResponseWriter, r *http.Request) {

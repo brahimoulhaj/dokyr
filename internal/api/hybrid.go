@@ -43,6 +43,17 @@ func (s *Server) swarmProblem() string {
 	return ""
 }
 
+// swarmRepair says what is still disconnected although Swarm works again, "" when nothing
+// is or while swarmProblem explains more.
+func (s *Server) swarmRepair() string {
+	if m, ok := s.manager().(interface{ SwarmRepair() error }); ok && s.swarmProblem() == "" {
+		if err := m.SwarmRepair(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
 func (s *Server) manager() SwarmManager {
 	if s.mode() == "hybrid" {
 		return s.hybrid

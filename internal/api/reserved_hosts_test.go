@@ -101,6 +101,12 @@ func (*downSwarm) SwarmNodes(context.Context) ([]executor.SwarmNode, error) {
 	return nil, errors.New("not a manager")
 }
 
+func (*downSwarm) SwarmRepair() error { return errors.New("pending") }
+
+type repairingSwarm struct{ testSwarm }
+
+func (*repairingSwarm) SwarmRepair() error { return errors.New("web: no route") }
+
 func TestNodesWhileSwarmIsDown(t *testing.T) {
 	e := newEnv(t)
 	e.signIn()
@@ -109,8 +115,15 @@ func TestNodesWhileSwarmIsDown(t *testing.T) {
 	if got["degraded"] != "Swarm is unavailable: two managers" || got["mode"] != "swarm" || got["enabled"] != true || len(got["nodes"].([]any)) != 0 {
 		t.Fatal(got)
 	}
+	if got["repairing"] != "" {
+		t.Error("two warnings for one outage")
+	}
+	e.srv.SetSwarm(&repairingSwarm{}, 1)
+	if got := e.must(200, "GET", "/api/docker/nodes", nil); got["degraded"] != "" || got["repairing"] != "web: no route" {
+		t.Error(got)
+	}
 	e.srv.SetSwarm(&testSwarm{}, 1)
-	if got := e.must(200, "GET", "/api/docker/nodes", nil); got["degraded"] != "" {
+	if got := e.must(200, "GET", "/api/docker/nodes", nil); got["degraded"] != "" || got["repairing"] != "" {
 		t.Fatal(got)
 	}
 }
