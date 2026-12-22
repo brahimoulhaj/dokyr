@@ -346,8 +346,10 @@ func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep stor
 		if ran && app.Strategy() == store.StrategyRecreate {
 			err = s.stopService(ctx, "swarm-"+main)
 		}
-		if rmErr := ex.RemoveContainer(ctx, "swarm-"+main, true); err == nil {
-			err = rmErr
+		// Not stopped for sure: keep it. Once it is gone, a recovery after another restart
+		// could not tell that its containers may still run.
+		if err == nil {
+			err = ex.RemoveContainer(ctx, "swarm-"+main, true)
 		}
 		if err != nil {
 			s.opts.Log.Error("remove interrupted deployment service", "deployment", dep.ID, "error", err)
@@ -368,7 +370,8 @@ func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep stor
 }
 
 // stopService stops a Swarm service and waits until none of its containers runs: Docker
-// removes a service at once and stops its containers later, so removing it is no proof.
+// removes a service at once and stops its containers later, so removing it is no proof. One
+// that does not exist counts as stopped: it is removed only after this confirmed it.
 func (s *Service) stopService(ctx context.Context, name string) error {
 	err := s.opts.Executor.StopContainer(ctx, name, s.opts.StopGrace)
 	if errors.Is(err, executor.ErrNotFound) {
@@ -388,8 +391,10 @@ func (s *Service) removeFailed(ctx context.Context, ids []string, restore bool) 
 		}
 		if restore && strings.HasPrefix(id, "swarm-") {
 			if err := s.stopService(ctx, id); err != nil {
+				// Kept, so that the next deployment sees it and stops it first.
 				s.opts.Log.Error("stop failed deployment service", "error", err)
 				gone = false
+				continue
 			}
 		}
 		if err := s.opts.Executor.RemoveContainer(ctx, id, true); err != nil {
@@ -1122,8 +1127,8 @@ func (s *Service) drain(ctx context.Context, app store.App, keep string, h store
 	}
 }
 
-// stopOld stops every running container of the app, for a recreate deploy. They are kept:
-// restoreOld starts the live one again if the new container fails.
+// stopOld stops every container of the app that runs or may start by itself, for a recreate
+// deploy. They are kept: restoreOld starts the live one again if the new container fails.
 func (s *Service) stopOld(ctx context.Context, app store.App, logw *logWriter) error {
 	ex := s.opts.Executor
 	list, err := ex.ListContainers(ctx)
@@ -1131,7 +1136,8 @@ func (s *Service) stopOld(ctx context.Context, app store.App, logw *logWriter) e
 		return err
 	}
 	for _, c := range list {
-		if c.Kind != executor.KindApp || c.ResourceID != app.ID || !c.Running {
+		// "starting" is a service between two replica counts; "restarting" a crash loop.
+		if c.Kind != executor.KindApp || c.ResourceID != app.ID || !c.Running && c.State != "starting" && c.State != "restarting" {
 			continue
 		}
 		logw.printf("Stopping old container %s", c.Name)

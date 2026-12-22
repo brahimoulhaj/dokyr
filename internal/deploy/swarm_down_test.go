@@ -253,6 +253,9 @@ func TestRemoveFailedConfirmsTheStop(t *testing.T) {
 		if gone := e.svc.removeFailed(ctx, []string{"", c.Name}, tc.restore); gone != tc.gone {
 			t.Errorf("%s: gone = %v, want %v", tc.name, gone, tc.gone)
 		}
+		if _, err := e.ex.InspectContainer(ctx, id); (err != nil) != tc.gone {
+			t.Errorf("%s: a service is kept until it has stopped: %v", tc.name, err)
+		}
 	}
 }
 
@@ -275,4 +278,83 @@ type stuckContainers struct{ *executortest.Fake }
 
 func (stuckContainers) RemoveContainer(context.Context, string, bool) error {
 	return errors.New("removal is already in progress")
+}
+
+// The panel restarts again before it recorded that an interrupted service did not stop: the
+// next recovery must still see the service, and start the old container only once it stopped.
+func TestRecoverTwiceWaitsForTheService(t *testing.T) {
+	for _, stops := range []bool{false, true} {
+		e, ctx := newEnv(t), context.Background()
+		e.useVolume()
+		old := e.deploy()
+		dep := e.leftOpen(e.app, e.svc.opts.MaxAttempts, false)
+		name := "swarm-" + containerName(e.app.ID, dep.ID)
+		if err := e.st.SetDeploymentContainer(ctx, dep.ID, name, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.ex.CreateContainer(ctx, executor.ContainerSpec{Name: name, Kind: executor.KindApp, ResourceID: e.app.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.ex.StartContainer(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.ex.StopContainer(ctx, old.ContainerName, 0); err != nil {
+			t.Fatal(err)
+		}
+		e.svc.opts.Hybrid = func() bool { return true }
+		app, err := e.st.GetApp(ctx, e.app.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dep, err = e.st.GetDeployment(ctx, dep.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		// First recovery, cut short before it records the failure.
+		e.svc.opts.Executor = slowSwarm{e.ex}
+		if stopped, err := e.svc.removeInterrupted(ctx, app, dep); stopped || err == nil {
+			t.Fatalf("first recovery: stopped = %v, %v", stopped, err)
+		}
+		if stops {
+			e.svc.opts.Executor = e.ex
+		}
+		if r, err := e.svc.Recover(ctx); err != nil || r.Failed != 1 {
+			t.Fatalf("Recover = %+v, %v", r, err)
+		}
+		c, err := e.ex.InspectContainer(ctx, old.ContainerName)
+		if err != nil || c.Running != stops {
+			t.Errorf("stops %v: previous container running = %v (%v)", stops, c.Running, err)
+		}
+		if _, err := e.ex.InspectContainer(ctx, name); (err == nil) == stops {
+			t.Errorf("stops %v: interrupted service: %v", stops, err)
+		}
+		if got, _ := e.st.GetDeployment(ctx, dep.ID); strings.Contains(got.Error, "was not started") == stops {
+			t.Errorf("stops %v: %s", stops, got.Error)
+		}
+	}
+}
+
+// startingService lists the app's service as Swarm does while its last container stops.
+type startingService struct{ *executortest.Fake }
+
+func (s startingService) ListContainers(ctx context.Context) ([]executor.Container, error) {
+	list, err := s.Fake.ListContainers(ctx)
+	for i := range list {
+		list[i].State, list[i].Running = "starting", false
+	}
+	return list, err
+}
+
+func TestStopOldIncludesStartingServices(t *testing.T) {
+	e, ctx := newEnv(t), context.Background()
+	old := e.deploy()
+	e.svc.opts.Executor = startingService{e.ex}
+	logw := e.svc.openLog(old)
+	defer logw.close()
+	if err := e.svc.stopOld(ctx, e.app, logw); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := e.ex.InspectContainer(ctx, old.ContainerName); err != nil || c.Running {
+		t.Errorf("the service was left as it is: %+v, %v", c, err)
+	}
 }
