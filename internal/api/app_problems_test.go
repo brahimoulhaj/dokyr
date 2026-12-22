@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,15 +29,8 @@ func (d *appProblemDeployer) AppProblems(context.Context) ([]store.AppRuntimeTar
 }
 
 func TestAppProblemsAPI(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openStore(t)
 	ctx := context.Background()
-	if _, err := st.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	owner, err := st.CreateUser(ctx, "test@example.com", "hash", "owner")
 	if err != nil {
 		t.Fatal(err)

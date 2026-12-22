@@ -15,7 +15,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,14 +29,7 @@ import (
 
 func loginMethodEnv(t *testing.T) (*env, store.User) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "auth.db"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	if _, err = st.Migrate(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t)
 	accounts := account.New(st)
 	server := New(st, accounts, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", fstest.MapFS{"index.html": {Data: []byte("app")}})
 	server.authRate = newRateLimiter(100, time.Minute)
