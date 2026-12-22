@@ -33,6 +33,27 @@ func (s *Server) mode() string {
 	return "standalone"
 }
 
+// swarmProblem says why this installation's Swarm cannot be used, "" when it can.
+func (s *Server) swarmProblem() string {
+	if m, ok := s.manager().(interface{ SwarmError() error }); ok {
+		if err := m.SwarmError(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// swarmRepair says what is still disconnected although Swarm works again, "" when nothing
+// is or while swarmProblem explains more.
+func (s *Server) swarmRepair() string {
+	if m, ok := s.manager().(interface{ SwarmRepair() error }); ok && s.swarmProblem() == "" {
+		if err := m.SwarmRepair(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
 func (s *Server) manager() SwarmManager {
 	if s.mode() == "hybrid" {
 		return s.hybrid

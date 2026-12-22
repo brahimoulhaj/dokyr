@@ -1,7 +1,13 @@
 # Development image for the Go panel. `docker compose watch` syncs source edits into
 # /src and restarts the container, which recompiles with `go run` from a warm cache.
 # The same Alpine as the runtime image (Dockerfile), so the pinned tools below are the same builds.
-FROM golang:1.26-alpine3.22
+# Go is copied in from the image the runtime Dockerfile builds with: the golang images for an
+# older Alpine stop getting Go releases, and go.mod then asks for a newer one than they have.
+FROM golang:1.26-alpine AS go
+
+FROM alpine:3.22
+COPY --from=go /usr/local/go /usr/local/go
+ENV GOPATH=/go GOTOOLCHAIN=local PATH=/go/bin:/usr/local/go/bin:$PATH
 
 ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false
 # git fetches Git apps (ssh for deploy keys); the docker CLI with buildx builds them on the mounted daemon.

@@ -9,6 +9,15 @@ import { useT } from '../lib/i18n'
 
 type Plan = { containers: number; overlay: string; resume: boolean }
 
+function SwarmWarning({ text, reason }: { text: string; reason: string }) {
+  return (
+    <div role="alert" className="space-y-1 border border-warn/60 px-3 py-2 text-xs text-warn">
+      <p>{text}</p>
+      <p dir="ltr" className="whitespace-pre-line break-words font-mono">{reason}</p>
+    </div>
+  )
+}
+
 export function ServersSettings() {
   const t = useT().servers
   const [snapshot, setSnapshot] = useState('')
@@ -19,6 +28,8 @@ export function ServersSettings() {
   const { nodes, mode, replicas } = query.data
   return (
     <>
+      {query.data.degraded && <SwarmWarning text={t.degraded} reason={query.data.degraded} />}
+      {query.data.repairing && <SwarmWarning text={t.repairing} reason={query.data.repairing} />}
       <Panel title={t.title} actions={<Button type="button" onClick={() => setJoining(true)}>{t.add}</Button>}>
         <p className="border-b border-line px-4 py-3 text-sm text-muted">{t.scope}</p>
         <ul className="divide-y divide-line">

@@ -49,6 +49,9 @@ func (w *Workers) MigrateProject(ctx context.Context, scope NetworkScope, privat
 	d.migration.Lock()
 	defer d.migration.Unlock()
 	plan := NetworkPlan{Redeploy: []string{}}
+	if err := d.SwarmError(); err != nil {
+		return plan, err
+	}
 	var members []networkMember
 	seen := map[string]bool{}
 	overlay := d.cluster().manager != ""

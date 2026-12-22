@@ -1,4 +1,6 @@
 export const en = {
+  degraded: 'Swarm is unavailable. Running apps are left alone. New deployments fail until it is back. Dokyr tries again every 30 seconds.',
+  repairing: 'Swarm is back, but some containers or the proxy are not reconnected yet. Some apps can be unreachable until then. New deployments can run. Dokyr tries again every 30 seconds.',
   wg: 'Set up WireGuard automatically',
   wgHint: 'Installs wireguard-tools + nftables on Debian or Ubuntu and uses 192.168.231.1/24. Reserve this subnet. Allow UDP 51820 from workers. Dokyr blocks external access to Swarm ports 2377, 7946 and 4789.',
   wgPrepare: 'Run on the trusted worker with Docker and sudo. Copy only its public key below.',
@@ -45,6 +47,8 @@ export const en = {
   workerStep: 'Run the returned command on a trusted VPS with Docker installed and private connectivity to the manager. This list refreshes every 15 seconds.',
 }
 export const fr: typeof en = {
+  degraded: 'Swarm est indisponible. Les applications en cours ne sont pas touchées. Les nouveaux déploiements échouent jusqu’à son retour. Dokyr réessaie toutes les 30 secondes.',
+  repairing: 'Swarm est de retour, mais des conteneurs ou le proxy ne sont pas encore reconnectés. Certaines applications peuvent être inaccessibles d’ici là. Les nouveaux déploiements sont possibles. Dokyr réessaie toutes les 30 secondes.',
   wg: 'Configurer WireGuard automatiquement',
   wgHint: 'Installe wireguard-tools + nftables sous Debian ou Ubuntu et utilise 192.168.231.1/24. Réservez ce sous-réseau. Autorisez UDP 51820 depuis les workers. Dokyr bloque l’accès externe aux ports Swarm 2377, 7946 et 4789.',
   wgPrepare: 'Exécutez sur le worker de confiance avec Docker et sudo. Copiez uniquement sa clé publique ci-dessous.',
@@ -91,6 +95,8 @@ export const fr: typeof en = {
   workerStep: 'Exécutez la commande obtenue sur un VPS de confiance équipé de Docker et relié au gestionnaire par un réseau privé. La liste se met à jour toutes les 15 secondes.',
 }
 export const es: typeof en = {
+  degraded: 'Swarm no está disponible. Las aplicaciones en ejecución no se tocan. Los despliegues nuevos fallan hasta que vuelva. Dokyr vuelve a intentarlo cada 30 segundos.',
+  repairing: 'Swarm ha vuelto, pero algunos contenedores o el proxy aún no están reconectados. Algunas aplicaciones pueden no estar accesibles hasta entonces. Ya se pueden hacer despliegues nuevos. Dokyr vuelve a intentarlo cada 30 segundos.',
   wg: 'Configurar WireGuard automáticamente',
   wgHint: 'Instala wireguard-tools + nftables en Debian o Ubuntu y usa 192.168.231.1/24. Reserva esta subred. Permite UDP 51820 desde los nodos. Dokyr bloquea el acceso externo a los puertos Swarm 2377, 7946 y 4789.',
   wgPrepare: 'Ejecuta en el nodo de confianza con Docker y sudo. Copia solo su clave pública aquí.',
@@ -137,6 +143,8 @@ export const es: typeof en = {
   workerStep: 'Ejecuta el comando obtenido en un VPS de confianza con Docker y conexión privada al administrador. La lista se actualiza cada 15 segundos.',
 }
 export const ar: typeof en = {
+  degraded: 'Swarm غير متاح. لن تتأثر التطبيقات العاملة، وتفشل عمليات النشر الجديدة حتى يعود. يعيد Dokyr المحاولة كل 30 ثانية.',
+  repairing: 'عاد Swarm، لكن بعض الحاويات أو الوكيل لم يُعَد توصيلها بعد. قد يتعذر الوصول إلى بعض التطبيقات حتى ذلك الحين. يمكن إجراء عمليات نشر جديدة. يعيد Dokyr المحاولة كل 30 ثانية.',
   wg: 'إعداد WireGuard تلقائيًا',
   wgHint: 'يثبّت wireguard-tools + nftables على Debian أو Ubuntu ويستخدم 192.168.231.1/24. احجز هذه الشبكة واسمح بالمنفذ UDP 51820 من العمال وسيحظر Dokyr الوصول الخارجي إلى منافذ Swarm 2377 و7946 و4789.',
   wgPrepare: 'نفّذ الأمر على العامل الموثوق مع Docker وsudo ثم انسخ مفتاحه العام فقط أدناه.',

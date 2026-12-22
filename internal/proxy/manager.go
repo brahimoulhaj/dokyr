@@ -66,6 +66,11 @@ type Manager struct {
 
 	mu   sync.Mutex // serialises every change to the container and its configuration
 	last Config     // the configuration Caddy is running
+	// unserved are the hostnames last leaves out, see Unserved.
+	unserved []string
+	// unfinished is why the last Start failed, nil when it did not. Caddy can be healthy
+	// then and still lack a project network or the current configuration.
+	unfinished error
 }
 
 func New(opts Options) (*Manager, error) {
@@ -111,11 +116,12 @@ func (m *Manager) adminListen() string {
 // Start makes sure the container runs with the current spec and configuration. It is safe
 // to call at any time: a healthy proxy is left running and only gets the configuration
 // pushed again.
-func (m *Manager) Start(ctx context.Context) error {
+func (m *Manager) Start(ctx context.Context) (err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer func() { m.unfinished = err }()
 
-	cfg, raw, err := m.build(ctx)
+	cfg, unserved, raw, err := m.build(ctx)
 	if err != nil {
 		return err
 	}
@@ -138,8 +144,16 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err := m.admin.Load(ctx, raw); err != nil {
 		return err
 	}
-	m.last = cfg
+	m.last, m.unserved = cfg, unserved
 	return nil
+}
+
+// StartError is why the last Start failed, nil when it did not. Supervise starts again
+// until it succeeds.
+func (m *Manager) StartError() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unfinished
 }
 
 // Apply rebuilds the configuration from the database and pushes it. Call it after any
@@ -148,7 +162,7 @@ func (m *Manager) Apply(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cfg, raw, err := m.build(ctx)
+	cfg, unserved, raw, err := m.build(ctx)
 	if err != nil {
 		return err
 	}
@@ -158,8 +172,16 @@ func (m *Manager) Apply(ctx context.Context) error {
 	if err := m.admin.Load(ctx, raw); err != nil {
 		return err
 	}
-	m.last = cfg
+	m.last, m.unserved = cfg, unserved
 	return nil
+}
+
+// Unserved lists the hostnames with stored project routes that the running configuration
+// leaves out, because something listed earlier answers on them (see withoutDuplicates).
+func (m *Manager) Unserved() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.unserved...)
 }
 
 // SetUpstreams switches an app to new upstreams atomically on every path that serves it,
@@ -231,7 +253,7 @@ func (m *Manager) setAppUpstreams(ctx context.Context, appID string, upstreams [
 }
 
 // Supervise checks the proxy every interval and brings it back when the container is gone,
-// stopped, or its admin API stops answering. It returns when ctx is cancelled.
+// stopped, its admin API stops answering, or the last Start did not finish. It returns when ctx is cancelled.
 func (m *Manager) Supervise(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -248,6 +270,9 @@ func (m *Manager) Supervise(ctx context.Context, interval time.Duration) {
 				lastErr = ""
 			}
 			continue
+		}
+		if ctx.Err() != nil {
+			return // the check was cut short; the proxy is not known to be down
 		}
 		startCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err := m.Start(startCtx)
@@ -269,19 +294,26 @@ func (m *Manager) healthy(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	c, err := m.opts.Executor.InspectContainer(ctx, m.opts.Name)
-	return err == nil && c.Running && m.admin.Ping(ctx) == nil
+	if err != nil || !c.Running || m.admin.Ping(ctx) != nil {
+		return false
+	}
+	return m.StartError() == nil
 }
 
-func (m *Manager) build(ctx context.Context) (Config, []byte, error) {
+func (m *Manager) build(ctx context.Context) (_ Config, unserved []string, raw []byte, err error) {
 	cfg, err := m.opts.Source(ctx)
 	if err != nil {
-		return Config{}, nil, fmt.Errorf("proxy: read routes: %w", err)
+		return Config{}, nil, nil, fmt.Errorf("proxy: read routes: %w", err)
 	}
 	cfg.AdminListen = m.adminListen()
 	cfg.PanelUpstream = m.opts.PanelUpstream
 	cfg.PanelToken = m.opts.PanelToken
-	raw, err := Build(cfg)
-	return cfg, raw, err
+	cfg, dropped, unserved := cfg.withoutDuplicates()
+	if len(dropped) > 0 {
+		m.opts.Log.Error("proxy: hostnames used twice; the later use is not served", "hostnames", dropped)
+	}
+	raw, err = Build(cfg)
+	return cfg, unserved, raw, err
 }
 
 func (m *Manager) writeBootConfig(raw []byte) error {

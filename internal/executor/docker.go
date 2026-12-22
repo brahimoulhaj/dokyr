@@ -43,6 +43,7 @@ type Docker struct {
 	panel, proxy string
 	workerAddr   string
 	swarm        atomic.Pointer[cluster]
+	repair       atomic.Pointer[error] // see SwarmRepair
 	migration    sync.RWMutex
 	cli          *client.Client
 	network      string
@@ -93,6 +94,10 @@ func (d *Docker) EnsureNetwork(ctx context.Context) error {
 		return nil
 	} // A worker joins the manager overlay on first attachment.
 	result, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
+	if d.SwarmError() != nil && !d.Hybrid() {
+		// The shared network is the overlay: never put a bridge in its place.
+		return d.serviceError(err)
+	}
 	if d.cluster().manager != "" && !d.Hybrid() {
 		if err != nil {
 			return fmt.Errorf("inspect Swarm overlay: %w", err)
@@ -230,6 +235,13 @@ func (d *Docker) PushImage(ctx context.Context, ref string, auth *RegistryAuth) 
 	return nil
 }
 
+// Without rotation the default json-file driver grows until the disk is full.
+const logDriver = "json-file"
+
+func logOptions() map[string]string {
+	return map[string]string{"max-size": "10m", "max-file": "3"}
+}
+
 func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (string, error) {
 	if spec.Name == "" || spec.Image == "" || spec.Kind == "" || spec.ResourceID == "" {
 		return "", errors.New("create container: name, image, kind and resource id are required")
@@ -241,6 +253,9 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 	}
 	owner.migration.RLock()
 	defer owner.migration.RUnlock()
+	if err := owner.SwarmError(); err != nil && (spec.Replicas > 0 || spec.ProjectNetwork != "" || spec.Kind != KindProxy && spec.Kind != KindService) {
+		return "", fmt.Errorf("create container %s: %w", spec.Name, err)
+	}
 	var publicGate bool
 	target := d.network
 	if spec.Replicas > 0 {
@@ -358,6 +373,9 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 			return "", err
 		}
 		for _, n := range nets {
+			if n.overlay && d.SwarmError() != nil {
+				continue // RestoreProjectNetworks connects it once Swarm is back
+			}
 			endpoints[n.name] = &network.EndpointSettings{Aliases: spec.Aliases, GwPriority: -1}
 		}
 	}
@@ -391,11 +409,7 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 				NanoCPUs: int64(spec.CPUs * 1e9),
 				Memory:   spec.MemoryMB * 1024 * 1024,
 			},
-			// Without rotation the default json-file driver grows until the disk is full.
-			LogConfig: container.LogConfig{
-				Type:   "json-file",
-				Config: map[string]string{"max-size": "10m", "max-file": "3"},
-			},
+			LogConfig: container.LogConfig{Type: logDriver, Config: logOptions()},
 		},
 		NetworkingConfig: &network.NetworkingConfig{
 			EndpointsConfig: endpoints,
@@ -417,8 +431,8 @@ func (d *Docker) StartContainer(ctx context.Context, id string) error {
 	if _, err := d.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start container %s: %w", short(id), wrapNotFound(err))
 	}
-	if d.Hybrid() {
-		return d.attach(ctx, id, d.cluster().network)
+	if c := d.cluster(); c.hybrid && c.err == nil { // else ReattachOverlay does it later
+		return d.attach(ctx, id, c.network)
 	}
 	return nil
 }
@@ -492,7 +506,30 @@ func (d *Docker) InspectContainer(ctx context.Context, id string) (Container, er
 	return c, nil
 }
 
+// ListContainers returns the managed containers of this server and the Swarm services.
 func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
+	out, err := d.ListLocalContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c := d.cluster(); c.manager != "" || c.err != nil {
+		services, err := d.services(ctx, "")
+		if err != nil {
+			return nil, d.serviceError(err)
+		}
+		if c.err != nil && len(services) == 0 {
+			// A Swarm made anew on this server answers, and knows none of our services.
+			return nil, fmt.Errorf("%w (no service found)", c.err)
+		}
+		out = append(out, services...)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ListLocalContainers returns the managed containers without the Swarm services, so it
+// works while Swarm is unavailable.
+func (d *Docker) ListLocalContainers(ctx context.Context) ([]Container, error) {
 	res, err := d.cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: make(client.Filters).Add("label", d.labelManaged()+"=true"),
@@ -523,13 +560,6 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 			}
 		}
 		out = append(out, c)
-	}
-	if d.cluster().manager != "" {
-		services, err := d.services(ctx, "")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, services...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

@@ -29,11 +29,15 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 		mounts = []Mount{{Volume: "test-db-test-data", Target: "/data"}}
 	}
 	created := false
+	limited := func(d *swarm.Driver) bool {
+		return d != nil && d.Name == "json-file" && d.Options["max-size"] == "10m" && d.Options["max-file"] == "3"
+	}
 	var service swarm.Service
 	service.ID = "service-id"
 	service.Version.Index = 7
 	removed := false
 	networkReady := false
+	stopping := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
@@ -74,6 +78,13 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 			}
 			created = true
 			enc.Encode(map[string]string{"Id": target})
+		case strings.HasSuffix(path, "/tasks") && *service.Spec.Mode.Replicated.Replicas == 0:
+			// The service counts no running task any more, but one is still ending.
+			if stopping++; stopping == 1 {
+				w.Write([]byte(`[{"DesiredState":"shutdown","Status":{"State":"starting"}}]`))
+				return
+			}
+			w.Write([]byte(`[{"DesiredState":"shutdown","Status":{"State":"shutdown"}}]`))
 		case strings.HasSuffix(path, "/tasks"):
 			w.Write([]byte(strings.ReplaceAll(`[
  {"DesiredState":"running","Status":{"State":"running"},"NetworksAttachments":[{"Network":{"ID":"overlay-id"},"Addresses":["10.0.0.3/24"]}]},
@@ -97,6 +108,9 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 			}
 			if *service.Spec.Mode.Replicated.Replicas != 0 || len(task.Networks) != want || task.Networks[0].Target != target || task.ContainerSpec.Labels["test.managed"] != "" || task.Resources.Limits.MemoryBytes != 64<<20 || task.Placement.Constraints[0] != "node.id==node1" {
 				t.Error("incorrect initial service")
+			}
+			if !limited(task.LogDriver) {
+				t.Errorf("service logs have no limit: %+v", task.LogDriver)
 			}
 			enc.Encode(map[string]string{"ID": service.ID})
 		case strings.HasSuffix(path, "/services/"+name):
@@ -144,6 +158,7 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.Spec.TaskTemplate.LogDriver = nil // a service from before the limit gets it on start
 	for _, start := range []bool{true, false, true} {
 		if start {
 			err = d.StartContainer(ctx, id)
@@ -154,9 +169,15 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 			t.Fatal(err)
 		}
 		c, err := d.InspectContainer(ctx, id)
+		if start && !limited(service.Spec.TaskTemplate.LogDriver) {
+			t.Error("starting an old service did not limit its logs")
+		}
 		if err != nil || c.Running != start || start && int(*service.Spec.Mode.Replicated.Replicas) != n {
 			t.Fatalf("state %+v: %v", c, err)
 		}
+	}
+	if stopping != 2 {
+		t.Errorf("the stop looked at the tasks %d times, want 2: it must wait for the last one", stopping)
 	}
 	if !database {
 		targets, err := d.ProbeTargets(ctx, id)

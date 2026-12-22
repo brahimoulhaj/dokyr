@@ -68,7 +68,8 @@ func (d *Docker) enableNetwork(ctx context.Context, name, expected string, befor
 }
 
 func (d *Docker) isService(name string) bool {
-	return d.cluster().manager != "" && (strings.HasPrefix(name, "swarm-app-") || strings.HasPrefix(name, "swarm-db-"))
+	c := d.cluster()
+	return (c.manager != "" || c.err != nil) && (strings.HasPrefix(name, "swarm-app-") || strings.HasPrefix(name, "swarm-db-"))
 }
 
 func serviceKind(name string) Kind {
@@ -113,6 +114,7 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, Mounts: mounts},
 			Networks:      []swarm.NetworkAttachmentConfig{{Target: target, Aliases: s.Aliases}},
 			Placement:     placement,
+			LogDriver:     &swarm.Driver{Name: logDriver, Options: logOptions()},
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
 	}
@@ -139,7 +141,7 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 func (d *Docker) ownedService(ctx context.Context, name string) (swarm.Service, error) {
 	r, err := d.cli.ServiceInspect(ctx, name, client.ServiceInspectOptions{})
 	if err != nil {
-		return swarm.Service{}, wrapNotFound(err)
+		return swarm.Service{}, d.serviceError(wrapNotFound(err))
 	}
 	s := r.Service
 	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(serviceKind(s.Spec.Name)) || s.Spec.Mode.Replicated == nil {
@@ -175,6 +177,10 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 	// scale operation. Refresh the version and spec only on that conflict.
 	id := s.ID
 	for attempt := 0; ; attempt++ {
+		if old := s.Spec.Mode.Replicated.Replicas; start && old != nil && *old == 0 {
+			// Services made before the limit get it here, when no task has to restart for it.
+			s.Spec.TaskTemplate.LogDriver = &swarm.Driver{Name: logDriver, Options: logOptions()}
+		}
 		s.Spec.Mode.Replicated.Replicas = &count
 		_, err = d.cli.ServiceUpdate(ctx, id, client.ServiceUpdateOptions{Version: s.Version, Spec: s.Spec})
 		if err == nil {
@@ -207,8 +213,13 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		if err != nil {
 			return err
 		}
-		if start && c.Running || !start && c.State == "exited" {
+		if start && c.Running {
 			return nil
+		}
+		if !start && c.State == "exited" {
+			if left, err := d.taskMayRun(ctx, id); err != nil || !left {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -216,6 +227,21 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		case <-ticker.C:
 		}
 	}
+}
+
+// taskMayRun reports whether a container of the service can still be running. The service's
+// own count leaves out a task that is starting, which it is until its health check passes.
+func (d *Docker) taskMayRun(ctx context.Context, serviceID string) (bool, error) {
+	tasks, err := d.cli.TaskList(ctx, client.TaskListOptions{Filters: make(client.Filters).Add("service", serviceID)})
+	if err != nil {
+		return true, err
+	}
+	for _, t := range tasks.Items {
+		if t.Status.State == swarm.TaskStateStarting || t.Status.State == swarm.TaskStateRunning {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *Docker) services(ctx context.Context, name string) ([]Container, error) {
@@ -249,11 +275,11 @@ func (d *Docker) services(ctx context.Context, name string) ([]Container, error)
 
 func (d *Docker) inspectService(ctx context.Context, name string) (Container, error) {
 	list, err := d.services(ctx, name)
-	if err != nil {
-		return Container{}, err
+	if err == nil && len(list) == 0 {
+		err = ErrNotFound
 	}
-	if len(list) == 0 {
-		return Container{}, ErrNotFound
+	if err != nil {
+		return Container{}, d.serviceError(err)
 	}
 	return list[0], nil
 }

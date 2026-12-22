@@ -2,10 +2,12 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
+	"panel/internal/executor"
 	"panel/internal/store"
 )
 
@@ -123,6 +125,8 @@ func (s *Service) checkApp(ctx context.Context, t store.AppRuntimeTarget) {
 	switch {
 	case ctx.Err() != nil:
 		return
+	case errors.Is(err, executor.ErrSwarmUnavailable): // it may well be running
+		status, reason = HealthUnknown, err.Error()
 	case err != nil:
 		status, reason = HealthDown, "the container is missing"
 	default:

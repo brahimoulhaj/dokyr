@@ -113,6 +113,13 @@ func (s *Server) handlePutObjectStore(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "conflict", "this hostname is used by the panel or the registry; the storage needs one of its own")
 			return
 		}
+		if mailHost, err := s.mailHost(ctx); err != nil {
+			s.internal(w, "object storage settings", err)
+			return
+		} else if mailHost != "" && in.Domain == mailHost {
+			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			return
+		}
 		if taken, err := s.store.HostRouted(ctx, in.Domain); err != nil {
 			s.internal(w, "object storage settings", err)
 			return

@@ -107,6 +107,31 @@ func internalAddr(a netip.Addr) bool {
 		a.IsMulticast() || a.IsUnspecified() || cgnat.Contains(a)
 }
 
+func bareHostname(hostport string) string {
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		hostport = h
+	}
+	return strings.Trim(hostport, "[]")
+}
+
+// hostAddrs is what hostport names: its own address, or those its name resolves to.
+func (s *Server) hostAddrs(ctx context.Context, hostport string) []netip.Addr {
+	host := bareHostname(hostport)
+	if a, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{a}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	names, _ := s.lookupHost(ctx, host)
+	var out []netip.Addr
+	for _, raw := range names {
+		if a, err := netip.ParseAddr(raw); err == nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // mayReach answers 403 and reports false when hostport names an address inside the
 // server's own networks (loopback, private ranges, the cloud metadata address, other
 // containers) and the user is not an admin: the panel would make the request from where
@@ -117,22 +142,9 @@ func (s *Server) mayReach(w http.ResponseWriter, r *http.Request, hostport strin
 	if isAdmin(userFrom(r.Context())) {
 		return true
 	}
-	host := hostport
-	if h, _, err := net.SplitHostPort(hostport); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	var addrs []string
-	if _, err := netip.ParseAddr(host); err == nil {
-		addrs = []string{host}
-	} else {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		addrs, _ = s.lookupHost(ctx, host)
-		cancel()
-	}
-	for _, raw := range addrs {
-		if a, err := netip.ParseAddr(raw); err == nil && internalAddr(a) {
-			writeError(w, http.StatusForbidden, "forbidden", host+" is an address inside the server's own network; ask an admin to add it")
+	for _, a := range s.hostAddrs(r.Context(), hostport) {
+		if internalAddr(a) {
+			writeError(w, http.StatusForbidden, "forbidden", bareHostname(hostport)+" is an address inside the server's own network; ask an admin to add it")
 			return false
 		}
 	}

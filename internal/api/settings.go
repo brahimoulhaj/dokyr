@@ -105,6 +105,13 @@ func (s *Server) handlePutPanelSettings(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in registry's domain")
 			return
 		}
+		if mailHost, err := s.mailHost(r.Context()); err != nil {
+			s.internal(w, "panel settings", err)
+			return
+		} else if mailHost != "" && in.Domain == mailHost {
+			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			return
+		}
 	}
 	old, _, err := s.store.GetSetting(r.Context(), store.SettingPanelDomain)
 	if err != nil {

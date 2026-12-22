@@ -12,7 +12,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -22,7 +21,6 @@ import (
 	"panel/internal/brand"
 	"panel/internal/deploy"
 	"panel/internal/executor/executortest"
-	"panel/internal/store"
 	"panel/internal/update"
 )
 
@@ -40,14 +38,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "test.db"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	if _, err := st.Migrate(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	st := openStore(t)
 	acc := account.New(st)
 	web := fstest.MapFS{
 		"index.html":    {Data: []byte("<html>app</html>")},
