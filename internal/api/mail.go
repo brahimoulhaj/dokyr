@@ -139,6 +139,16 @@ func (s *Server) writeMailServer(w http.ResponseWriter, ctx context.Context, cfg
 	writeJSON(w, http.StatusOK, out)
 }
 
+// mailHost returns the hostname the mail server owns, "" without one. It stays reserved
+// while the server is turned off: it cannot change after the install.
+func (s *Server) mailHost(ctx context.Context) (string, error) {
+	ms, err := s.store.GetMailServer(ctx)
+	if err != nil || (!ms.Enabled && ms.AdminUser == "") {
+		return "", err
+	}
+	return ms.Hostname, nil
+}
+
 // handlePutMailServer installs the mail server (or turns it off). The hostname is fixed
 // by the first setup: it is the MX of every domain.
 func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +208,12 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, "mail server settings", err)
 			return
 		}
-		if taken || in.Hostname == panelDomain {
+		obs, err := s.store.GetObjectStoreSettings(ctx)
+		if err != nil {
+			s.internal(w, "mail server settings", err)
+			return
+		}
+		if taken || in.Hostname == panelDomain || in.Hostname == s.registryDomain(ctx) || in.Hostname == obs.Domain {
 			writeError(w, http.StatusConflict, "conflict", "this hostname is already used by the panel or an app")
 			return
 		}

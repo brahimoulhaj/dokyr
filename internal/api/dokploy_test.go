@@ -1,0 +1,178 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"panel/internal/store"
+)
+
+type dokployRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f dokployRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestImportDokploy verifies the full staged migration flow against a simulated Dokploy
+// API: dry-run preview, permission check, stopped app/database import reusing Dokploy's
+// volumes and service aliases, registry matching, and idempotent route + redirect cutover.
+func TestImportDokploy(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+
+	dokployAPI := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-api-key") != "dk-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/project.all":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"projectId": "p-shop",
+					"name":      "Shop",
+					"env":       "DOMAIN=shop.example.com",
+					"environments": []map[string]any{
+						{
+							"environmentId": "e-prod",
+							"name":          "production",
+							"applications": []map[string]any{
+								{"applicationId": "a-web", "name": "Shop API"},
+								{"applicationId": "a-worker", "name": "Worker"},
+							},
+							"postgres": []map[string]any{
+								{"postgresId": "pg-1", "name": "shop-db"},
+							},
+						},
+					},
+				},
+			})
+		case "/api/application.one":
+			switch r.URL.Query().Get("applicationId") {
+			case "a-web":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"applicationId": "a-web",
+					"name":          "Shop API",
+					"appName":       "shop-api-srv",
+					"sourceType":    "github",
+					"buildType":     "nixpacks",
+					"owner":         "acme",
+					"repository":    "shop-api",
+					"branch":        "main",
+					"env":           "APP_HOST=${{project.DOMAIN}}\nDATABASE_URL=postgres://shop:pass@shop-db-srv:5432/shop",
+					"domains": []map[string]any{
+						{"host": "shop.example.com", "port": 3000, "path": "/", "https": true},
+					},
+					"redirects": []map[string]any{
+						{"regex": `^https?://www\.shop\.example\.com/(.*)`, "replacement": "https://shop.example.com/$1", "permanent": true},
+					},
+				})
+			case "a-worker":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"applicationId": "a-worker",
+					"name":          "Worker",
+					"appName":       "shop-worker-srv",
+					"sourceType":    "docker",
+					"dockerImage":   "ghcr.io/acme/worker:1.0",
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		case "/api/postgres.one":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"postgresId":       "pg-1",
+				"name":             "shop-db",
+				"appName":          "shop-db-srv",
+				"dockerImage":      "postgres:16",
+				"databaseName":     "shop",
+				"databaseUser":     "shop",
+				"databasePassword": "secret",
+				"externalPort":     5434,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	e.srv.dokployHTTP = &http.Client{Transport: dokployRoundTrip(func(req *http.Request) (*http.Response, error) {
+		rec := httptest.NewRecorder()
+		dokployAPI.ServeHTTP(rec, req)
+		return rec.Result(), nil
+	})}
+
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	ghcr, err := e.srv.store.CreateRegistry(context.Background(), "ghcr", store.RegistryCredentials{Server: "ghcr.io", Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "/api/projects/" + pid + "/import/dokploy"
+	creds := map[string]any{"url": "https://dokploy.example.test", "api_key": "dk-secret"}
+
+	// Invalid API key surfaces as 502 dokploy_error.
+	e.must(502, "POST", endpoint, map[string]any{"url": "https://dokploy.example.test", "api_key": "wrong", "dry_run": true})
+
+	// Dry run previews everything without creating apps.
+	dry := e.must(200, "POST", endpoint, map[string]any{"url": creds["url"], "api_key": creds["api_key"], "dry_run": true})
+	if apps := dry["apps"].([]any); len(apps) != 3 || apps[0].(map[string]any)["status"] != "new" {
+		t.Fatalf("dry run = %v", dry)
+	}
+	if len(e.list("/api/projects/"+pid+"/apps")) != 0 {
+		t.Fatal("dry run created apps")
+	}
+
+	// Maintainer cannot import apps with published ports / aliases.
+	m := e.join("m@b.co", "maintainer")
+	m.must(403, "POST", endpoint, creds)
+
+	// Stage 1: Import workloads stopped without routes (zero downtime while Traefik still runs).
+	done := e.must(200, "POST", endpoint, creds)
+	byName := map[string]map[string]any{}
+	for _, raw := range done["apps"].([]any) {
+		a := raw.(map[string]any)
+		byName[a["name"].(string)] = a
+	}
+	if byName["worker"]["registry"] != "ghcr" {
+		t.Fatalf("worker registry = %v", byName["worker"]["registry"])
+	}
+	worker := e.must(200, "GET", "/api/apps/"+byName["worker"]["id"].(string), nil)
+	if worker["registry_id"] != ghcr.ID {
+		t.Fatalf("worker registry_id = %v", worker["registry_id"])
+	}
+
+	db := e.must(200, "GET", "/api/apps/"+byName["shop-db"]["id"].(string), nil)
+	if db["desired_state"] != "stopped" || db["strategy"] != "recreate" ||
+		db["mounts"].([]any)[0].(map[string]any)["source"] != "shop-db-srv-data" ||
+		db["aliases"].([]any)[0] != "shop-db-srv" ||
+		db["ports"].([]any)[0].(map[string]any)["host_port"] != float64(5434) {
+		t.Fatalf("shop-db = %v", db)
+	}
+
+	// Stage 2: Cutover run with routes: true creates routes and host redirects idempotently.
+	cutover := e.must(200, "POST", endpoint, map[string]any{"url": creds["url"], "api_key": creds["api_key"], "routes": true})
+	for _, raw := range cutover["apps"].([]any) {
+		a := raw.(map[string]any)
+		if a["status"] != "exists" {
+			t.Fatalf("cutover app %s status = %s", a["name"], a["status"])
+		}
+		if a["name"] == "shop-api" {
+			routes := a["routes"].([]any)
+			if len(routes) != 1 || routes[0].(map[string]any)["hostname"] != "shop.example.com" || routes[0].(map[string]any)["status"] != "created" {
+				t.Fatalf("routes = %v", routes)
+			}
+			redirects := a["redirects"].([]any)
+			if len(redirects) != 1 || redirects[0].(map[string]any)["hostname"] != "www.shop.example.com" || redirects[0].(map[string]any)["status"] != "created" {
+				t.Fatalf("redirects = %v", redirects)
+			}
+		}
+	}
+
+	// Running cutover again reports existing routes and redirects without duplicating.
+	again := e.must(200, "POST", endpoint, map[string]any{"url": creds["url"], "api_key": creds["api_key"], "routes": true})
+	apiApp := again["apps"].([]any)[0].(map[string]any)
+	if apiApp["routes"].([]any)[0].(map[string]any)["status"] != "exists" ||
+		apiApp["redirects"].([]any)[0].(map[string]any)["status"] != "exists" {
+		t.Fatalf("third run = %v", apiApp)
+	}
+}

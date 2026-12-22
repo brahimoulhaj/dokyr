@@ -1238,9 +1238,16 @@ func (s *Server) hostReserved(w http.ResponseWriter, r *http.Request, host strin
 		s.internal(w, "check hostname", err)
 		return true
 	}
+	mailHost, err := s.mailHost(r.Context())
+	if err != nil {
+		s.internal(w, "check hostname", err)
+		return true
+	}
 	switch {
 	case host == panelDomain:
 		writeError(w, http.StatusConflict, "conflict", "this hostname is the panel's own domain")
+	case mailHost != "" && host == mailHost:
+		writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
 	case host == s.registryDomain(r.Context()):
 		writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in registry's domain")
 	case obs.Domain != "" && host == obs.Domain:

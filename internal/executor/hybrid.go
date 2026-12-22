@@ -16,6 +16,31 @@ import (
 type cluster struct {
 	manager, network string
 	hybrid           bool
+	err              error // set while this installation's Swarm cannot be used
+}
+
+// ErrSwarmUnavailable: this installation uses Swarm, but its manager or overlay network
+// is not usable now.
+var ErrSwarmUnavailable = errors.New("Docker Swarm is unavailable")
+
+// SuspendSwarm records that this installation uses Swarm but could not connect to it, so
+// the panel can run without it. Until EnableSwarm or RestoreHybrid succeeds, workloads are
+// not created and their services are never reported as missing: taking the host for a
+// standalone one would start a second copy of a Swarm database on the same volume.
+func (d *Docker) SuspendSwarm(hybrid bool, cause error) {
+	d.swarm.Store(&cluster{hybrid: hybrid, err: fmt.Errorf("%w: %w", ErrSwarmUnavailable, cause)})
+}
+
+// SwarmError says why Swarm cannot be used; nil when it works or is not in use.
+func (d *Docker) SwarmError() error { return d.cluster().err }
+
+// serviceError keeps callers from acting on a service that only looks missing.
+func (d *Docker) serviceError(err error) error {
+	down := d.SwarmError()
+	if err == nil || down == nil {
+		return err
+	}
+	return fmt.Errorf("%w (%v)", down, err)
 }
 
 func (d *Docker) cluster() cluster {
@@ -141,6 +166,31 @@ func (d *Docker) RestoreHybrid(ctx context.Context, id string) error {
 	return d.enableNetwork(ctx, d.network+"-swarm", id, func(id string) error {
 		return d.attach(ctx, d.network, id)
 	})
+}
+
+// ReattachOverlay connects the containers that started while Swarm was unavailable to the
+// overlay network. Call it after RestoreHybrid succeeds; it skips those already on it.
+func (d *Docker) ReattachOverlay(ctx context.Context) error {
+	d.migration.Lock()
+	defer d.migration.Unlock()
+	c := d.cluster()
+	if !c.hybrid || c.err != nil {
+		return nil
+	}
+	list, err := d.ListContainers(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, item := range list {
+		if !item.Running || d.isService(item.ID) {
+			continue
+		}
+		if err := d.attach(ctx, item.ID, c.network); err != nil && !errors.Is(wrapNotFound(err), ErrNotFound) {
+			errs = append(errs, fmt.Errorf("%s: %w", item.Name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (d *Docker) attach(ctx context.Context, id, overlay string) error {

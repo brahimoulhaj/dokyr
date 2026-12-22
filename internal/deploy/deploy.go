@@ -98,14 +98,16 @@ type Options struct {
 	Workers       *executor.Workers
 	SwarmReplicas int
 	Hybrid        func() bool
-	DataVolume    string
-	Store         *store.Store
-	Executor      executor.Executor
-	Router        Router  // nil: no proxy, routes are not touched
-	Builder       Builder // nil: Git apps cannot be deployed
-	GitAuth       GitAuth // nil: only public repositories
-	DataDir       string  // deployment logs live in <DataDir>/deployments, build workspaces in <DataDir>/builds
-	Log           *slog.Logger
+	// SwarmError says why Swarm cannot be used now; nil, or a nil result, when deploys may run.
+	SwarmError func() error
+	DataVolume string
+	Store      *store.Store
+	Executor   executor.Executor
+	Router     Router  // nil: no proxy, routes are not touched
+	Builder    Builder // nil: Git apps cannot be deployed
+	GitAuth    GitAuth // nil: only public repositories
+	DataDir    string  // deployment logs live in <DataDir>/deployments, build workspaces in <DataDir>/builds
+	Log        *slog.Logger
 	// StartGrace is how long a new container must stay up before traffic is switched to
 	// it, for an app with no health check saved. It catches images that crash on start.
 	StartGrace time.Duration
@@ -330,6 +332,23 @@ type Recovery struct {
 	Failed   int // started too many times, or their app is gone
 }
 
+// failInterrupted ends a deployment that a restart interrupted and that cannot run again.
+func (s *Service) failInterrupted(ctx context.Context, app store.App, dep store.Deployment, logw *logWriter, msg string) error {
+	if app.Strategy() == store.StrategyRecreate {
+		// It may have stopped the old container before the restart.
+		if _, err := s.restoreOld(ctx, app, logw); err != nil {
+			msg += fmt.Sprintf("; the previous container could not be started again: %v", err)
+		}
+	}
+	logw.printf("Deployment failed: %s", msg)
+	logw.close()
+	if err := s.opts.Store.FinishDeployment(ctx, dep.ID, store.DeployFailed, msg); err != nil {
+		return err
+	}
+	s.event(ctx, "deployment.failed", app, msg)
+	return nil
+}
+
 // Recover picks up the deployments a previous panel process left unfinished. Call it once
 // at startup, before any new deploy. A queued deployment starts. A running one that had
 // not switched traffic yet starts again from the beginning, its half-made container
@@ -376,7 +395,13 @@ func (s *Service) Recover(ctx context.Context) (Recovery, error) {
 			// A crash may precede recording the service name.
 			if s.opts.SwarmReplicas > 0 || (s.opts.Hybrid != nil && s.opts.Hybrid()) {
 				if err := s.opts.Executor.RemoveContainer(ctx, "swarm-"+containerName(app.ID, dep.ID), true); err != nil {
-					return r, err
+					// Not fatal: the panel must start. The app's next deploy removes the service.
+					s.opts.Log.Error("remove interrupted deployment service", "deployment", dep.ID, "error", err)
+					if err := s.failInterrupted(ctx, app, dep, logw, fmt.Sprintf("interrupted: the panel restarted during this deployment and its service could not be removed: %v", err)); err != nil {
+						return r, err
+					}
+					r.Failed++
+					continue
 				}
 			}
 			if err := s.opts.Executor.RemoveContainer(ctx, containerName(app.ID, dep.ID), true); err != nil {
@@ -388,18 +413,9 @@ func (s *Service) Recover(ctx context.Context) (Recovery, error) {
 		}
 		if dep.Attempts >= s.opts.MaxAttempts {
 			msg := fmt.Sprintf("interrupted: the panel restarted during this deployment %d times", dep.Attempts)
-			if app.Strategy() == store.StrategyRecreate {
-				// It may have stopped the old container before the restart.
-				if _, err := s.restoreOld(ctx, app, logw); err != nil {
-					msg += fmt.Sprintf("; the previous container could not be started again: %v", err)
-				}
-			}
-			logw.printf("Deployment failed: %s", msg)
-			logw.close()
-			if err := st.FinishDeployment(ctx, dep.ID, store.DeployFailed, msg); err != nil {
+			if err := s.failInterrupted(ctx, app, dep, logw, msg); err != nil {
 				return r, err
 			}
-			s.event(ctx, "deployment.failed", app, msg)
 			r.Failed++
 			continue
 		}
@@ -621,6 +637,14 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		}
 		s.event(final, action, app, msg)
 		s.opts.Log.Warn("deployment "+status, "app", app.Name, "deployment", dep.ID, "error", msg)
+	}
+
+	// Before a build is spent or an old container stops for a deployment that cannot finish.
+	if s.opts.SwarmError != nil {
+		if err := s.opts.SwarmError(); err != nil {
+			fail("", err)
+			return
+		}
 	}
 
 	buildDone := func() {}

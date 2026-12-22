@@ -79,6 +79,7 @@ type Server struct {
 	cliGrants      cliGrants    // remote CLI sign-ins waiting for their exchange
 	oauthCodes     oauthCodes   // OAuth approvals waiting for their exchange
 	authHTTPClient *http.Client // injected only by OAuth tests
+	dokployHTTP    *http.Client // injected only by Dokploy import tests
 
 	logPoll  time.Duration // how often a deployment log stream looks for new lines
 	stop     chan struct{} // closed when the server shuts down; ends open streams
@@ -354,6 +355,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{id}/apps", s.requireAuth(sessionOnly(s.limit(s.authRate, s.handleDeleteApps))))
 	mux.HandleFunc("POST /api/projects/{id}/compose", s.requireAuth(s.handleImportCompose))
 	mux.HandleFunc("POST /api/projects/{id}/import/caprover", s.requireAuth(s.handleImportCapRover))
+	mux.HandleFunc("POST /api/projects/{id}/import/dokploy", s.requireAuth(s.handleImportDokploy))
 	mux.HandleFunc("GET /api/templates", s.requireAuth(s.handleListTemplates))
 	mux.HandleFunc("POST /api/apps/{id}/database", s.requireAuth(sessionOnly(s.handleConnectDatabase)))
 	mux.HandleFunc("POST /api/projects/{id}/templates/{template}", s.requireAuth(s.handleCreateFromTemplate))

@@ -147,6 +147,18 @@ from Swarm, revoke its key on the manager with
 `sudo wg set dokyr-wg peer PUBLIC_KEY remove` and remove that peer block from
 `/etc/wireguard/dokyr-wg.conf` before rebooting. Preserve all other peer blocks.
 
+## When Swarm is unavailable
+
+If the manager or its overlay network cannot be used when the panel starts, the panel
+starts anyway. **Settings → Servers** shows the reason. Running apps are left alone.
+Deployments fail with that reason until Swarm is back. Dokyr checks every 30 seconds
+and needs no restart once it is fixed. It expects one manager and the original overlay
+network. Dokyr never replaces a missing overlay itself.
+
+Swarm services keep at most three log files of 10 MB per replica, like standalone
+containers. A service created before this limit gets it on its next deployment, or when
+it is stopped and started.
+
 ## Managing Swarm workers
 
 This feature is in development after v0.50.0. Install the matching panel and

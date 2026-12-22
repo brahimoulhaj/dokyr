@@ -125,6 +125,13 @@ func (s *Server) handlePutRegistrySettings(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in storage's domain; the registry needs one of its own")
 			return
 		}
+		if mailHost, err := s.mailHost(ctx); err != nil {
+			s.internal(w, "registry settings", err)
+			return
+		} else if mailHost != "" && in.Domain == mailHost {
+			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			return
+		}
 		if taken, err := s.store.HostRouted(ctx, in.Domain); err != nil {
 			s.internal(w, "registry settings", err)
 			return

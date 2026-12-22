@@ -27,12 +27,15 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	nodes := []executor.SwarmNode{}
 	manager := s.manager()
+	degraded := s.swarmProblem() // then nodes and tasks are shown as far as Docker answers
 	if manager != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		var err error
 		nodes, err = manager.SwarmNodes(ctx)
-		if err != nil {
+		if err != nil && degraded != "" {
+			nodes = []executor.SwarmNode{}
+		} else if err != nil {
 			writeError(w, 503, "swarm_unavailable", "Cannot read Swarm nodes")
 			return
 		}
@@ -48,7 +51,7 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		hosts, err := manager.ServiceHosts(ctx)
-		if err != nil {
+		if err != nil && degraded == "" {
 			writeError(w, 503, "swarm_unavailable", "Cannot read Swarm nodes")
 			return
 		}
@@ -70,7 +73,7 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	if s.mode() == "hybrid" && s.wgKey() != "" {
 		prepare = wireguard.Prepare()
 	}
-	writeJSON(w, 200, map[string]any{"wireguard_prepare": prepare, "enabled": manager != nil, "nodes": nodes, "apps": apps, "replicas": max(1, s.swarmReplicas), "mode": s.mode()})
+	writeJSON(w, 200, map[string]any{"wireguard_prepare": prepare, "enabled": manager != nil, "nodes": nodes, "apps": apps, "replicas": max(1, s.swarmReplicas), "mode": s.mode(), "degraded": degraded})
 }
 
 func (s *Server) handleNodeAvailability(w http.ResponseWriter, r *http.Request) {

@@ -33,6 +33,16 @@ func (s *Server) mode() string {
 	return "standalone"
 }
 
+// swarmProblem says why this installation's Swarm cannot be used, "" when it can.
+func (s *Server) swarmProblem() string {
+	if m, ok := s.manager().(interface{ SwarmError() error }); ok {
+		if err := m.SwarmError(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
 func (s *Server) manager() SwarmManager {
 	if s.mode() == "hybrid" {
 		return s.hybrid

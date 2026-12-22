@@ -20,6 +20,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 - [Databases](databases.md): PostgreSQL/MariaDB instances, Adminer, backups, retention, `${db.*}` references, API.
 - [Monitoring](monitoring.md): host and Docker metrics, app problems on the dashboard.
 - [Backups and restore](backups.md): what to back up, the panel backup, volume backups, restoring on the same or a new server.
+- [Migrate from Dokploy](migrate-from-dokploy.md): staged same-VPS switch from Dokploy (API import, in-place volumes, Traefik-to-Caddy cutover).
 - [Recovery](recovery.md): lost setup link or password, unreachable panel, failed start, lost server.
 - [Security](security.md): how the panel protects the host, secrets and sessions; what stays your job.
 

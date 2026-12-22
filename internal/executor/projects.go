@@ -17,6 +17,7 @@ import (
 type projectNet struct {
 	name, id string
 	internal bool
+	overlay  bool
 }
 
 func (d *Docker) projectLabel() string { return d.prefix + ".project" }
@@ -50,7 +51,7 @@ func (d *Docker) ensureProject(ctx context.Context, key string, overlay bool) (p
 			owned := n.Labels[d.projectLabel()] == key && n.Labels[d.labelManaged()] == "true"
 			matches := n.Name == name && n.Driver == driver && (!overlay || n.Attachable)
 			if owned && matches && n.ID != "" && (created == "" || n.ID == created) {
-				net := projectNet{name, n.ID, n.Internal}
+				net := projectNet{name, n.ID, n.Internal, overlay}
 				return net, d.connectGateways(ctx, net)
 			}
 			if created == "" || n.ID != created || !overlay || (n.Driver != "" && n.Driver != driver) {
@@ -181,7 +182,7 @@ func (d *Docker) projectNetworks(ctx context.Context, key string) ([]projectNet,
 		if n.Driver != "bridge" && !(n.Driver == "overlay" && n.Attachable) {
 			continue
 		}
-		nets = append(nets, projectNet{n.Name, n.ID, n.Internal})
+		nets = append(nets, projectNet{n.Name, n.ID, n.Internal, n.Driver == "overlay"})
 	}
 	return nets, nil
 }
@@ -196,6 +197,9 @@ func (d *Docker) RestoreProjectNetworks(ctx context.Context) error {
 	}
 	var errs []error
 	for _, net := range nets {
+		if net.overlay && d.SwarmError() != nil {
+			continue // the proxy must still serve what does not need Swarm
+		}
 		if err := d.connectGateways(ctx, net); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", net.name, err))
 		}

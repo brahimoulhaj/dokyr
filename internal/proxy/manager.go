@@ -280,6 +280,10 @@ func (m *Manager) build(ctx context.Context) (Config, []byte, error) {
 	cfg.AdminListen = m.adminListen()
 	cfg.PanelUpstream = m.opts.PanelUpstream
 	cfg.PanelToken = m.opts.PanelToken
+	cfg, dropped := cfg.withoutDuplicates()
+	if len(dropped) > 0 {
+		m.opts.Log.Error("proxy: hostnames used twice; the later use is not served", "hostnames", dropped)
+	}
 	raw, err := Build(cfg)
 	return cfg, raw, err
 }

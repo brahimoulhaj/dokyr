@@ -153,6 +153,54 @@ func (c Config) toPanel() object {
 	return h
 }
 
+// withoutDuplicates drops the hostnames a Build would refuse because something listed
+// earlier already answers on them, and says which. One bad row in the database must cost
+// that hostname only: refusing the whole configuration would freeze the routing of every
+// app. The panel's domain comes first, then the built-in services, then the sites.
+func (c Config) withoutDuplicates() (Config, []string) {
+	owner := map[string]string{}
+	if c.PanelDomain != "" {
+		owner[c.PanelDomain] = "panel"
+	}
+	var dropped []string
+	taken := func(host, by string) bool {
+		if first, dup := owner[host]; dup {
+			dropped = append(dropped, fmt.Sprintf("%s (%s; kept for %s)", host, by, first))
+			return true
+		}
+		owner[host] = by
+		return false
+	}
+	var routes []Route
+	for _, r := range c.Routes {
+		if len(r.Hosts) > 0 {
+			var hosts, plain []string
+			for _, h := range r.Hosts {
+				if taken(h, r.ID) {
+					continue
+				}
+				hosts = append(hosts, h)
+				if contains(r.HTTPOnly, h) {
+					plain = append(plain, h)
+				}
+			}
+			if len(hosts) == 0 {
+				continue
+			}
+			r.Hosts, r.HTTPOnly = hosts, plain
+		}
+		routes = append(routes, r)
+	}
+	var sites []Site
+	for _, s := range c.Sites {
+		if !taken(s.Host, "a project domain") {
+			sites = append(sites, s)
+		}
+	}
+	c.Routes, c.Sites = routes, sites
+	return c, dropped
+}
+
 func Build(c Config) ([]byte, error) {
 	if c.AdminListen == "" {
 		return nil, errors.New("proxy config: admin listen address is required")

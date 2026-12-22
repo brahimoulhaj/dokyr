@@ -19,6 +19,10 @@ export function ServersSettings() {
   const { nodes, mode, replicas } = query.data
   return (
     <>
+      {query.data.degraded && <div role="alert" className="space-y-1 border border-warn/60 px-3 py-2 text-xs text-warn">
+        <p>{t.degraded}</p>
+        <p dir="ltr" className="break-words font-mono">{query.data.degraded}</p>
+      </div>}
       <Panel title={t.title} actions={<Button type="button" onClick={() => setJoining(true)}>{t.add}</Button>}>
         <p className="border-b border-line px-4 py-3 text-sm text-muted">{t.scope}</p>
         <ul className="divide-y divide-line">

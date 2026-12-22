@@ -257,22 +257,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer ex.Close()
-	if cfg.Swarm {
-		if err := ex.EnableSwarm(ctx); err != nil {
-			return fmt.Errorf("enable swarm: %w", err)
-		}
-	} else {
+	if !cfg.Swarm {
 		cfg.SwarmReplicas = 0
-		if id, err := os.ReadFile(filepath.Join(cfg.DataDir, "swarm-overlay")); err == nil {
-			if len(id) == 0 {
-				return errors.New("missing hybrid overlay ID")
-			}
-			if err := ex.RestoreHybrid(ctx, string(id)); err != nil {
-				return fmt.Errorf("restore hybrid network: %w", err)
-			}
-		} else if !os.IsNotExist(err) {
-			return err
-		}
+	}
+	connectSwarm := swarmConnector(cfg, ex)
+	if err := connectSwarm(ctx); err != nil {
+		// The panel must still start, so the owner can sign in and see what is wrong.
+		ex.SuspendSwarm(!cfg.Swarm, err)
+		log.Error("swarm unavailable; deployments fail until it is back, retrying in the background", "error", err)
 	}
 	prepareDocker(ctx, ex, st, log)
 
@@ -311,6 +303,25 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		px.Supervise(ctx, 30*time.Second)
 	}()
+	if ex.SwarmError() != nil {
+		go func() {
+			<-proxyReady
+			retrySwarm(ctx, 30*time.Second, connectSwarm, func(err error) {
+				ex.SuspendSwarm(!cfg.Swarm, err)
+			}, log)
+			if ctx.Err() != nil {
+				return
+			}
+			log.Info("swarm is back; deployments can run again")
+			if err := ex.ReattachOverlay(ctx); err != nil {
+				log.Error("reconnect containers to the Swarm network", "error", err)
+			}
+			// Reconnects the proxy to the project networks and loads its configuration.
+			if err := px.Start(ctx); err != nil && ctx.Err() == nil {
+				log.Error("proxy after swarm recovery", "error", err)
+			}
+		}()
+	}
 
 	go func() { // drop expired sessions hourly
 		t := time.NewTicker(time.Hour)
@@ -395,7 +406,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	workers := &executor.Workers{Manager: ex, Dir: filepath.Join(cfg.DataDir, "workers")}
 	defer workers.Close()
 	deployer := deploy.New(ctx, deploy.Options{Workers: workers,
-		SwarmReplicas: cfg.SwarmReplicas, Hybrid: ex.Hybrid,
+		SwarmReplicas: cfg.SwarmReplicas, Hybrid: ex.Hybrid, SwarmError: ex.SwarmError,
 		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
 		Ready: proxyReady, OutsideNetwork: !inContainer(), Registry: reg,
@@ -557,6 +568,59 @@ func serve(ctx context.Context, cfg config.Config) error {
 	return err
 }
 
+// swarmConnector returns the check that connects the executor to this installation's
+// Swarm. It does nothing on a standalone installation.
+func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context) error {
+	return func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if cfg.Swarm {
+			if err := ex.EnableSwarm(ctx); err != nil {
+				return fmt.Errorf("enable swarm: %w", err)
+			}
+			return nil
+		}
+		id, err := os.ReadFile(filepath.Join(cfg.DataDir, "swarm-overlay"))
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(id) == 0 {
+			return errors.New("missing hybrid overlay ID")
+		}
+		if err := ex.RestoreHybrid(ctx, string(id)); err != nil {
+			return fmt.Errorf("restore hybrid network: %w", err)
+		}
+		return nil
+	}
+}
+
+// retrySwarm calls connect every interval until it succeeds or ctx ends. failed gets each
+// new problem, so what the owner reads is the current one; a repeated one is not logged.
+func retrySwarm(ctx context.Context, interval time.Duration, connect func(context.Context) error, failed func(error), log *slog.Logger) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	last := ""
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		err := connect(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		failed(err)
+		if err.Error() != last {
+			last = err.Error()
+			log.Error("swarm still unavailable", "error", err)
+		}
+	}
+}
+
 // prepareDocker makes sure the shared network exists and takes stock of the containers the
 // panel already manages. A missing daemon is logged, not fatal: the panel must still start
 // so the owner can sign in and see what is wrong.
@@ -672,10 +736,11 @@ func proxySource(st *store.Store, registryUpstream, s3Upstream, webmailUpstream 
 		} else if ms.Enabled && ms.Hostname != "" && ms.Webmail {
 			// With the webmail: Roundcube at /webmail, and at / too so the bare name opens it.
 			up := []string{webmailUpstream} // the mail container's name + "-webmail"
-			cfg.Sites = append(cfg.Sites, proxy.Site{Host: ms.Hostname, Paths: []proxy.Path{
+			// Listed first: a project domain on the same name must not take it over.
+			cfg.Sites = append([]proxy.Site{{Host: ms.Hostname, Paths: []proxy.Path{
 				{ID: "webmail", Prefix: mail.WebmailPath, Strip: true, Upstreams: up},
 				{ID: "webmail-root", Prefix: "/", Upstreams: up},
-			}})
+			}}}, cfg.Sites...)
 		} else if ms.Enabled && ms.Hostname != "" {
 			cfg.Routes = append(cfg.Routes, proxy.Route{ID: "mail", Hosts: []string{ms.Hostname}})
 		}
