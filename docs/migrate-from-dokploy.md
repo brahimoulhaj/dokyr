@@ -8,12 +8,13 @@ This guide moves an existing Dokploy server to Dokyr on the **same VPS** in two 
    applications, databases, environment variables, volumes, bind mounts, ports, domains
    and redirects from Dokploy's REST API and creates everything in Dokyr **stopped**,
    reusing Dokploy's Docker volumes and internal service names (`appName`) in place.
-2. **Staged cutover (short window):** stop Dokploy's Traefik and workloads, enable
-   Dokyr's Caddy proxy on ports 80 and 443, apply the imported routes and redirects, and
+2. **Staged cutover (short window):** stop Dokploy's Traefik and workloads, move
+   Dokyr's Caddy proxy to ports 80 and 443, apply the imported routes and redirects, and
    start your workloads in Dokyr.
 
 Dokploy's database, volumes and `/etc/dokploy` files are never deleted, so you can roll
-back at any point.
+back. The volumes are shared, not copied: what your apps write after the cutover stays in
+them, and a volume must never be used by Dokploy and Dokyr at the same time.
 
 ## What migrates
 
@@ -39,12 +40,12 @@ array.
 
 ## Stage 1 — Install Dokyr alongside Dokploy (zero downtime)
 
-Dokploy's Traefik holds ports `80` and `443`, so install Dokyr with its proxy disabled
-first. Dokyr listens on `127.0.0.1:8080` while Dokploy keeps serving live traffic:
+Dokploy's Traefik holds ports `80` and `443`, so give Dokyr's proxy two other free ports
+for now. Dokploy keeps serving live traffic:
 
 ```sh
 curl -fsSL https://github.com/brahimoulhaj/paas/releases/latest/download/install.sh \
-  | sudo DOKYR_PROXY_ENABLED=false sh
+  | sudo DOKYR_PROXY_HTTP_PORT=8880 DOKYR_PROXY_HTTPS_PORT=8443 sh
 ```
 
 Forward port `8080` over SSH from your local machine to complete the initial owner setup
@@ -55,8 +56,30 @@ ssh -L 8080:127.0.0.1:8080 root@<your-vps-ip>
 ```
 
 Open the printed setup link at `http://127.0.0.1:8080/setup?token=…`, create the owner
-account, create a Dokyr project (note its `PROJECT_ID`), and create a personal API token
-in **Settings → API tokens**.
+account, create a Dokyr project, and create a personal API token in
+**Settings → API tokens**.
+
+Then, on the server, set the values the commands below use. Keep this shell open, or set
+them again in a new one. The commands need `jq`:
+
+```sh
+PROJECT_ID=...        # the Dokyr project's ID, from its address in the panel
+DOKYR_TOKEN=...       # the Dokyr API token
+DOKPLOY_API_KEY=...   # the Dokploy API key
+```
+
+### Let Dokyr reach Dokploy
+
+The Dokyr panel fetches Dokploy's data from inside its own container, where `127.0.0.1` is
+the panel itself, not the server. Connect the panel to Dokploy's network, where Dokploy
+answers at `http://dokploy:3000`:
+
+```sh
+docker network connect dokploy-network dokyr
+```
+
+Recreating the panel's container, as an update or the cutover does, drops this
+connection: run the command again then.
 
 ### 1. Dry-run preview
 
@@ -68,16 +91,17 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
   -H "Authorization: Bearer ${DOKYR_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "url": "http://127.0.0.1:3000",
+    "url": "http://dokploy:3000",
     "api_key": "'"${DOKPLOY_API_KEY}"'",
     "dry_run": true
   }' | jq .
 ```
 
 To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-name>"]`.
-If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`.
-Only an owner or admin can use a `url` inside the server's own network, such as
-`127.0.0.1`. Redirects are not followed, so give the final address.
+If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`. A public
+`http://` address needs it too, since it sends the API key unencrypted. Only an owner or
+admin can use a `url` inside the server's own network, such as `http://dokploy:3000`.
+Redirects are not followed, so give the final address.
 
 ### 2. Import workloads (stopped, no routes yet)
 
@@ -89,67 +113,141 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
   -H "Authorization: Bearer ${DOKYR_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "url": "http://127.0.0.1:3000",
+    "url": "http://dokploy:3000",
     "api_key": "'"${DOKPLOY_API_KEY}"'"
-  }' | jq .
+  }' | tee dokyr-import.json | jq .
 ```
 
-Save the list of `service` names from the response — those are the Dokploy Docker Swarm
-services/containers to stop at cutover.
+Keep `dokyr-import.json`: it has the ID of each app in Dokyr, needed for a rollback, and
+its `service`, the Dokploy Docker Swarm service to stop at cutover.
+
+Dokyr remembers which Dokploy resource each app came from. Importing again finds the same
+app, also when you renamed it, and never takes another app that only has the same name.
 
 ## Stage 2 — Cutover from Traefik to Caddy
 
-1. **Stop Dokploy's workloads and Traefik** (so volumes and ports 80/443 are free):
+1. **Record how many replicas each Dokploy service runs**, for a rollback. Do this once,
+   before you stop anything. Use the `service` names from the import output:
 
    ```sh
-   # Scale down your Dokploy services (use the `service` names from the import output)
-   docker service scale <service-1>=0 <service-2>=0
+   for s in <service-1> <service-2>; do
+     docker service inspect "$s" --format \
+       '{{.Spec.Name}} {{if .Spec.Mode.Replicated}}{{.Spec.Mode.Replicated.Replicas}}{{else}}global{{end}}'
+   done | tee dokploy-replicas.txt
+   ```
 
-   # Stop Dokploy's Traefik proxy to release ports 80 and 443
+   Also list the ports they publish:
+
+   ```sh
+   for s in <service-1> <service-2>; do
+     docker service inspect "$s" --format '{{.Spec.Name}} {{json .Endpoint.Spec.Ports}}'
+   done | tee dokploy-ports.txt
+   ```
+
+2. **Stop Dokploy's workloads and Traefik**, so that their volumes and ports are free:
+
+   ```sh
+   docker service scale <service-1>=0 <service-2>=0
    docker stop dokploy-traefik
    ```
 
-   Keep Dokploy itself running on port `3000` for one more minute so the route cutover
-   call can read your domains, or pass an exported `snapshot` JSON.
-
-2. **Enable Dokyr's Caddy proxy** in `/var/lib/dokyr/panel.env`:
+   Before you go on, check that no container of theirs is left. This must print nothing
+   for each service:
 
    ```sh
-   sed -i 's/^DOKYR_PROXY_ENABLED=false/DOKYR_PROXY_ENABLED=true/' /var/lib/dokyr/panel.env
-   cd /var/lib/dokyr && docker compose up -d
+   docker ps --filter label=com.docker.swarm.service.name=<service-1>
    ```
 
-3. **Apply routes and redirects** (idempotent — existing apps are untouched):
+   - A service recorded as `global` cannot be scaled. Stop it with
+     `docker service update --constraint-add 'node.labels.dokyr-cutover==1' <service>`.
+   - A port published in `ingress` mode (see `PublishMode` in `dokploy-ports.txt`) stays
+     taken with no replica running. Release it with
+     `docker service update --publish-rm <TargetPort> <service>`.
+
+   Leave the `dokploy` service itself running: the next import call reads your domains
+   from it. Or pass an exported `snapshot` JSON instead.
+
+3. **Move Dokyr's proxy to ports 80 and 443**, then connect the panel to Dokploy's network
+   again:
+
+   ```sh
+   sed -i -e 's/^DOKYR_PROXY_HTTP_PORT=.*/DOKYR_PROXY_HTTP_PORT=80/' \
+     -e 's/^DOKYR_PROXY_HTTPS_PORT=.*/DOKYR_PROXY_HTTPS_PORT=443/' /var/lib/dokyr/panel.env
+   docker compose -f /var/lib/dokyr/compose.yaml up -d --force-recreate
+   docker network connect dokploy-network dokyr
+   ```
+
+4. **Apply routes and redirects** (idempotent — existing apps are untouched):
 
    ```sh
    curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokploy" \
      -H "Authorization: Bearer ${DOKYR_TOKEN}" \
      -H "Content-Type: application/json" \
      -d '{
-       "url": "http://127.0.0.1:3000",
+       "url": "http://dokploy:3000",
        "api_key": "'"${DOKPLOY_API_KEY}"'",
        "routes": true
      }' | jq .
    ```
 
-4. **Deploy databases first, then applications** from the Dokyr panel (or via
+5. **Deploy databases first, then applications** from the Dokyr panel (or via
    `POST /api/apps/{id}/deploy`). Because each database mounts its existing
    `<appName>-data` volume and answers to `<appName>` on the project network, your
    existing data and connection strings work immediately.
 
-5. **Verify** your sites over HTTPS and set Dokyr's panel domain in
-   **Settings → General**. Once everything is healthy, you can stop the remaining
-   Dokploy control plane (`docker service scale dokploy=0`).
+6. **Verify** your sites over HTTPS and set Dokyr's panel domain in
+   **Settings → General**. Once everything is healthy, disconnect the panel from
+   Dokploy's network (`docker network disconnect dokploy-network dokyr`) and stop the
+   remaining Dokploy control plane (`docker service scale dokploy=0`).
 
 ## Rollback
 
-If anything goes wrong during cutover:
+If anything goes wrong during cutover, stop Dokyr's side completely before you start
+Dokploy's. Two databases running on one volume can destroy its data. Your apps and Dokyr's
+proxy are containers of their own: `docker compose down` stops only the panel.
 
-```sh
-# 1. Stop Dokyr's proxy and panel
-cd /var/lib/dokyr && docker compose down
+1. **Stop the imported apps in Dokyr:**
 
-# 2. Start Dokploy's Traefik and scale your Dokploy services back up
-docker start dokploy-traefik
-docker service scale <service-1>=1 <service-2>=1
-```
+   ```sh
+   for id in $(jq -r '.apps[].id' dokyr-import.json); do
+     curl -sS -X POST -H "Authorization: Bearer ${DOKYR_TOKEN}" \
+       "http://127.0.0.1:8080/api/apps/$id/stop"; echo
+   done
+   ```
+
+   An app you never deployed answers with an error; that is fine.
+
+2. **Check that none still runs.** Run this until every line says `exited`, `none` or
+   `missing`. Do not go on while one says anything else:
+
+   ```sh
+   for id in $(jq -r '.apps[].id' dokyr-import.json); do
+     curl -sS -H "Authorization: Bearer ${DOKYR_TOKEN}" \
+       "http://127.0.0.1:8080/api/apps/$id" | jq -r '"\(.name) \(.runtime_state)"'
+   done
+   ```
+
+3. **Stop the panel, then its proxy**, in this order: a running panel starts its proxy
+   again. The `sed` command puts the proxy back on its first ports for the next time you
+   start the panel:
+
+   ```sh
+   docker compose -f /var/lib/dokyr/compose.yaml down
+   docker stop dokyr-proxy
+   sed -i -e 's/^DOKYR_PROXY_HTTP_PORT=.*/DOKYR_PROXY_HTTP_PORT=8880/' \
+     -e 's/^DOKYR_PROXY_HTTPS_PORT=.*/DOKYR_PROXY_HTTPS_PORT=8443/' /var/lib/dokyr/panel.env
+   ```
+
+4. **Start Dokploy's Traefik and services** with the replicas you recorded:
+
+   ```sh
+   docker start dokploy-traefik
+   grep -v ' global$' dokploy-replicas.txt | while read -r service replicas; do
+     docker service scale "$service=$replicas" </dev/null
+   done
+   ```
+
+   For a service recorded as `global`, run
+   `docker service update --constraint-rm 'node.labels.dokyr-cutover==1' <service>`.
+   Publish each port you removed again, with the values in `dokploy-ports.txt`:
+   `docker service update --publish-add published=<PublishedPort>,target=<TargetPort>,protocol=<Protocol>,mode=ingress <service>`.

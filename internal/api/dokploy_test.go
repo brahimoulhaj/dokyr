@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"panel/internal/store"
@@ -211,5 +212,133 @@ func TestDokployImportNetworkAccess(t *testing.T) {
 	e.call("POST", endpoint, in("http://127.0.0.1:3000")) // the same-server migration in the docs
 	if calls != 2 {
 		t.Errorf("an owner on loopback: %d requests, want 2", calls)
+	}
+}
+
+func dokploySnapshot(projects ...map[string]any) map[string]any {
+	return map[string]any{"projects": projects}
+}
+
+func dokployProject(id, appID, name, host string) map[string]any {
+	return map[string]any{"projectId": id, "name": id, "applications": []map[string]any{{
+		"applicationId": appID, "name": name, "sourceType": "docker", "dockerImage": "nginx:1",
+		"domains": []map[string]any{{"host": host, "path": "/", "https": true}},
+	}}}
+}
+
+// Two Dokploy projects, or an app made by hand, may use one name: domains must go to the
+// app that was imported from the same Dokploy resource.
+func TestDokployImportMatchesBySource(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	byHand := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})["id"].(string)
+	endpoint := "/api/projects/" + pid + "/import/dokploy"
+	snap := dokploySnapshot(dokployProject("A", "app-a", "web", "a.example.test"), dokployProject("B", "app-b", "web", "b.example.test"))
+	run := func(project string, routes bool) map[string]any {
+		t.Helper()
+		out := e.must(200, "POST", endpoint, map[string]any{"snapshot": snap, "project_ids": []string{project}, "routes": routes})
+		return out["apps"].([]any)[0].(map[string]any)
+	}
+	a, b := run("A", false), run("B", false)
+	if a["status"] != "created" || b["status"] != "created" || a["name"] != "web-2" || b["name"] != "web-3" {
+		t.Fatalf("a = %v, b = %v", a, b)
+	}
+	// The cutover, in another order and after a rename, still finds each one.
+	e.must(200, "PATCH", "/api/apps/"+a["id"].(string), map[string]any{"name": "front"})
+	b2, a2 := run("B", true), run("A", true)
+	if a2["status"] != "exists" || a2["id"] != a["id"] || a2["name"] != "front" || b2["status"] != "exists" || b2["id"] != b["id"] {
+		t.Fatalf("cutover: a = %v, b = %v", a2, b2)
+	}
+	for host, want := range map[string]any{"a.example.test": a["id"], "b.example.test": b["id"]} {
+		routes, err := e.srv.store.HostRoutes(context.Background(), host)
+		if err != nil || len(routes) != 1 || routes[0].AppID != want || routes[0].AppID == byHand {
+			t.Errorf("%s = %+v, want app %v (%v)", host, routes, want, err)
+		}
+	}
+	if n := len(e.list("/api/projects/" + pid + "/apps")); n != 3 {
+		t.Errorf("%d apps, want 3", n)
+	}
+}
+
+// However a hostname is written, a path of another team's hostname is not for the taking.
+func TestDokployImportOtherTeamsHostname(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	appID := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})["id"].(string)
+	e.must(201, "POST", "/api/routes", map[string]any{"hostname": "victim.example.test", "path": "/", "app_id": appID})
+
+	org := e.must(201, "POST", "/api/orgs", map[string]any{"name": "Beta"})["id"].(string)
+	b := e.inOrg(org).join("bob@example.test", "admin")
+	bpid := b.must(201, "POST", "/api/projects", map[string]any{"name": "Mine"})["id"].(string)
+	for i, host := range []string{"victim.example.test", "victim.example.test.", "VICTIM.example.test.", "https://victim.example.test"} {
+		id := string(rune('a' + i))
+		p := dokployProject(id, id, "app-"+id, host)
+		p["applications"].([]map[string]any)[0]["domains"].([]map[string]any)[0]["path"] = "/account"
+		out := b.must(200, "POST", "/api/projects/"+bpid+"/import/dokploy", map[string]any{"snapshot": dokploySnapshot(p), "routes": true})
+		rt := out["apps"].([]any)[0].(map[string]any)["routes"].([]any)[0].(map[string]any)
+		if rt["status"] != "skipped" {
+			t.Errorf("%q = %v", host, rt)
+		}
+	}
+	routes, err := e.srv.store.HostRoutes(context.Background(), "victim.example.test")
+	if err != nil || len(routes) != 1 || routes[0].AppID != appID {
+		t.Errorf("routes = %+v, %v", routes, err)
+	}
+}
+
+// The API key must not cross the internet unencrypted without the caller's word.
+func TestDokployImportPlainHTTP(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	calls := 0
+	e.srv.dokployHTTP = &http.Client{Transport: dokployRoundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		rec := httptest.NewRecorder()
+		_, _ = rec.WriteString("[]")
+		return rec.Result(), nil
+	})}
+	e.srv.lookupHost = func(_ context.Context, host string) ([]string, error) {
+		if host == "dokploy" {
+			return []string{"10.0.1.5"}, nil
+		}
+		return []string{"203.0.113.7"}, nil
+	}
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	for _, tc := range []struct {
+		url      string
+		insecure bool
+		sent     int
+	}{
+		{"http://dokploy.example.test:3000", false, 0},
+		{"http://203.0.113.7:3000", false, 0},
+		{"http://203.0.113.7:3000", true, 1},
+		{"http://dokploy:3000", false, 1},
+		{"https://dokploy.example.test", false, 1},
+	} {
+		calls = 0
+		e.call("POST", "/api/projects/"+pid+"/import/dokploy", map[string]any{"url": tc.url, "api_key": "k", "insecure_tls": tc.insecure, "dry_run": true})
+		if calls != tc.sent {
+			t.Errorf("%s insecure=%v: %d requests, want %d", tc.url, tc.insecure, calls, tc.sent)
+		}
+	}
+}
+
+type unservedProxy struct{ fakeProxy }
+
+func (*unservedProxy) Unserved() []string { return []string{"a.example.test"} }
+
+func TestDokployImportSaysWhatIsNotServed(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	e.srv.SetProxy(&unservedProxy{})
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	snap := dokploySnapshot(dokployProject("A", "app-a", "web", "a.example.test"), dokployProject("B", "app-b", "api", "b.example.test"))
+	out := e.must(200, "POST", "/api/projects/"+pid+"/import/dokploy", map[string]any{"snapshot": snap, "routes": true})
+	notes, _ := json.Marshal(out["notes"])
+	if !strings.Contains(string(notes), "a.example.test: the route is saved but not served") || strings.Contains(string(notes), "b.example.test") {
+		t.Errorf("notes = %s", notes)
 	}
 }

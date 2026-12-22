@@ -240,6 +240,7 @@ type App struct {
 	Input       store.AppInput
 	Web         bool
 	Service     string // Dokploy's Swarm service / container appName, to stop at cutover
+	Source      string // which Dokploy resource this is, the same on every import (see sourceOf)
 	Routes      []Route
 	Redirects   []HostRedirect
 }
@@ -261,9 +262,47 @@ var (
 	hostRedirRe = regexp.MustCompile(`^\^?https\??://(?:\\?\[[^\]]+\]\??)?([A-Za-z0-9\\.-]+)/\(\.\*\)\$?$`)
 )
 
+// Existing is what the target Dokyr project already holds.
+type Existing struct {
+	Names    []string          // every app name in use
+	Imported map[string]string // App.Source of an earlier import: the name its app has now
+}
+
+// namer gives each imported resource its app name.
+type namer struct {
+	used     map[string]bool
+	imported map[string]string
+}
+
+// name keeps the name of a resource imported before. A new one never gets the name of
+// another app: that app is not the same workload, however it is called.
+func (n *namer) name(source, raw, fallback string, notes *[]Note) string {
+	if name, ok := n.imported[source]; ok {
+		return name
+	}
+	name := slugify(raw, fallback, n.used)
+	if strings.TrimSpace(raw) != "" && name != raw {
+		note(notes, name, compose.Check, "renamed from %q to %q to match Dokyr app naming rules.", raw, name)
+	}
+	return name
+}
+
+// sourceOf identifies a Dokploy resource across imports. Its own ID is unique on the
+// Dokploy server; so is its appName. A snapshot may lack both: then only its place in
+// Dokploy tells it apart.
+func sourceOf(kind, id, appName string, place ...string) string {
+	switch {
+	case id != "":
+		return "dokploy:" + kind + ":id:" + id
+	case strings.TrimSpace(appName) != "":
+		return "dokploy:" + kind + ":app:" + strings.TrimSpace(appName)
+	}
+	return fmt.Sprintf("dokploy:%s:%q", kind, place)
+}
+
 // Convert transforms a Dokploy snapshot into Dokyr apps, routes and redirects.
 // When projectIDs is non-empty, only projects whose projectId or name matches are included.
-func Convert(snap Snapshot, projectIDs []string) (Result, error) {
+func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) {
 	if len(snap.Projects) == 0 {
 		return Result{}, errors.New("no projects found in Dokploy")
 	}
@@ -276,7 +315,19 @@ func Convert(snap Snapshot, projectIDs []string) (Result, error) {
 	res := Result{
 		Projects: make([]ProjectSummary, 0, len(snap.Projects)),
 	}
-	usedNames := map[string]bool{}
+	names := &namer{used: map[string]bool{}, imported: have.Imported}
+	for _, name := range have.Names {
+		names.used[name] = true
+	}
+	seen := map[string]bool{}
+	first := func(source, name string) bool {
+		if seen[source] {
+			note(&res.Notes, name, compose.Skipped, "listed twice in Dokploy's data; only the first is imported.")
+			return false
+		}
+		seen[source] = true
+		return true
+	}
 	total := 0
 
 	for _, proj := range snap.Projects {
@@ -304,7 +355,11 @@ func Convert(snap Snapshot, projectIDs []string) (Result, error) {
 				if total > MaxApps {
 					return Result{}, fmt.Errorf("Dokploy has more than %d services; filter by project_ids to import in batches", MaxApps)
 				}
-				if app, ok := convertApplication(proj.Name, a, projEnv, envVars, usedNames, &res.Notes); ok {
+				source := sourceOf("application", a.ApplicationID, a.AppName, proj.ProjectID, proj.Name, env.EnvironmentID, env.Name, a.Name)
+				if !first(source, a.Name) {
+					continue
+				}
+				if app, ok := convertApplication(proj.Name, source, a, projEnv, envVars, names, &res.Notes); ok {
 					res.Apps = append(res.Apps, app)
 				}
 			}
@@ -327,7 +382,11 @@ func Convert(snap Snapshot, projectIDs []string) (Result, error) {
 					if db.Engine == "" {
 						db.Engine = g.engine
 					}
-					if app, ok := convertDatabase(proj.Name, db, projEnv, envVars, usedNames, &res.Notes); ok {
+					source := sourceOf(db.Engine, db.id(), db.AppName, proj.ProjectID, proj.Name, env.EnvironmentID, env.Name, db.Name)
+					if !first(source, db.Name) {
+						continue
+					}
+					if app, ok := convertDatabase(proj.Name, source, db, projEnv, envVars, names, &res.Notes); ok {
 						res.Apps = append(res.Apps, app)
 					}
 				}
@@ -377,25 +436,26 @@ func slugify(raw, fallback string, used map[string]bool) string {
 	return candidate
 }
 
-func convertApplication(projectName string, a Application, projEnv, envVars map[string]string, usedNames map[string]bool, notes *[]Note) (App, bool) {
-	name := slugify(a.Name, a.AppName, usedNames)
-	if strings.TrimSpace(a.Name) != "" && name != a.Name {
-		note(notes, name, compose.Check, "renamed from %q to %q to match Dokyr app naming rules.", a.Name, name)
-	}
+func convertApplication(projectName, source string, a Application, projEnv, envVars map[string]string, names *namer, notes *[]Note) (App, bool) {
+	name := names.name(source, a.Name, a.AppName, notes)
 
-	port := 80
+	port := 0
 	for _, d := range a.Domains {
 		if d.Port > 0 && d.Port <= 65535 {
 			port = d.Port
 			break
 		}
 	}
-	if port == 80 && len(a.Ports) > 0 && a.Ports[0].TargetPort > 0 && a.Ports[0].TargetPort <= 65535 {
+	if port == 0 && len(a.Ports) > 0 && a.Ports[0].TargetPort > 0 && a.Ports[0].TargetPort <= 65535 {
 		port = a.Ports[0].TargetPort
+	}
+	if port == 0 {
+		port = 80
 	}
 
 	in := store.AppInput{
 		Name:         name,
+		ImportSource: source,
 		Port:         port,
 		StartCommand: strings.TrimSpace(a.Command),
 		Environment:  map[string]string{},
@@ -529,16 +589,14 @@ func convertApplication(projectName string, a Application, projEnv, envVars map[
 		Input:       in,
 		Web:         len(routes) > 0,
 		Service:     a.AppName,
+		Source:      source,
 		Routes:      routes,
 		Redirects:   redirects,
 	}, true
 }
 
-func convertDatabase(projectName string, db Database, projEnv, envVars map[string]string, usedNames map[string]bool, notes *[]Note) (App, bool) {
-	name := slugify(db.Name, db.AppName, usedNames)
-	if strings.TrimSpace(db.Name) != "" && name != db.Name {
-		note(notes, name, compose.Check, "renamed from %q to %q to match Dokyr app naming rules.", db.Name, name)
-	}
+func convertDatabase(projectName, source string, db Database, projEnv, envVars map[string]string, names *namer, notes *[]Note) (App, bool) {
+	name := names.name(source, db.Name, db.AppName, notes)
 
 	var defaultImage, dataPath string
 	var defaultPort int
@@ -616,6 +674,7 @@ func convertDatabase(projectName string, db Database, projEnv, envVars map[strin
 
 	in := store.AppInput{
 		Name:         name,
+		ImportSource: source,
 		SourceType:   store.SourceImage,
 		Image:        img,
 		Port:         defaultPort,
@@ -668,6 +727,7 @@ func convertDatabase(projectName string, db Database, projEnv, envVars map[strin
 		Input:       in,
 		Web:         false,
 		Service:     db.AppName,
+		Source:      source,
 	}, true
 }
 

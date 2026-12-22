@@ -137,3 +137,22 @@ func TestRecoverRestoresOnlyAfterCleanup(t *testing.T) {
 		})
 	}
 }
+
+type unservedRouter struct{ *fakeRouter }
+
+func (unservedRouter) Unserved() []string { return []string{"taken.example.test"} }
+
+func TestDeployWarnsAboutUnservedHostname(t *testing.T) {
+	e, ctx := newEnv(t), context.Background()
+	for _, host := range []string{"taken.example.test", "free.example.test"} {
+		if _, err := e.st.CreateRoute(ctx, store.RouteInput{Hostname: host, Path: "/", AppID: e.app.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.svc.opts.Router = unservedRouter{e.router}
+	dep := e.deploy()
+	log := e.log(dep)
+	if dep.Status != store.DeploySucceeded || !strings.Contains(log, "taken.example.test is not served") || strings.Contains(log, "free.example.test is not") {
+		t.Errorf("%s:\n%s", dep.Status, log)
+	}
+}

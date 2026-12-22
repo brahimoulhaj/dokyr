@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -109,6 +111,10 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		if u, err := url.Parse(strings.TrimSpace(in.URL)); err == nil && u.Host != "" && !s.mayReach(w, r, u.Host) {
 			return
 		}
+		if !in.InsecureTLS && s.sendsKeyInClear(ctx, in.URL) {
+			invalid(w, "a public http:// address would send the API key unencrypted; use https://, or set insecure_tls to accept that")
+			return
+		}
 		snap, err = dokploy.Fetch(ctx, in.URL, in.APIKey, dokploy.FetchOptions{
 			ProjectIDs:  in.ProjectIDs,
 			InsecureTLS: in.InsecureTLS,
@@ -120,17 +126,32 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	result, err := dokploy.Convert(snap, in.ProjectIDs)
-	if err != nil {
-		invalid(w, err.Error())
-		return
-	}
-
 	existing, err := s.store.ListApps(ctx, p.ID)
 	if err != nil {
 		s.internal(w, "list apps", err)
 		return
 	}
+	imported, err := s.store.ImportedApps(ctx, p.ID)
+	if err != nil {
+		s.internal(w, "list imported apps", err)
+		return
+	}
+	have := dokploy.Existing{Imported: map[string]string{}}
+	nameOf := map[string]string{}
+	for _, a := range existing {
+		have.Names = append(have.Names, a.Name)
+		nameOf[a.ID] = a.Name
+	}
+	for source, appID := range imported {
+		have.Imported[source] = nameOf[appID]
+	}
+
+	result, err := dokploy.Convert(snap, in.ProjectIDs, have)
+	if err != nil {
+		invalid(w, err.Error())
+		return
+	}
+
 	registries, err := s.store.ListRegistries(ctx)
 	if err != nil {
 		s.internal(w, "list registries", err)
@@ -148,11 +169,6 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 				result.Apps[i].Input.RegistryID = reg.ID
 			}
 		}
-	}
-
-	have := map[string]store.App{}
-	for _, a := range existing {
-		have[a.Name] = a
 	}
 
 	out := dokployResultJSON{
@@ -199,8 +215,9 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		for _, rt := range app.Routes {
 			item.Domains = append(item.Domains, rt.Hostname)
 		}
-		if a, ok := have[app.Input.Name]; ok {
-			item.ID, item.Status = a.ID, "exists"
+		// By source, never by name: another app may have the same name.
+		if appID, ok := imported[app.Source]; ok {
+			item.ID, item.Status = appID, "exists"
 		} else {
 			if msg := appProblem(app.Input); msg != "" {
 				invalid(w, "app "+app.Input.Name+": "+msg)
@@ -258,19 +275,45 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		}
 		if !s.applyProxy(ctx) {
 			out.Notes = append(out.Notes, dokploy.Note{Kind: "check", Text: "the routes are saved, but the proxy could not be updated; they apply when it is back"})
+		} else if p, ok := s.proxy.(interface{ Unserved() []string }); ok {
+			unserved := p.Unserved()
+			for i, app := range result.Apps {
+				for _, rt := range out.Apps[i].Routes {
+					if host, _ := splitAddress(rt.Hostname); rt.Status != "skipped" && slices.Contains(unserved, host) {
+						out.Notes = append(out.Notes, dokploy.Note{App: app.Input.Name, Kind: "check", Text: host + ": the route is saved but not served, because something else in the panel uses this hostname"})
+					}
+				}
+			}
 		}
 	}
 
 	writeJSON(w, http.StatusOK, out)
 }
 
+// sendsKeyInClear reports whether rawURL is plain HTTP to an address outside the server's
+// own networks. A name that does not resolve is let through; the request then fails.
+func (s *Server) sendsKeyInClear(ctx context.Context, rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	for _, a := range s.hostAddrs(ctx, u.Host) {
+		if !internalAddr(a) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (status, msg string) {
 	ctx := r.Context()
-	p := rt.Path
-	if p == "" {
-		p = "/"
+	// As validRoute stores them: the checks below must see the same hostname and path.
+	host, _ := splitAddress(rt.Hostname)
+	p, ok := store.NormalizePath(rt.Path)
+	if !ok {
+		return "skipped", "not a path the panel can route"
 	}
-	routes, err := s.store.HostRoutes(ctx, rt.Hostname)
+	routes, err := s.store.HostRoutes(ctx, host)
 	if err != nil {
 		return "skipped", "could not read its routes"
 	}
@@ -282,11 +325,15 @@ func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (
 			return "skipped", "already routed to " + existing.AppName
 		}
 	}
-	if org, err := s.store.OrgOf(ctx, store.KindHost, rt.Hostname); err == nil && org != store.OrgFrom(ctx) {
-		return "skipped", "another team uses this hostname"
+	if org, err := s.store.OrgOf(ctx, store.KindHost, host); err == nil {
+		if org != store.OrgFrom(ctx) {
+			return "skipped", "another team uses this hostname"
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "skipped", "could not check who uses this hostname"
 	}
 	in := routeInput{
-		Hostname:    rt.Hostname,
+		Hostname:    host,
 		Path:        p,
 		AppID:       appID,
 		StripPrefix: rt.StripPrefix,

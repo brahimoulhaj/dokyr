@@ -968,6 +968,7 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		fail(containerID, fmt.Errorf("switch route: %w", err))
 		return
 	}
+	s.warnUnserved(final, app.ID, logw)
 
 	// 4. Drain, then remove every other container of this app. From here the deploy has
 	// succeeded. A recreate deploy stopped the old container already: nothing to drain.
@@ -1697,6 +1698,31 @@ func (s *Service) route(ctx context.Context, appID string, upstreams []string) e
 		return nil
 	}
 	return s.opts.Router.Apply(ctx)
+}
+
+// warnUnserved says in the deployment's log which of the app's hostnames the proxy leaves
+// out: the deployment succeeds, but nobody reaches the app there.
+func (s *Service) warnUnserved(ctx context.Context, appID string, logw *logWriter) {
+	p, ok := s.opts.Router.(interface{ Unserved() []string })
+	if !ok {
+		return
+	}
+	unserved := p.Unserved()
+	if len(unserved) == 0 {
+		return
+	}
+	routes, err := s.opts.Store.AppRoutes(ctx, appID)
+	if err != nil {
+		s.opts.Log.Error("read app routes", "app", appID, "error", err)
+		return
+	}
+	warned := map[string]bool{}
+	for _, r := range routes {
+		if slices.Contains(unserved, r.Hostname) && !warned[r.Hostname] {
+			warned[r.Hostname] = true
+			logw.printf("Warning: %s is not served by this app: something else in the panel uses this hostname", r.Hostname)
+		}
+	}
 }
 
 // current returns the app and the deployment it is serving from.

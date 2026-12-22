@@ -54,6 +54,13 @@ func TestSwarmConnector(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(config.Config{DataDir: dir}, "restore hybrid network")
+
+	// Suspended, a lost overlay file is no recovery: the retries must go on.
+	ex.SuspendSwarm(true, errors.New("down"))
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	check(config.Config{DataDir: dir}, "swarm-overlay file is missing")
 }
 
 func TestRetrySwarm(t *testing.T) {

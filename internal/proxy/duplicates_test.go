@@ -71,6 +71,9 @@ func TestApplySkipsDuplicateHostnames(t *testing.T) {
 			t.Errorf("the log does not name %s.example.com: %s", host, logs.String())
 		}
 	}
+	if got := strings.Join(m.Unserved(), " "); got != "panel.example.com mail.example.com shop.example.com" {
+		t.Errorf("unserved = %q", got)
+	}
 	if boot, err := os.ReadFile(filepath.Join(dir, "etc", "config.json")); err != nil || string(boot) != loaded {
 		t.Errorf("boot file differs from the loaded configuration: %v", err)
 	}

@@ -542,6 +542,10 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 		if err != nil {
 			return nil, d.serviceError(err)
 		}
+		if c.err != nil && len(services) == 0 {
+			// A Swarm made anew on this server answers, and knows none of our services.
+			return nil, fmt.Errorf("%w (no service found)", c.err)
+		}
 		out = append(out, services...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

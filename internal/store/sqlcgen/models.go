@@ -102,6 +102,7 @@ type App struct {
 	Aliases             string
 	Vpc                 sql.NullString
 	PendingVpc          sql.NullString
+	ImportSource        string
 }
 
 type AppHealthCheck struct {

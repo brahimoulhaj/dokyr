@@ -119,7 +119,7 @@ func TestFetchAndConvert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	res, err := Convert(snap, nil)
+	res, err := Convert(snap, nil, Existing{})
 	if err != nil {
 		t.Fatalf("Convert: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestConvertLegacyProjectAndAllDatabaseEngines(t *testing.T) {
 		},
 	}
 
-	res, err := Convert(snap, nil)
+	res, err := Convert(snap, nil, Existing{})
 	if err != nil {
 		t.Fatalf("Convert: %v", err)
 	}
@@ -275,5 +275,51 @@ func TestFetchDoesNotFollowRedirects(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "redirected") || reached.Load() {
 			t.Errorf("err = %v, redirect followed = %v", err, reached.Load())
 		}
+	}
+}
+
+func TestConvertPort(t *testing.T) {
+	published := []Port{{PublishedPort: 9090, TargetPort: 9090}}
+	for _, tc := range []struct {
+		domains []Domain
+		ports   []Port
+		want    int
+	}{
+		{[]Domain{{Host: "a.test", Port: 80}}, published, 80},
+		{[]Domain{{Host: "a.test", Port: 3000}}, published, 3000},
+		{[]Domain{{Host: "a.test"}}, published, 9090},
+		{nil, nil, 80},
+	} {
+		snap := Snapshot{Projects: []Project{{Name: "p", Applications: []Application{{Name: "web", SourceType: "docker", DockerImage: "nginx:1", Domains: tc.domains, Ports: tc.ports}}}}}
+		res, err := Convert(snap, nil, Existing{})
+		if err != nil || res.Apps[0].Input.Port != tc.want {
+			t.Errorf("%+v: port %d, want %d (%v)", tc, res.Apps[0].Input.Port, tc.want, err)
+		}
+	}
+}
+
+func TestConvertSource(t *testing.T) {
+	app := func(id, appName, name string) Application {
+		return Application{ApplicationID: id, AppName: appName, Name: name, SourceType: "docker", DockerImage: "nginx:1"}
+	}
+	snap := Snapshot{Projects: []Project{{ProjectID: "p", Environments: []Environment{
+		{Name: "production", Applications: []Application{app("1", "x", "web"), app("", "web-abc", "web"), app("", "", "web"), app("1", "x", "web")}},
+		{Name: "staging", Applications: []Application{app("", "", "web")}},
+	}}}}
+	res, err := Convert(snap, nil, Existing{Names: []string{"web", "front"}, Imported: map[string]string{"dokploy:application:id:1": "front"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, names := map[string]bool{}, []string{}
+	for _, a := range res.Apps {
+		sources[a.Source] = true
+		names = append(names, a.Input.Name)
+		if a.Input.ImportSource != a.Source {
+			t.Errorf("%s: stored source %q, want %q", a.Input.Name, a.Input.ImportSource, a.Source)
+		}
+	}
+	// The app listed twice is imported once; the others are told apart.
+	if len(sources) != 4 || !slices.Equal(names, []string{"front", "web-2", "web-3", "web-4"}) {
+		t.Errorf("names %v, sources %v", names, sources)
 	}
 }

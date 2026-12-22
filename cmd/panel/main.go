@@ -313,12 +313,20 @@ func serve(ctx context.Context, cfg config.Config) error {
 				return
 			}
 			log.Info("swarm is back; deployments can run again")
-			if err := ex.ReattachOverlay(ctx); err != nil {
-				log.Error("reconnect containers to the Swarm network", "error", err)
-			}
+			reattachErr := ex.ReattachOverlay(ctx)
 			// Reconnects the proxy to the project networks and loads its configuration.
+			// Supervise repeats it if it fails.
 			if err := px.Start(ctx); err != nil && ctx.Err() == nil {
-				log.Error("proxy after swarm recovery", "error", err)
+				log.Error("proxy after swarm recovery; retrying in the background", "error", err)
+			}
+			if reattachErr != nil {
+				log.Error("reconnect containers to the Swarm network; retrying in the background", "error", reattachErr)
+				retry(ctx, 30*time.Second, ex.ReattachOverlay, func(err error) {
+					log.Error("containers still not on the Swarm network", "error", err)
+				})
+				if ctx.Err() == nil {
+					log.Info("containers are back on the Swarm network")
+				}
 			}
 		}()
 	}
@@ -569,7 +577,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 }
 
 // swarmConnector returns the check that connects the executor to this installation's
-// Swarm. It does nothing on a standalone installation.
+// Swarm. It does nothing on a standalone installation. One that is suspended is not
+// standalone: a missing overlay file is an error there, not a recovery.
 func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context) error {
 	return func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -582,7 +591,10 @@ func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context
 		}
 		id, err := os.ReadFile(filepath.Join(cfg.DataDir, "swarm-overlay"))
 		if os.IsNotExist(err) {
-			return nil
+			if ex.SwarmError() != nil {
+				return errors.New("the swarm-overlay file is missing from the data directory")
+			}
+			return nil // standalone
 		}
 		if err != nil {
 			return err
@@ -598,8 +610,20 @@ func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context
 }
 
 // retrySwarm calls connect every interval until it succeeds or ctx ends. failed gets each
-// new problem, so what the owner reads is the current one; a repeated one is not logged.
+// problem, so what the owner reads is the current one.
 func retrySwarm(ctx context.Context, interval time.Duration, connect func(context.Context) error, failed func(error), log *slog.Logger) {
+	retry(ctx, interval, func(ctx context.Context) error {
+		err := connect(ctx)
+		if err != nil && ctx.Err() == nil {
+			failed(err)
+		}
+		return err
+	}, func(err error) { log.Error("swarm still unavailable", "error", err) })
+}
+
+// retry calls do every interval until it succeeds or ctx ends. changed gets an error that
+// differs from the one before: a repeated one is not worth another log line.
+func retry(ctx context.Context, interval time.Duration, do func(context.Context) error, changed func(error)) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	last := ""
@@ -609,14 +633,13 @@ func retrySwarm(ctx context.Context, interval time.Duration, connect func(contex
 			return
 		case <-t.C:
 		}
-		err := connect(ctx)
+		err := do(ctx)
 		if err == nil || ctx.Err() != nil {
 			return
 		}
-		failed(err)
 		if err.Error() != last {
 			last = err.Error()
-			log.Error("swarm still unavailable", "error", err)
+			changed(err)
 		}
 	}
 }

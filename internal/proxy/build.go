@@ -157,12 +157,13 @@ func (c Config) toPanel() object {
 // earlier already answers on them, and says which. One bad row in the database must cost
 // that hostname only: refusing the whole configuration would freeze the routing of every
 // app. The panel's domain comes first, then the built-in services, then the sites.
-func (c Config) withoutDuplicates() (Config, []string) {
+// sites are the hostnames whose site is dropped: the project routes stored for them are
+// not served.
+func (c Config) withoutDuplicates() (_ Config, dropped, sites []string) {
 	owner := map[string]string{}
 	if c.PanelDomain != "" {
 		owner[c.PanelDomain] = "panel"
 	}
-	var dropped []string
 	taken := func(host, by string) bool {
 		if first, dup := owner[host]; dup {
 			dropped = append(dropped, fmt.Sprintf("%s (%s; kept for %s)", host, by, first))
@@ -191,14 +192,16 @@ func (c Config) withoutDuplicates() (Config, []string) {
 		}
 		routes = append(routes, r)
 	}
-	var sites []Site
+	var kept []Site
 	for _, s := range c.Sites {
-		if !taken(s.Host, "a project domain") {
-			sites = append(sites, s)
+		if taken(s.Host, "a project domain") {
+			sites = append(sites, s.Host)
+		} else {
+			kept = append(kept, s)
 		}
 	}
-	c.Routes, c.Sites = routes, sites
-	return c, dropped
+	c.Routes, c.Sites = routes, kept
+	return c, dropped, sites
 }
 
 func Build(c Config) ([]byte, error) {

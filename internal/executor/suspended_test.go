@@ -93,10 +93,8 @@ func TestSuspendedSwarm(t *testing.T) {
 			check("inspect service", err)
 			check("remove service", d.RemoveContainer(ctx, "swarm-db-test", true))
 			check("start service", d.StartContainer(ctx, "swarm-db-test"))
-			if reach == "daemon left the swarm" {
-				_, err = d.ListContainers(ctx)
-				check("list", err)
-			}
+			_, err = d.ListContainers(ctx)
+			check("list", err)
 			for _, spec := range []ContainerSpec{
 				{Name: "swarm-db-test", Kind: KindDatabase, Replicas: 1},
 				{Name: "db-test", Kind: KindDatabase},
