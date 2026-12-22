@@ -176,3 +176,40 @@ func TestImportDokploy(t *testing.T) {
 		t.Fatalf("third run = %v", apiApp)
 	}
 }
+
+// Like Git sources and S3, only an admin may aim the panel at the server's own network.
+func TestDokployImportNetworkAccess(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	calls := 0
+	e.srv.dokployHTTP = &http.Client{Transport: dokployRoundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		rec := httptest.NewRecorder()
+		_, _ = rec.WriteString("[]")
+		return rec.Result(), nil
+	})}
+	e.srv.lookupHost = func(_ context.Context, host string) ([]string, error) {
+		if host == "metadata.example.test" {
+			return []string{"169.254.169.254"}, nil
+		}
+		return []string{"203.0.113.7"}, nil
+	}
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	endpoint := "/api/projects/" + pid + "/import/dokploy"
+	in := func(url string) map[string]any { return map[string]any{"url": url, "api_key": "k", "dry_run": true} }
+	m := e.join("m@example.test", "maintainer")
+	for _, url := range []string{"http://127.0.0.1:3000", " http://[::1]:3000/", "http://10.0.0.5", "https://metadata.example.test"} {
+		m.must(403, "POST", endpoint, in(url))
+	}
+	if calls != 0 {
+		t.Errorf("%d requests were made", calls)
+	}
+	m.call("POST", endpoint, in("https://dokploy.example.test"))
+	if calls != 1 {
+		t.Errorf("a public address: %d requests, want 1", calls)
+	}
+	e.call("POST", endpoint, in("http://127.0.0.1:3000")) // the same-server migration in the docs
+	if calls != 2 {
+		t.Errorf("an owner on loopback: %d requests, want 2", calls)
+	}
+}

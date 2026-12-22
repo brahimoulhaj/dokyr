@@ -76,6 +76,8 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
 
 To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-name>"]`.
 If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`.
+Only an owner or admin can use a `url` inside the server's own network, such as
+`127.0.0.1`. Redirects are not followed, so give the final address.
 
 ### 2. Import workloads (stopped, no routes yet)
 

@@ -47,7 +47,12 @@ func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snap
 		client = &http.Client{Timeout: 30 * time.Second, Transport: tr}
 	}
 
-	c := &apiClient{baseURL: baseURL, apiKey: apiKey, http: client}
+	// Never follow a redirect: it could lead to an address the caller may not reach, and
+	// the API key would go there too.
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	c := &apiClient{baseURL: baseURL, apiKey: apiKey, http: &direct}
 	var projects []Project
 	if err := c.get(ctx, "/api/project.all", nil, &projects); err != nil {
 		return Snapshot{}, fmt.Errorf("fetch Dokploy projects: %w", err)
@@ -174,6 +179,9 @@ func (c *apiClient) get(ctx context.Context, endpoint string, q url.Values, dst 
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return fmt.Errorf("Dokploy rejected the API key (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("Dokploy redirected the request (HTTP %d); use the address it redirects to as the url", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := strings.TrimSpace(string(body))

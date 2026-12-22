@@ -332,9 +332,47 @@ type Recovery struct {
 	Failed   int // started too many times, or their app is gone
 }
 
+// removeInterrupted removes what an interrupted deployment had created. stopped is false
+// when something of it may still run: then the previous container must not start, since
+// both could write to the same volume. err says why its Swarm service was not removed.
+func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep store.Deployment) (stopped bool, err error) {
+	ex, main := s.opts.Executor, containerName(app.ID, dep.ID)
+	stopped = true
+	// A crash may precede recording the service name.
+	if s.opts.SwarmReplicas > 0 || (s.opts.Hybrid != nil && s.opts.Hybrid()) {
+		if err = ex.RemoveContainer(ctx, "swarm-"+main, true); err != nil {
+			s.opts.Log.Error("remove interrupted deployment service", "deployment", dep.ID, "error", err)
+			// The name is recorded before the start, and a service is created with no
+			// replicas: without that name it never ran.
+			stopped = !strings.HasPrefix(dep.ContainerName, "swarm-")
+		}
+	}
+	// By name, since the containers cannot be listed while Swarm is unavailable.
+	names := []string{main}
+	for _, p := range app.Processes {
+		names = append(names, processContainerName(app.ID, dep.ID, p.Name))
+	}
+	for _, name := range names {
+		if rmErr := ex.RemoveContainer(ctx, name, true); rmErr != nil {
+			s.opts.Log.Error("remove interrupted deployment container", "deployment", dep.ID, "container", name, "error", rmErr)
+			stopped = false
+		}
+	}
+	// Processes the app no longer lists.
+	s.eachProcess(ctx, app, dep.ID, "remove interrupted", func(c executor.Container) error {
+		return ex.RemoveContainer(ctx, c.ID, true)
+	})
+	return stopped, err
+}
+
 // failInterrupted ends a deployment that a restart interrupted and that cannot run again.
-func (s *Service) failInterrupted(ctx context.Context, app store.App, dep store.Deployment, logw *logWriter, msg string) error {
-	if app.Strategy() == store.StrategyRecreate {
+// stopped is what removeInterrupted returned.
+func (s *Service) failInterrupted(ctx context.Context, app store.App, dep store.Deployment, logw *logWriter, stopped bool, msg string) error {
+	if app.Strategy() == store.StrategyRecreate && !stopped {
+		if hasOld(app) {
+			msg += "; the previous container was not started, because the interrupted one may still run on the same volume"
+		}
+	} else if app.Strategy() == store.StrategyRecreate {
 		// It may have stopped the old container before the restart.
 		if _, err := s.restoreOld(ctx, app, logw); err != nil {
 			msg += fmt.Sprintf("; the previous container could not be started again: %v", err)
@@ -391,29 +429,26 @@ func (s *Service) Recover(ctx context.Context) (Recovery, error) {
 			r.Finished++
 			continue
 		}
+		stopped := true
 		if dep.Status == store.DeployRunning {
-			// A crash may precede recording the service name.
-			if s.opts.SwarmReplicas > 0 || (s.opts.Hybrid != nil && s.opts.Hybrid()) {
-				if err := s.opts.Executor.RemoveContainer(ctx, "swarm-"+containerName(app.ID, dep.ID), true); err != nil {
-					// Not fatal: the panel must start. The app's next deploy removes the service.
-					s.opts.Log.Error("remove interrupted deployment service", "deployment", dep.ID, "error", err)
-					if err := s.failInterrupted(ctx, app, dep, logw, fmt.Sprintf("interrupted: the panel restarted during this deployment and its service could not be removed: %v", err)); err != nil {
-						return r, err
-					}
-					r.Failed++
-					continue
+			var problem error
+			stopped, problem = s.removeInterrupted(ctx, app, dep)
+			if problem == nil && s.opts.SwarmError != nil {
+				// Started again now, it would be refused with the old container left stopped.
+				problem = s.opts.SwarmError()
+			}
+			if problem != nil {
+				// Not fatal: the panel must start. The app's next deploy removes what is left.
+				if err := s.failInterrupted(ctx, app, dep, logw, stopped, fmt.Sprintf("interrupted: the panel restarted during this deployment and it cannot start again: %v", problem)); err != nil {
+					return r, err
 				}
+				r.Failed++
+				continue
 			}
-			if err := s.opts.Executor.RemoveContainer(ctx, containerName(app.ID, dep.ID), true); err != nil {
-				s.opts.Log.Error("remove interrupted deployment container", "deployment", dep.ID, "error", err)
-			}
-			s.eachProcess(ctx, app, dep.ID, "remove interrupted", func(c executor.Container) error {
-				return s.opts.Executor.RemoveContainer(ctx, c.ID, true)
-			})
 		}
 		if dep.Attempts >= s.opts.MaxAttempts {
 			msg := fmt.Sprintf("interrupted: the panel restarted during this deployment %d times", dep.Attempts)
-			if err := s.failInterrupted(ctx, app, dep, logw, msg); err != nil {
+			if err := s.failInterrupted(ctx, app, dep, logw, stopped, msg); err != nil {
 				return r, err
 			}
 			r.Failed++

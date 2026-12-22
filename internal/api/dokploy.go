@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -102,6 +103,10 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 	} else {
 		if strings.TrimSpace(in.URL) == "" || strings.TrimSpace(in.APIKey) == "" {
 			invalid(w, "provide either url and api_key for a live Dokploy server, or snapshot")
+			return
+		}
+		// The panel would make the request from inside the server's own network.
+		if u, err := url.Parse(strings.TrimSpace(in.URL)); err == nil && u.Host != "" && !s.mayReach(w, r, u.Host) {
 			return
 		}
 		snap, err = dokploy.Fetch(ctx, in.URL, in.APIKey, dokploy.FetchOptions{

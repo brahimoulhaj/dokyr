@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"panel/internal/compose"
@@ -258,3 +259,21 @@ func TestConvertLegacyProjectAndAllDatabaseEngines(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A redirect must not carry the request, and the API key, to an address nobody checked.
+func TestFetchDoesNotFollowRedirects(t *testing.T) {
+	var reached atomic.Bool
+	inside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached.Store(true)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer inside.Close()
+	outside := httptest.NewServer(http.RedirectHandler(inside.URL, http.StatusFound))
+	defer outside.Close()
+	for _, client := range []*http.Client{nil, {}} {
+		_, err := Fetch(t.Context(), outside.URL, "key", FetchOptions{HTTPClient: client})
+		if err == nil || !strings.Contains(err.Error(), "redirected") || reached.Load() {
+			t.Errorf("err = %v, redirect followed = %v", err, reached.Load())
+		}
+	}
+}

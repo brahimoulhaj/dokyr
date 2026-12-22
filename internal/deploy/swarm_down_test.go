@@ -80,3 +80,60 @@ func TestRecoverWhileSwarmIsDown(t *testing.T) {
 		t.Error("the app stayed locked")
 	}
 }
+
+// Two containers must never write to one volume: the previous one starts again only when
+// nothing of the interrupted deployment can still run.
+func TestRecoverRestoresOnlyAfterCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		service  bool // the interrupted deployment had started a Swarm service
+		removes  bool // Docker still removes services, as with a second manager
+		restored bool
+	}{
+		{"standalone", false, false, true},
+		{"service that may run", true, false, false},
+		{"service removed", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t), context.Background()
+			e.useVolume()
+			old := e.deploy()
+			dep := e.leftOpen(e.app, 1, !tc.service)
+			name := containerName(e.app.ID, dep.ID)
+			if tc.service {
+				name = "swarm-" + name
+				if err := e.st.SetDeploymentContainer(ctx, dep.ID, name, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The crash: old stopped, new started, traffic not switched.
+			if err := e.ex.StopContainer(ctx, old.ContainerName, 0); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.service {
+				if err := e.ex.StartContainer(ctx, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tc.removes {
+				e.svc.opts.Executor = downSwarm{e.ex}
+			}
+			e.svc.opts.Hybrid = func() bool { return true }
+			e.svc.opts.SwarmError = func() error { return errSwarmDown }
+			if r, err := e.svc.Recover(ctx); err != nil || r.Failed != 1 || r.Resumed != 0 {
+				t.Fatalf("Recover = %+v, %v", r, err)
+			}
+			if _, err := e.ex.InspectContainer(ctx, name); !errors.Is(err, executor.ErrNotFound) {
+				t.Errorf("the interrupted container is still there: %v", err)
+			}
+			c, err := e.ex.InspectContainer(ctx, old.ContainerName)
+			if err != nil || c.Running != tc.restored {
+				t.Errorf("previous container running = %v, want %v (%v)", c.Running, tc.restored, err)
+			}
+			got, _ := e.st.GetDeployment(ctx, dep.ID)
+			if got.Status != store.DeployFailed || strings.Contains(got.Error, "was not started") == tc.restored {
+				t.Errorf("deployment = %s: %s", got.Status, got.Error)
+			}
+		})
+	}
+}
