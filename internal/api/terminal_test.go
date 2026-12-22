@@ -229,14 +229,14 @@ func TestHostTerminalIdle(t *testing.T) {
 
 	// Two "minutes" (400 ms here) without input close the shell, whatever it prints.
 	ws, process := open()
-	go func() {
+	go func(process net.Conn) { // its own copy: process is reused below
 		for range 20 {
 			if _, err := process.Write([]byte(".")); err != nil {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-	}()
+	}(process)
 	start := time.Now()
 	for {
 		_, _, err := ws.ReadMessage()
