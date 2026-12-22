@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.57.0',
+    date: '2026-12-22',
+    changes: {
+      en: [
+        'Move from Dokploy on the same server through the API: import projects, apps, databases and domains, and keep using the existing volumes. The migration guide in the docs covers the switch and the way back.',
+        'The panel now starts when Docker Swarm is unavailable. Settings → Servers shows the reason, and containers, the proxy and public database ports reconnect by themselves once Swarm is back.',
+        'A hostname used twice no longer blocks routing changes for the other apps. For apps with volumes, the previous container starts again only once the new one has stopped.',
+      ],
+      fr: [
+        'Quittez Dokploy sur le même serveur grâce à l’API : importez projets, applications, bases de données et domaines, en gardant les volumes existants. Le guide de migration de la documentation décrit la bascule et le retour en arrière.',
+        'Le panneau démarre désormais même si Docker Swarm est indisponible. Paramètres → Serveurs en affiche la raison, et les conteneurs, le proxy et les ports publics des bases se reconnectent d’eux-mêmes au retour de Swarm.',
+        'Un nom d’hôte utilisé deux fois ne bloque plus les changements de routage des autres applications. Pour les applications avec volumes, l’ancien conteneur ne redémarre qu’une fois le nouveau arrêté.',
+      ],
+      ar: [
+        'انتقل من Dokploy على الخادم نفسه عبر واجهة API: استورد المشاريع والتطبيقات وقواعد البيانات والنطاقات مع الاحتفاظ بوحدات التخزين الحالية. يشرح دليل الترحيل في الوثائق خطوات التحويل والرجوع عنه.',
+        'تعمل لوحة التحكم الآن حتى عندما لا يكون Docker Swarm متاحًا. يظهر السبب في الإعدادات → الخوادم، وتعود الحاويات والوكيل والمنافذ العامة لقواعد البيانات إلى الاتصال تلقائيًا عند عودة Swarm.',
+        'لم يعد اسم المضيف المستخدم مرتين يمنع تغييرات التوجيه للتطبيقات الأخرى. وفي التطبيقات ذات وحدات التخزين، لا تعمل الحاوية السابقة من جديد إلا بعد توقف الحاوية الجديدة.',
+      ],
+      es: [
+        'Pasa de Dokploy a Dokyr en el mismo servidor mediante la API: importa proyectos, aplicaciones, bases de datos y dominios, y sigue usando los volúmenes existentes. La guía de migración de la documentación explica el cambio y la vuelta atrás.',
+        'El panel ahora arranca aunque Docker Swarm no esté disponible. Ajustes → Servidores muestra el motivo, y los contenedores, el proxy y los puertos públicos de las bases de datos se reconectan solos cuando Swarm vuelve.',
+        'Un nombre de host usado dos veces ya no bloquea los cambios de enrutamiento de las demás aplicaciones. En las aplicaciones con volúmenes, el contenedor anterior solo vuelve a arrancar cuando el nuevo se ha detenido.',
+      ],
+    },
+  },
+  {
     version: '0.56.0',
     date: '2026-12-20',
     changes: {
