@@ -506,7 +506,30 @@ func (d *Docker) InspectContainer(ctx context.Context, id string) (Container, er
 	return c, nil
 }
 
+// ListContainers returns the managed containers of this server and the Swarm services.
 func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
+	out, err := d.ListLocalContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c := d.cluster(); c.manager != "" || c.err != nil {
+		services, err := d.services(ctx, "")
+		if err != nil {
+			return nil, d.serviceError(err)
+		}
+		if c.err != nil && len(services) == 0 {
+			// A Swarm made anew on this server answers, and knows none of our services.
+			return nil, fmt.Errorf("%w (no service found)", c.err)
+		}
+		out = append(out, services...)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ListLocalContainers returns the managed containers without the Swarm services, so it
+// works while Swarm is unavailable.
+func (d *Docker) ListLocalContainers(ctx context.Context) ([]Container, error) {
 	res, err := d.cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: make(client.Filters).Add("label", d.labelManaged()+"=true"),
@@ -537,17 +560,6 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 			}
 		}
 		out = append(out, c)
-	}
-	if c := d.cluster(); c.manager != "" || c.err != nil {
-		services, err := d.services(ctx, "")
-		if err != nil {
-			return nil, d.serviceError(err)
-		}
-		if c.err != nil && len(services) == 0 {
-			// A Swarm made anew on this server answers, and knows none of our services.
-			return nil, fmt.Errorf("%w (no service found)", c.err)
-		}
-		out = append(out, services...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

@@ -28,6 +28,21 @@ func (d downSwarm) InspectContainer(context.Context, string) (executor.Container
 	return executor.Container{}, errSwarmDown
 }
 
+func (d downSwarm) ListContainers(context.Context) ([]executor.Container, error) {
+	return nil, errSwarmDown
+}
+
+func (d downSwarm) ListLocalContainers(ctx context.Context) ([]executor.Container, error) {
+	return d.Fake.ListContainers(ctx)
+}
+
+// blindSwarm cannot list plain containers either.
+type blindSwarm struct{ downSwarm }
+
+func (blindSwarm) ListLocalContainers(context.Context) ([]executor.Container, error) {
+	return nil, errors.New("docker is busy")
+}
+
 func TestDeployWhileSwarmIsDown(t *testing.T) {
 	e, ctx := newEnv(t), context.Background()
 	live := e.deploy()
@@ -154,5 +169,49 @@ func TestDeployWarnsAboutUnservedHostname(t *testing.T) {
 	log := e.log(dep)
 	if dep.Status != store.DeploySucceeded || !strings.Contains(log, "taken.example.test is not served") || strings.Contains(log, "free.example.test is not") {
 		t.Errorf("%s:\n%s", dep.Status, log)
+	}
+}
+
+// A process taken out of the app's settings during the deployment still writes to the
+// volume: the previous container waits until it is gone.
+func TestRecoverRemovesProcessesNoLongerListed(t *testing.T) {
+	for _, blind := range []bool{false, true} {
+		e, ctx := newEnv(t), context.Background()
+		e.useVolume()
+		old := e.deploy()
+		dep := e.leftOpen(e.app, 1, true)
+		process := processContainerName(e.app.ID, dep.ID, "worker") // e.app has no processes
+		id, err := e.ex.CreateContainer(ctx, executor.ContainerSpec{Name: process, Image: e.app.Image, Kind: executor.KindApp, ResourceID: e.app.ID,
+			Labels: map[string]string{labelDeployment: dep.ID, labelProcess: "worker"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.ex.StopContainer(ctx, old.ContainerName, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.ex.StartContainer(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		e.svc.opts.Executor = downSwarm{e.ex}
+		if blind {
+			e.svc.opts.Executor = blindSwarm{downSwarm{e.ex}}
+		}
+		e.svc.opts.Hybrid = func() bool { return true }
+		e.svc.opts.SwarmError = func() error { return errSwarmDown }
+		if r, err := e.svc.Recover(ctx); err != nil || r.Failed != 1 {
+			t.Fatalf("Recover = %+v, %v", r, err)
+		}
+		_, err = e.ex.InspectContainer(ctx, process)
+		if left := err == nil; left != blind {
+			t.Errorf("blind %v: process left = %v (%v)", blind, left, err)
+		}
+		c, err := e.ex.InspectContainer(ctx, old.ContainerName)
+		if err != nil || c.Running == blind {
+			t.Errorf("blind %v: previous container running = %v (%v)", blind, c.Running, err)
+		}
+		got, _ := e.st.GetDeployment(ctx, dep.ID)
+		if strings.Contains(got.Error, "was not started") != blind {
+			t.Errorf("blind %v: %s", blind, got.Error)
+		}
 	}
 }

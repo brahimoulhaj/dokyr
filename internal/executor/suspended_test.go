@@ -95,6 +95,9 @@ func TestSuspendedSwarm(t *testing.T) {
 			check("start service", d.StartContainer(ctx, "swarm-db-test"))
 			_, err = d.ListContainers(ctx)
 			check("list", err)
+			if _, err := d.ListLocalContainers(ctx); err != nil {
+				t.Errorf("hybrid %v, %s: list local = %v", hybrid, reach, err)
+			}
 			for _, spec := range []ContainerSpec{
 				{Name: "swarm-db-test", Kind: KindDatabase, Replicas: 1},
 				{Name: "db-test", Kind: KindDatabase},

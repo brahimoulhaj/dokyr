@@ -347,21 +347,16 @@ func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep stor
 			stopped = !strings.HasPrefix(dep.ContainerName, "swarm-")
 		}
 	}
-	// By name, since the containers cannot be listed while Swarm is unavailable.
-	names := []string{main}
-	for _, p := range app.Processes {
-		names = append(names, processContainerName(app.ID, dep.ID, p.Name))
+	if rmErr := ex.RemoveContainer(ctx, main, true); rmErr != nil {
+		s.opts.Log.Error("remove interrupted deployment container", "deployment", dep.ID, "error", rmErr)
+		stopped = false
 	}
-	for _, name := range names {
-		if rmErr := ex.RemoveContainer(ctx, name, true); rmErr != nil {
-			s.opts.Log.Error("remove interrupted deployment container", "deployment", dep.ID, "container", name, "error", rmErr)
-			stopped = false
-		}
-	}
-	// Processes the app no longer lists.
-	s.eachProcess(ctx, app, dep.ID, "remove interrupted", func(c executor.Container) error {
+	// As Docker lists them: the app's settings may no longer name one that still runs.
+	if !s.eachProcess(ctx, app, dep.ID, "remove interrupted", func(c executor.Container) error {
 		return ex.RemoveContainer(ctx, c.ID, true)
-	})
+	}) {
+		stopped = false
+	}
 	return stopped, err
 }
 
