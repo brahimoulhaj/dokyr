@@ -145,9 +145,9 @@ func (s *Server) handleImportCompose(w http.ResponseWriter, r *http.Request) {
 }
 
 // message is the error the handler wrote, or fallback when there is none to read.
-func (w *problemWriter) message(fallback string) string {
+func (p *problemWriter) message(fallback string) string {
 	var body errorBody
-	if json.Unmarshal([]byte(w.body.String()), &body) == nil && body.Error.Message != "" {
+	if json.Unmarshal([]byte(p.body.String()), &body) == nil && body.Error.Message != "" {
 		return body.Error.Message
 	}
 	return fallback

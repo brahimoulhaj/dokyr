@@ -74,44 +74,44 @@ type Environment struct {
 
 // Application is a Dokploy application from GET /api/application.one.
 type Application struct {
-	ApplicationID    string     `json:"applicationId"`
-	Name             string     `json:"name"`
-	AppName          string     `json:"appName"`
-	Description      string     `json:"description,omitempty"`
-	Env              string     `json:"env,omitempty"`
-	SourceType       string     `json:"sourceType"` // docker, git, github, gitlab, bitbucket, gitea, drop
-	BuildType        string     `json:"buildType"`  // dockerfile, nixpacks, railpack, heroku_buildpacks, paketo_buildpacks, static
-	DockerImage      string     `json:"dockerImage,omitempty"`
-	RegistryURL      string     `json:"registryUrl,omitempty"`
-	Username         string     `json:"username,omitempty"`
-	CustomGitURL     string     `json:"customGitUrl,omitempty"`
-	CustomGitBranch  string     `json:"customGitBranch,omitempty"`
-	CustomGitBuildPath string   `json:"customGitBuildPath,omitempty"`
-	Repository       string     `json:"repository,omitempty"`
-	Owner            string     `json:"owner,omitempty"`
-	Branch           string     `json:"branch,omitempty"`
-	GitlabRepository string     `json:"gitlabRepository,omitempty"`
-	GitlabOwner      string     `json:"gitlabOwner,omitempty"`
-	GitlabBranch     string     `json:"gitlabBranch,omitempty"`
-	GitlabPathNamespace string  `json:"gitlabPathNamespace,omitempty"`
-	BitbucketRepository string  `json:"bitbucketRepository,omitempty"`
-	BitbucketOwner   string     `json:"bitbucketOwner,omitempty"`
-	BitbucketBranch  string     `json:"bitbucketBranch,omitempty"`
-	GiteaRepository  string     `json:"giteaRepository,omitempty"`
-	GiteaOwner       string     `json:"giteaOwner,omitempty"`
-	GiteaBranch      string     `json:"giteaBranch,omitempty"`
-	BuildPath        string     `json:"buildPath,omitempty"`
-	Dockerfile       string     `json:"dockerfile,omitempty"`
-	PublishDirectory string     `json:"publishDirectory,omitempty"`
-	IsStaticSpa      bool       `json:"isStaticSpa,omitempty"`
-	Command          string     `json:"command,omitempty"`
-	MemoryLimit      FlexNumber `json:"memoryLimit,omitempty"`
-	CPULimit         FlexNumber `json:"cpuLimit,omitempty"`
-	WatchPaths       []string   `json:"watchPaths,omitempty"`
-	Mounts           []Mount    `json:"mounts,omitempty"`
-	Ports            []Port     `json:"ports,omitempty"`
-	Domains          []Domain   `json:"domains,omitempty"`
-	Redirects        []Redirect `json:"redirects,omitempty"`
+	ApplicationID       string     `json:"applicationId"`
+	Name                string     `json:"name"`
+	AppName             string     `json:"appName"`
+	Description         string     `json:"description,omitempty"`
+	Env                 string     `json:"env,omitempty"`
+	SourceType          string     `json:"sourceType"` // docker, git, github, gitlab, bitbucket, gitea, drop
+	BuildType           string     `json:"buildType"`  // dockerfile, nixpacks, railpack, heroku_buildpacks, paketo_buildpacks, static
+	DockerImage         string     `json:"dockerImage,omitempty"`
+	RegistryURL         string     `json:"registryUrl,omitempty"`
+	Username            string     `json:"username,omitempty"`
+	CustomGitURL        string     `json:"customGitUrl,omitempty"`
+	CustomGitBranch     string     `json:"customGitBranch,omitempty"`
+	CustomGitBuildPath  string     `json:"customGitBuildPath,omitempty"`
+	Repository          string     `json:"repository,omitempty"`
+	Owner               string     `json:"owner,omitempty"`
+	Branch              string     `json:"branch,omitempty"`
+	GitlabRepository    string     `json:"gitlabRepository,omitempty"`
+	GitlabOwner         string     `json:"gitlabOwner,omitempty"`
+	GitlabBranch        string     `json:"gitlabBranch,omitempty"`
+	GitlabPathNamespace string     `json:"gitlabPathNamespace,omitempty"`
+	BitbucketRepository string     `json:"bitbucketRepository,omitempty"`
+	BitbucketOwner      string     `json:"bitbucketOwner,omitempty"`
+	BitbucketBranch     string     `json:"bitbucketBranch,omitempty"`
+	GiteaRepository     string     `json:"giteaRepository,omitempty"`
+	GiteaOwner          string     `json:"giteaOwner,omitempty"`
+	GiteaBranch         string     `json:"giteaBranch,omitempty"`
+	BuildPath           string     `json:"buildPath,omitempty"`
+	Dockerfile          string     `json:"dockerfile,omitempty"`
+	PublishDirectory    string     `json:"publishDirectory,omitempty"`
+	IsStaticSpa         bool       `json:"isStaticSpa,omitempty"`
+	Command             string     `json:"command,omitempty"`
+	MemoryLimit         FlexNumber `json:"memoryLimit,omitempty"`
+	CPULimit            FlexNumber `json:"cpuLimit,omitempty"`
+	WatchPaths          []string   `json:"watchPaths,omitempty"`
+	Mounts              []Mount    `json:"mounts,omitempty"`
+	Ports               []Port     `json:"ports,omitempty"`
+	Domains             []Domain   `json:"domains,omitempty"`
+	Redirects           []Redirect `json:"redirects,omitempty"`
 }
 
 // Database is a Dokploy managed database (postgres, mysql, mariadb, mongo, redis).
