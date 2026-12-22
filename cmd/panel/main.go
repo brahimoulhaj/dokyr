@@ -303,20 +303,6 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		px.Supervise(ctx, 30*time.Second)
 	}()
-	if ex.SwarmError() != nil {
-		go func() {
-			<-proxyReady
-			retrySwarm(ctx, 30*time.Second, connectSwarm, func(err error) {
-				ex.SuspendSwarm(!cfg.Swarm, err)
-			}, log)
-			if ctx.Err() != nil {
-				return
-			}
-			log.Info("swarm is back; deployments can run again")
-			repairNetworks(ctx, 30*time.Second, ex, px, log)
-		}()
-	}
-
 	go func() { // drop expired sessions hourly
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
@@ -428,6 +414,19 @@ func serve(ctx context.Context, cfg config.Config) error {
 	configurePublicPorts(databases, cfg, log)
 	if err := databases.Recover(ctx); err != nil {
 		return err
+	}
+	if ex.SwarmError() != nil {
+		go func() {
+			<-proxyReady
+			retrySwarm(ctx, 30*time.Second, connectSwarm, func(err error) {
+				ex.SuspendSwarm(!cfg.Swarm, err)
+			}, log)
+			if ctx.Err() != nil {
+				return
+			}
+			log.Info("swarm is back; deployments can run again")
+			repairNetworks(ctx, 30*time.Second, ex, databases, px, log)
+		}()
 	}
 	schedulerCtx, stopBackupScheduler := context.WithCancel(ctx)
 	defer stopBackupScheduler()
@@ -600,6 +599,8 @@ func swarmConnector(cfg config.Config, ex *executor.Docker) func(context.Context
 func repairNetworks(ctx context.Context, interval time.Duration, ex interface {
 	ReattachOverlay(context.Context) error
 	SetSwarmRepair(error)
+}, databases interface {
+	Reconcile(context.Context) error
 }, px interface {
 	Start(context.Context) error
 	StartError() error
@@ -609,6 +610,7 @@ func repairNetworks(ctx context.Context, interval time.Duration, ex interface {
 		if err != nil {
 			err = fmt.Errorf("reconnect containers: %w", err)
 		}
+		err = errors.Join(err, databases.Reconcile(ctx))
 		if err = errors.Join(err, proxy()); ctx.Err() == nil {
 			ex.SetSwarmRepair(err)
 		}

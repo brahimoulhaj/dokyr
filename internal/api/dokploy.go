@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
@@ -115,11 +116,17 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			invalid(w, "a public http:// address would send the API key unencrypted; use https://, or set insecure_tls to accept that")
 			return
 		}
-		snap, err = dokploy.Fetch(ctx, in.URL, in.APIKey, dokploy.FetchOptions{
-			ProjectIDs:  in.ProjectIDs,
-			InsecureTLS: in.InsecureTLS,
-			HTTPClient:  s.dokployHTTP,
-		})
+		opts := dokploy.FetchOptions{ProjectIDs: in.ProjectIDs, InsecureTLS: in.InsecureTLS, HTTPClient: s.dokployHTTP}
+		if !isAdmin(userFrom(ctx)) {
+			// The name may resolve to another address now than it did for mayReach.
+			opts.AllowAddr = func(a netip.Addr) error {
+				if internalAddr(a) {
+					return errors.New("refusing to connect to an address inside the server's own network")
+				}
+				return nil
+			}
+		}
+		snap, err = dokploy.Fetch(ctx, in.URL, in.APIKey, opts)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "dokploy_error", err.Error())
 			return
@@ -305,6 +312,18 @@ func (s *Server) sendsKeyInClear(ctx context.Context, rawURL string) bool {
 	return false
 }
 
+// otherTeamsHost says why host is not this team's to route, "" when it is.
+func (s *Server) otherTeamsHost(ctx context.Context, host string) string {
+	org, err := s.store.OrgOf(ctx, store.KindHost, host)
+	switch {
+	case errors.Is(err, store.ErrNotFound), err == nil && org == store.OrgFrom(ctx):
+		return ""
+	case err != nil:
+		return "could not check who uses this hostname"
+	}
+	return "another team uses this hostname"
+}
+
 func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (status, msg string) {
 	ctx := r.Context()
 	// As validRoute stores them: the checks below must see the same hostname and path.
@@ -312,6 +331,10 @@ func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (
 	p, ok := store.NormalizePath(rt.Path)
 	if !ok {
 		return "skipped", "not a path the panel can route"
+	}
+	// First: what follows names the app or the target the hostname has now.
+	if msg := s.otherTeamsHost(ctx, host); msg != "" {
+		return "skipped", msg
 	}
 	routes, err := s.store.HostRoutes(ctx, host)
 	if err != nil {
@@ -324,13 +347,6 @@ func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (
 			}
 			return "skipped", "already routed to " + existing.AppName
 		}
-	}
-	if org, err := s.store.OrgOf(ctx, store.KindHost, host); err == nil {
-		if org != store.OrgFrom(ctx) {
-			return "skipped", "another team uses this hostname"
-		}
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "skipped", "could not check who uses this hostname"
 	}
 	in := routeInput{
 		Hostname:    host,
@@ -363,6 +379,9 @@ func (s *Server) dokployRedirect(r *http.Request, rd dokploy.HostRedirect) (stat
 	}
 	if host == target {
 		return "skipped", "hostname cannot redirect to itself"
+	}
+	if msg := s.otherTeamsHost(ctx, host); msg != "" {
+		return "skipped", msg
 	}
 	if existing, err := s.store.HostRedirect(ctx, host); err == nil {
 		if existing.Target == target {

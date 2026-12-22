@@ -98,6 +98,8 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
 ```
 
 To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-name>"]`.
+Pass the same list in every later import call too, the one for the routes included: a call
+without it imports the missing projects.
 If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`. A public
 `http://` address needs it too, since it sends the API key unencrypted. Only an owner or
 admin can use a `url` inside the server's own network, such as `http://dokploy:3000`.
@@ -122,7 +124,9 @@ Keep `dokyr-import.json`: it has the ID of each app in Dokyr, needed for a rollb
 its `service`, the Dokploy Docker Swarm service to stop at cutover.
 
 Dokyr remembers which Dokploy resource each app came from. Importing again finds the same
-app, also when you renamed it, and never takes another app that only has the same name.
+app, also when you renamed it, and never takes another app that only has the same name. For
+this, each application and database of an exported `snapshot` needs its Dokploy ID or its
+`appName`; a snapshot without them is refused.
 
 ## Stage 2 — Cutover from Traefik to Caddy
 
@@ -155,7 +159,7 @@ app, also when you renamed it, and never takes another app that only has the sam
    for each service:
 
    ```sh
-   docker ps --filter label=com.docker.swarm.service.name=<service-1>
+   docker ps -q --filter label=com.docker.swarm.service.name=<service-1>
    ```
 
    - A service recorded as `global` cannot be scaled. Stop it with
@@ -177,7 +181,8 @@ app, also when you renamed it, and never takes another app that only has the sam
    docker network connect dokploy-network dokyr
    ```
 
-4. **Apply routes and redirects** (idempotent — existing apps are untouched):
+4. **Apply routes and redirects** (idempotent — existing apps are untouched). If you
+   imported only some projects, add the same `project_ids` here:
 
    ```sh
    curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokploy" \
@@ -206,7 +211,16 @@ If anything goes wrong during cutover, stop Dokyr's side completely before you s
 Dokploy's. Two databases running on one volume can destroy its data. Your apps and Dokyr's
 proxy are containers of their own: `docker compose down` stops only the panel.
 
-1. **Stop the imported apps in Dokyr:**
+1. **Wait for running deployments, then stop the imported apps in Dokyr.** An app cannot
+   be stopped while it deploys. Cancel its deployment in the panel, or wait; run this until
+   it prints nothing, and start no other deployment (a Git push can start one too):
+
+   ```sh
+   curl -sS -H "Authorization: Bearer ${DOKYR_TOKEN}" \
+     "http://127.0.0.1:8080/api/deployments/active" | jq -r '.[] | "\(.app_name) \(.status)"'
+   ```
+
+   Then stop the apps:
 
    ```sh
    for id in $(jq -r '.apps[].id' dokyr-import.json); do
@@ -217,17 +231,7 @@ proxy are containers of their own: `docker compose down` stops only the panel.
 
    An app you never deployed answers with an error; that is fine.
 
-2. **Check that none still runs.** Run this until every line says `exited`, `none` or
-   `missing`. Do not go on while one says anything else:
-
-   ```sh
-   for id in $(jq -r '.apps[].id' dokyr-import.json); do
-     curl -sS -H "Authorization: Bearer ${DOKYR_TOKEN}" \
-       "http://127.0.0.1:8080/api/apps/$id" | jq -r '"\(.name) \(.runtime_state)"'
-   done
-   ```
-
-3. **Stop the panel, then its proxy**, in this order: a running panel starts its proxy
+2. **Stop the panel, then its proxy**, in this order: a running panel starts its proxy
    again. The `sed` command puts the proxy back on its first ports for the next time you
    start the panel:
 
@@ -237,6 +241,25 @@ proxy are containers of their own: `docker compose down` stops only the panel.
    sed -i -e 's/^DOKYR_PROXY_HTTP_PORT=.*/DOKYR_PROXY_HTTP_PORT=8880/' \
      -e 's/^DOKYR_PROXY_HTTPS_PORT=.*/DOKYR_PROXY_HTTPS_PORT=8443/' /var/lib/dokyr/panel.env
    ```
+
+3. **Check that nothing of the imported apps still runs.** Do this now that the panel is
+   stopped, since no deployment can start any more. It lists every container of each app,
+   extra processes included, and the Swarm services of apps that run as one:
+
+   ```sh
+   for id in $(jq -r '.apps[].id' dokyr-import.json); do
+     docker ps --filter "label=dokyr.resource=$id" --format 'container {{.Names}} {{.Status}}'
+     docker service ls --filter "label=dokyr.resource=$id" --format '{{.Name}} {{.Replicas}}' |
+       while read -r service replicas; do
+         case "$replicas" in 0/0*) ;; *) echo "service $service $replicas" ;; esac
+         docker ps --filter "label=com.docker.swarm.service.name=$service" --format 'container {{.Names}} {{.Status}}'
+       done
+   done
+   ```
+
+   This must print nothing. Stop what it lists with `docker stop <container>` or
+   `docker service scale <service>=0`, then run it again. Do not go on while it prints
+   anything.
 
 4. **Start Dokploy's Traefik and services** with the replicas you recorded:
 

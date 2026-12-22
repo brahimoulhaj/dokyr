@@ -124,9 +124,9 @@ func TestProxySourceMailHostFirst(t *testing.T) {
 }
 
 type repairFakes struct {
-	overlay, proxy []error // results of each attempt; none left: success
-	starts         int
-	states         []string
+	overlay, databases, proxy []error // results of each attempt; none left: success
+	starts                    int
+	states                    []string
 }
 
 func next(list *[]error) error {
@@ -139,6 +139,7 @@ func next(list *[]error) error {
 }
 
 func (f *repairFakes) ReattachOverlay(context.Context) error { return next(&f.overlay) }
+func (f *repairFakes) Reconcile(context.Context) error       { return next(&f.databases) }
 func (f *repairFakes) Start(context.Context) error           { f.starts++; return next(&f.proxy) }
 func (f *repairFakes) StartError() error                     { return next(&f.proxy) }
 func (f *repairFakes) SetSwarmRepair(err error) {
@@ -152,18 +153,19 @@ func (f *repairFakes) SetSwarmRepair(err error) {
 // The warning in Settings goes only when both the containers and the proxy are back.
 func TestRepairNetworks(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	web, net := errors.New("web"), errors.New("net")
+	web, db, net := errors.New("web"), errors.New("db"), errors.New("net")
 	for _, tc := range []struct {
-		overlay, proxy []error
-		want           string
+		overlay, databases, proxy []error
+		want                      string
 	}{
-		{nil, nil, ""},
-		{[]error{web, web}, nil, "reconnect containers: web,reconnect containers: web,"},
-		{nil, []error{net, net}, "net,net,"},
-		{[]error{web}, []error{net, net}, "reconnect containers: web+net,net,"},
+		{nil, nil, nil, ""},
+		{[]error{web, web}, nil, nil, "reconnect containers: web,reconnect containers: web,"},
+		{nil, nil, []error{net, net}, "net,net,"},
+		{nil, []error{db, db}, nil, "db,db,"},
+		{[]error{web}, nil, []error{net, net}, "reconnect containers: web+net,net,"},
 	} {
-		f := &repairFakes{overlay: tc.overlay, proxy: tc.proxy}
-		repairNetworks(t.Context(), time.Millisecond, f, f, log)
+		f := &repairFakes{overlay: tc.overlay, databases: tc.databases, proxy: tc.proxy}
+		repairNetworks(t.Context(), time.Millisecond, f, f, f, log)
 		if got := strings.Join(f.states, ","); got != tc.want || f.starts != 1 {
 			t.Errorf("states %q after %d starts, want %q", got, f.starts, tc.want)
 		}
@@ -172,7 +174,7 @@ func TestRepairNetworks(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	f := &repairFakes{overlay: []error{ctx.Err()}}
-	repairNetworks(ctx, time.Millisecond, f, f, log)
+	repairNetworks(ctx, time.Millisecond, f, f, f, log)
 	if len(f.states) != 0 {
 		t.Errorf("a shutdown changed the state: %q", f.states)
 	}

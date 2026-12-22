@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -18,6 +21,9 @@ type FetchOptions struct {
 	ProjectIDs  []string     // optional filter by projectId or project name
 	InsecureTLS bool         // allow self-signed TLS certificates on local/private Dokploy
 	HTTPClient  *http.Client // optional custom client (used in tests)
+	// AllowAddr, when set, refuses each address a connection is about to be made to. It
+	// sees the address itself, so a name cannot resolve to another one in between.
+	AllowAddr func(netip.Addr) error
 }
 
 const maxResponseBytes = 8 << 20
@@ -43,6 +49,16 @@ func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snap
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		if opts.InsecureTLS {
 			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // user-requested for local/self-signed Dokploy
+		}
+		if opts.AllowAddr != nil {
+			tr.Proxy = nil // the address dialled would be the proxy's
+			tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+				to, err := netip.ParseAddrPort(address)
+				if err != nil {
+					return err
+				}
+				return opts.AllowAddr(to.Addr())
+			}}).DialContext
 		}
 		client = &http.Client{Timeout: 30 * time.Second, Transport: tr}
 	}

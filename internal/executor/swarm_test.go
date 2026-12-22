@@ -37,6 +37,7 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 	service.Version.Index = 7
 	removed := false
 	networkReady := false
+	stopping := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
@@ -77,6 +78,13 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 			}
 			created = true
 			enc.Encode(map[string]string{"Id": target})
+		case strings.HasSuffix(path, "/tasks") && *service.Spec.Mode.Replicated.Replicas == 0:
+			// The service counts no running task any more, but one is still ending.
+			if stopping++; stopping == 1 {
+				w.Write([]byte(`[{"DesiredState":"shutdown","Status":{"State":"starting"}}]`))
+				return
+			}
+			w.Write([]byte(`[{"DesiredState":"shutdown","Status":{"State":"shutdown"}}]`))
 		case strings.HasSuffix(path, "/tasks"):
 			w.Write([]byte(strings.ReplaceAll(`[
  {"DesiredState":"running","Status":{"State":"running"},"NetworksAttachments":[{"Network":{"ID":"overlay-id"},"Addresses":["10.0.0.3/24"]}]},
@@ -167,6 +175,9 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 		if err != nil || c.Running != start || start && int(*service.Spec.Mode.Replicated.Replicas) != n {
 			t.Fatalf("state %+v: %v", c, err)
 		}
+	}
+	if stopping != 2 {
+		t.Errorf("the stop looked at the tasks %d times, want 2: it must wait for the last one", stopping)
 	}
 	if !database {
 		targets, err := d.ProbeTargets(ctx, id)

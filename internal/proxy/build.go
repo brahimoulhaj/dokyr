@@ -157,8 +157,8 @@ func (c Config) toPanel() object {
 // earlier already answers on them, and says which. One bad row in the database must cost
 // that hostname only: refusing the whole configuration would freeze the routing of every
 // app. The panel's domain comes first, then the built-in services, then the sites.
-// sites are the hostnames whose site is dropped: the project routes stored for them are
-// not served.
+// sites are the hostnames whose site with routes is dropped: the project routes stored for
+// them are not served.
 func (c Config) withoutDuplicates() (_ Config, dropped, sites []string) {
 	owner := map[string]string{}
 	if c.PanelDomain != "" {
@@ -195,7 +195,9 @@ func (c Config) withoutDuplicates() (_ Config, dropped, sites []string) {
 	var kept []Site
 	for _, s := range c.Sites {
 		if taken(s.Host, "a project domain") {
-			sites = append(sites, s.Host)
+			if s.RedirectTo == "" { // dropping a redirect leaves the hostname's routes served
+				sites = append(sites, s.Host)
+			}
 		} else {
 			kept = append(kept, s)
 		}

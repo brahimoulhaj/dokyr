@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"panel/internal/executor"
 	"panel/internal/executor/executortest"
@@ -34,6 +35,16 @@ func (d downSwarm) ListContainers(context.Context) ([]executor.Container, error)
 
 func (d downSwarm) ListLocalContainers(ctx context.Context) ([]executor.Container, error) {
 	return d.Fake.ListContainers(ctx)
+}
+
+// slowSwarm removes a service, but cannot confirm that its containers stopped.
+type slowSwarm struct{ *executortest.Fake }
+
+func (s slowSwarm) StopContainer(ctx context.Context, id string, grace time.Duration) error {
+	if strings.HasPrefix(id, "swarm-") {
+		return errors.New("waiting for it to reach 0 replicas")
+	}
+	return s.Fake.StopContainer(ctx, id, grace)
 }
 
 // blindSwarm cannot list plain containers either.
@@ -103,11 +114,13 @@ func TestRecoverRestoresOnlyAfterCleanup(t *testing.T) {
 		name     string
 		service  bool // the interrupted deployment had started a Swarm service
 		removes  bool // Docker still removes services, as with a second manager
+		stops    bool // and confirms that they stopped
 		restored bool
 	}{
-		{"standalone", false, false, true},
-		{"service that may run", true, false, false},
-		{"service removed", true, true, true},
+		{"standalone", false, false, false, true},
+		{"service that may run", true, false, false, false},
+		{"service removed, still stopping", true, true, false, false},
+		{"service stopped and removed", true, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, ctx := newEnv(t), context.Background()
@@ -132,6 +145,8 @@ func TestRecoverRestoresOnlyAfterCleanup(t *testing.T) {
 			}
 			if !tc.removes {
 				e.svc.opts.Executor = downSwarm{e.ex}
+			} else if !tc.stops {
+				e.svc.opts.Executor = slowSwarm{e.ex}
 			}
 			e.svc.opts.Hybrid = func() bool { return true }
 			e.svc.opts.SwarmError = func() error { return errSwarmDown }
@@ -214,4 +229,50 @@ func TestRecoverRemovesProcessesNoLongerListed(t *testing.T) {
 			t.Errorf("blind %v: %s", blind, got.Error)
 		}
 	}
+}
+
+// A failed deployment starts the previous container only when its own service has stopped.
+func TestRemoveFailedConfirmsTheStop(t *testing.T) {
+	e, ctx := newEnv(t), context.Background()
+	for _, tc := range []struct {
+		name          string
+		ex            executor.Executor
+		restore, gone bool
+	}{
+		{"stopped", e.ex, true, true},
+		{"still stopping", slowSwarm{e.ex}, true, false},
+		{"nothing to restore", slowSwarm{e.ex}, false, true},
+		{"cannot be removed", downSwarm{e.ex}, true, false},
+	} {
+		id, err := e.ex.CreateContainer(ctx, executor.ContainerSpec{Name: "swarm-app-" + strings.ReplaceAll(tc.name, " ", "-")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := e.ex.InspectContainer(ctx, id)
+		e.svc.opts.Executor = tc.ex
+		if gone := e.svc.removeFailed(ctx, []string{"", c.Name}, tc.restore); gone != tc.gone {
+			t.Errorf("%s: gone = %v, want %v", tc.name, gone, tc.gone)
+		}
+	}
+}
+
+// A container that may still run keeps the previous one stopped, and the deployment says so.
+func TestFailedDeployKeepsOldStoppedWhenUnsure(t *testing.T) {
+	e, ctx := newEnv(t), context.Background()
+	e.useVolume()
+	old := e.deploy()
+	e.svc.opts.Executor = stuckContainers{e.ex}
+	e.setImageKeepMounts("crasher:1")
+	e.ex.CrashOnStart["crasher:1"] = true
+	dep := e.deploy()
+	c, err := e.ex.InspectContainer(ctx, old.ContainerName)
+	if err != nil || c.Running || dep.Status != store.DeployFailed || !strings.Contains(dep.Error, "was not started") {
+		t.Errorf("previous container running = %v (%v), deployment %s: %s", c.Running, err, dep.Status, dep.Error)
+	}
+}
+
+type stuckContainers struct{ *executortest.Fake }
+
+func (stuckContainers) RemoveContainer(context.Context, string, bool) error {
+	return errors.New("removal is already in progress")
 }

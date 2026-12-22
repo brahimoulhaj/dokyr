@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"panel/internal/store"
@@ -215,6 +217,30 @@ func TestDokployImportNetworkAccess(t *testing.T) {
 	}
 }
 
+// A name that resolves to a public address for the check and to the server itself for the
+// connection must not lead there.
+func TestDokployImportChecksTheAddressDialled(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	var calls atomic.Int32
+	inside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer inside.Close()
+	e.srv.lookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	in := map[string]any{"url": strings.Replace(inside.URL, "127.0.0.1", "localhost", 1), "api_key": "k", "insecure_tls": true, "dry_run": true}
+	m := e.join("m@example.test", "maintainer")
+	if out := m.must(502, "POST", "/api/projects/"+pid+"/import/dokploy", in); calls.Load() != 0 || !strings.Contains(fmt.Sprint(out), "inside the server's own network") {
+		t.Errorf("a maintainer: %d requests, %v", calls.Load(), out)
+	}
+	e.call("POST", "/api/projects/"+pid+"/import/dokploy", in)
+	if calls.Load() != 1 {
+		t.Errorf("an owner: %d requests, want 1", calls.Load())
+	}
+}
+
 func dokploySnapshot(projects ...map[string]any) map[string]any {
 	return map[string]any{"projects": projects}
 }
@@ -282,6 +308,15 @@ func TestDokployImportOtherTeamsHostname(t *testing.T) {
 		if rt["status"] != "skipped" {
 			t.Errorf("%q = %v", host, rt)
 		}
+	}
+	// Nor does the answer say which app or target of theirs has it.
+	e.must(201, "POST", "/api/redirects", map[string]any{"hostname": "old.example.test", "target": "secret.example.test"})
+	p := dokployProject("z", "z", "app-z", "victim.example.test")
+	p["applications"].([]map[string]any)[0]["redirects"] = []map[string]any{{"regex": `^https?://old.example.test/(.*)`, "replacement": "https://mine.example.test/${1}", "permanent": true}}
+	out := b.must(200, "POST", "/api/projects/"+bpid+"/import/dokploy", map[string]any{"snapshot": dokploySnapshot(p), "routes": true})
+	notes := fmt.Sprint(out["notes"])
+	if strings.Count(notes, "another team uses this hostname") != 2 || strings.Contains(notes, "routed to") || strings.Contains(notes, "secret.example.test") {
+		t.Errorf("notes = %s", notes)
 	}
 	routes, err := e.srv.store.HostRoutes(context.Background(), "victim.example.test")
 	if err != nil || len(routes) != 1 || routes[0].AppID != appID {

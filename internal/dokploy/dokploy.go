@@ -288,16 +288,16 @@ func (n *namer) name(source, raw, fallback string, notes *[]Note) string {
 }
 
 // sourceOf identifies a Dokploy resource across imports. Its own ID is unique on the
-// Dokploy server; so is its appName. A snapshot may lack both: then only its place in
-// Dokploy tells it apart.
-func sourceOf(kind, id, appName string, place ...string) string {
+// Dokploy server; so is its appName. A snapshot that lacks both is refused: a display name
+// can be used twice or pass to another workload, whose routes would then go to this app.
+func sourceOf(kind, id, appName, project, name string) (string, error) {
 	switch {
 	case id != "":
-		return "dokploy:" + kind + ":id:" + id
+		return "dokploy:" + kind + ":id:" + id, nil
 	case strings.TrimSpace(appName) != "":
-		return "dokploy:" + kind + ":app:" + strings.TrimSpace(appName)
+		return "dokploy:" + kind + ":app:" + strings.TrimSpace(appName), nil
 	}
-	return fmt.Sprintf("dokploy:%s:%q", kind, place)
+	return "", fmt.Errorf("%s %q in project %q has neither an ID nor an appName, so another import could not recognize it; add one of them to the snapshot", kind, name, project)
 }
 
 // Convert transforms a Dokploy snapshot into Dokyr apps, routes and redirects.
@@ -355,7 +355,10 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 				if total > MaxApps {
 					return Result{}, fmt.Errorf("Dokploy has more than %d services; filter by project_ids to import in batches", MaxApps)
 				}
-				source := sourceOf("application", a.ApplicationID, a.AppName, proj.ProjectID, proj.Name, env.EnvironmentID, env.Name, a.Name)
+				source, err := sourceOf("application", a.ApplicationID, a.AppName, proj.Name, a.Name)
+				if err != nil {
+					return Result{}, err
+				}
 				if !first(source, a.Name) {
 					continue
 				}
@@ -382,7 +385,10 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 					if db.Engine == "" {
 						db.Engine = g.engine
 					}
-					source := sourceOf(db.Engine, db.id(), db.AppName, proj.ProjectID, proj.Name, env.EnvironmentID, env.Name, db.Name)
+					source, err := sourceOf(db.Engine, db.id(), db.AppName, proj.Name, db.Name)
+					if err != nil {
+						return Result{}, err
+					}
 					if !first(source, db.Name) {
 						continue
 					}

@@ -290,7 +290,7 @@ func TestConvertPort(t *testing.T) {
 		{[]Domain{{Host: "a.test"}}, published, 9090},
 		{nil, nil, 80},
 	} {
-		snap := Snapshot{Projects: []Project{{Name: "p", Applications: []Application{{Name: "web", SourceType: "docker", DockerImage: "nginx:1", Domains: tc.domains, Ports: tc.ports}}}}}
+		snap := Snapshot{Projects: []Project{{Name: "p", Applications: []Application{{ApplicationID: "a", Name: "web", SourceType: "docker", DockerImage: "nginx:1", Domains: tc.domains, Ports: tc.ports}}}}}
 		res, err := Convert(snap, nil, Existing{})
 		if err != nil || res.Apps[0].Input.Port != tc.want {
 			t.Errorf("%+v: port %d, want %d (%v)", tc, res.Apps[0].Input.Port, tc.want, err)
@@ -303,8 +303,8 @@ func TestConvertSource(t *testing.T) {
 		return Application{ApplicationID: id, AppName: appName, Name: name, SourceType: "docker", DockerImage: "nginx:1"}
 	}
 	snap := Snapshot{Projects: []Project{{ProjectID: "p", Environments: []Environment{
-		{Name: "production", Applications: []Application{app("1", "x", "web"), app("", "web-abc", "web"), app("", "", "web"), app("1", "x", "web")}},
-		{Name: "staging", Applications: []Application{app("", "", "web")}},
+		{Name: "production", Applications: []Application{app("1", "x", "web"), app("", "web-abc", "web"), app("1", "x", "web")}},
+		{Name: "staging", Applications: []Application{app("2", "", "web")}},
 	}}}}
 	res, err := Convert(snap, nil, Existing{Names: []string{"web", "front"}, Imported: map[string]string{"dokploy:application:id:1": "front"}})
 	if err != nil {
@@ -319,7 +319,21 @@ func TestConvertSource(t *testing.T) {
 		}
 	}
 	// The app listed twice is imported once; the others are told apart.
-	if len(sources) != 4 || !slices.Equal(names, []string{"front", "web-2", "web-3", "web-4"}) {
+	if len(sources) != 3 || !slices.Equal(names, []string{"front", "web-2", "web-3"}) {
 		t.Errorf("names %v, sources %v", names, sources)
+	}
+
+	// Without an ID and an appName, "web" could be any workload called so.
+	for _, env := range []Environment{
+		{Applications: []Application{app("", " ", "web")}},
+		{Postgres: []Database{{Name: "web"}}},
+	} {
+		bad := Snapshot{Projects: []Project{{ProjectID: "p", Environments: []Environment{{Applications: []Application{app("1", "", "a")}}}}, {ProjectID: "q", Environments: []Environment{env}}}}
+		if _, err := Convert(bad, nil, Existing{}); err == nil || !strings.Contains(err.Error(), "neither an ID nor an appName") {
+			t.Errorf("%+v: %v", env, err)
+		}
+		if _, err := Convert(bad, []string{"p"}, Existing{}); err != nil {
+			t.Errorf("a project left out: %v", err)
+		}
 	}
 }

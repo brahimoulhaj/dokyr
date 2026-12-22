@@ -213,8 +213,13 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		if err != nil {
 			return err
 		}
-		if start && c.Running || !start && c.State == "exited" {
+		if start && c.Running {
 			return nil
+		}
+		if !start && c.State == "exited" {
+			if left, err := d.taskMayRun(ctx, id); err != nil || !left {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -222,6 +227,21 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		case <-ticker.C:
 		}
 	}
+}
+
+// taskMayRun reports whether a container of the service can still be running. The service's
+// own count leaves out a task that is starting, which it is until its health check passes.
+func (d *Docker) taskMayRun(ctx context.Context, serviceID string) (bool, error) {
+	tasks, err := d.cli.TaskList(ctx, client.TaskListOptions{Filters: make(client.Filters).Add("service", serviceID)})
+	if err != nil {
+		return true, err
+	}
+	for _, t := range tasks.Items {
+		if t.Status.State == swarm.TaskStateStarting || t.Status.State == swarm.TaskStateRunning {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *Docker) services(ctx context.Context, name string) ([]Container, error) {

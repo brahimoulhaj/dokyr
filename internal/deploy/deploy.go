@@ -340,11 +340,18 @@ func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep stor
 	stopped = true
 	// A crash may precede recording the service name.
 	if s.opts.SwarmReplicas > 0 || (s.opts.Hybrid != nil && s.opts.Hybrid()) {
-		if err = ex.RemoveContainer(ctx, "swarm-"+main, true); err != nil {
+		// The name is recorded before the start, and a service is created with no replicas:
+		// without that name it never ran.
+		ran := strings.HasPrefix(dep.ContainerName, "swarm-")
+		if ran && app.Strategy() == store.StrategyRecreate {
+			err = s.stopService(ctx, "swarm-"+main)
+		}
+		if rmErr := ex.RemoveContainer(ctx, "swarm-"+main, true); err == nil {
+			err = rmErr
+		}
+		if err != nil {
 			s.opts.Log.Error("remove interrupted deployment service", "deployment", dep.ID, "error", err)
-			// The name is recorded before the start, and a service is created with no
-			// replicas: without that name it never ran.
-			stopped = !strings.HasPrefix(dep.ContainerName, "swarm-")
+			stopped = !ran
 		}
 	}
 	if rmErr := ex.RemoveContainer(ctx, main, true); rmErr != nil {
@@ -358,6 +365,39 @@ func (s *Service) removeInterrupted(ctx context.Context, app store.App, dep stor
 		stopped = false
 	}
 	return stopped, err
+}
+
+// stopService stops a Swarm service and waits until none of its containers runs: Docker
+// removes a service at once and stops its containers later, so removing it is no proof.
+func (s *Service) stopService(ctx context.Context, name string) error {
+	err := s.opts.Executor.StopContainer(ctx, name, s.opts.StopGrace)
+	if errors.Is(err, executor.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// removeFailed removes the containers of a failed deployment. gone is false when one may
+// still run. restore says that the previous container starts next, on the same volume:
+// only then is it worth waiting for a service to stop.
+func (s *Service) removeFailed(ctx context.Context, ids []string, restore bool) (gone bool) {
+	gone = true
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if restore && strings.HasPrefix(id, "swarm-") {
+			if err := s.stopService(ctx, id); err != nil {
+				s.opts.Log.Error("stop failed deployment service", "error", err)
+				gone = false
+			}
+		}
+		if err := s.opts.Executor.RemoveContainer(ctx, id, true); err != nil {
+			s.opts.Log.Error("remove failed deployment container", "error", err)
+			gone = false
+		}
+	}
+	return gone
 }
 
 // failInterrupted ends a deployment that a restart interrupted and that cannot run again.
@@ -625,16 +665,12 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	stoppedOld := false
 	var processIDs []string // containers of the extra processes this deployment started
 	fail := func(containerID string, err error) {
-		for _, id := range append([]string{containerID}, processIDs...) {
-			if id == "" {
-				continue
-			}
-			if rmErr := ex.RemoveContainer(final, id, true); rmErr != nil {
-				s.opts.Log.Error("remove failed deployment container", "error", rmErr)
-			}
-		}
+		restore := stoppedOld && hasOld(app)
+		gone := s.removeFailed(final, append([]string{containerID}, processIDs...), restore)
 		restored, notRestored := false, ""
-		if stoppedOld && hasOld(app) {
+		if restore && !gone {
+			notRestored = "; the previous container was not started, because the new one may still run on the same volume"
+		} else if restore {
 			phase(store.PhaseRollingBack)
 			var rerr error
 			if restored, rerr = s.restoreOld(final, app, logw); rerr != nil {

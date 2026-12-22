@@ -132,6 +132,12 @@ func (s *Service) Enqueue(ctx context.Context, id, action string) (store.DBOpera
 	if !s.acquire(id) {
 		return store.DBOperation{}, ErrBusy
 	}
+	return s.enqueueHeld(ctx, id, action)
+}
+
+// enqueueHeld is Enqueue for a caller that acquired the instance; the operation, or the
+// failure to record it, releases it.
+func (s *Service) enqueueHeld(ctx context.Context, id, action string) (store.DBOperation, error) {
 	d, err := s.st.GetDBInstance(ctx, id)
 	if err != nil {
 		s.release(id)
@@ -461,23 +467,66 @@ func (s *Service) Recover(ctx context.Context) error {
 		if pending[d.ID] {
 			continue
 		}
-		runtime := s.Runtime(ctx, d.ID)
-		if d.PublicPort > 0 && d.DesiredState == store.StateRunning && runtime == "running" {
-			// Recreates the gate after a panel update (new image) or a lost container.
-			_ = s.syncGate(ctx, d.ID)
-		}
-		if d.DesiredState == store.StateRunning && d.Status != "failed" && (d.Status == "provisioning" || runtime == "missing" || runtime == "exited" || runtime == "dead") {
-			if _, err := s.Enqueue(ctx, d.ID, "start"); err != nil && !errors.Is(err, ErrBusy) {
-				return err
-			}
-		}
-		if d.DesiredState == store.StateStopped && (d.Status == "stopping" || runtime == "running" || runtime == "restarting") {
-			if _, err := s.Enqueue(ctx, d.ID, "stop"); err != nil && !errors.Is(err, ErrBusy) {
-				return err
-			}
+		if _, err := s.reconcile(ctx, d.ID); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// Reconcile brings every database to the state its owner chose, public port included. Call
+// it when Swarm is back after the panel started without it: Recover could not see its
+// databases then. The error says what is not done yet; calling again is safe.
+func (s *Service) Reconcile(ctx context.Context) error {
+	list, err := s.st.ListDBInstances(ctx)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	for _, d := range list {
+		problem, err := s.reconcile(ctx, d.ID)
+		if err = errors.Join(problem, err); err != nil {
+			problems = append(problems, fmt.Errorf("database %s: %w", d.Name, err))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// reconcile does it for one database. problem is what Docker refused, err a failure of the
+// panel's own records. An operation that is running leaves the database right by itself.
+func (s *Service) reconcile(ctx context.Context, id string) (problem, err error) {
+	if !s.acquire(id) {
+		return nil, nil
+	}
+	// Read only now: an operation may have ended since the caller listed the databases.
+	d, err := s.st.GetDBInstance(ctx, id)
+	if err != nil {
+		s.release(id)
+		if errors.Is(err, store.ErrNotFound) {
+			err = nil
+		}
+		return nil, err
+	}
+	runtime, action := s.Runtime(ctx, id), ""
+	switch {
+	case d.DesiredState == store.StateRunning && d.Status != "failed" && (d.Status == "provisioning" || runtime == "missing" || runtime == "exited" || runtime == "dead"):
+		action = "start" // opens the public port too
+	case d.DesiredState == store.StateStopped && (d.Status == "stopping" || runtime == "running" || runtime == "restarting"):
+		action = "stop"
+	case runtime == "unavailable":
+		problem = errors.New("its state could not be read")
+	case d.PublicPort > 0 && d.DesiredState == store.StateRunning && runtime == "running":
+		// Recreates the gate after a panel update (new image) or a lost container.
+		problem = s.openGate(ctx, d)
+	}
+	if action == "" {
+		s.release(id)
+		return problem, nil
+	}
+	if _, err := s.enqueueHeld(ctx, id, action); err != nil && !errors.Is(err, ErrBusy) {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (s *Service) Wait() { s.wg.Wait() }
@@ -632,9 +681,19 @@ func (s *Service) syncGate(ctx context.Context, id string) error {
 		return nil
 	}
 	// A gate problem never fails the database itself: it is shown on the instance.
-	if err := s.ensureGate(ctx, d, false); err != nil {
-		reason := "The database is running, but its public port could not be opened: " + strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
-		_ = s.st.SetDBInstanceState(ctx, id, d.DesiredState, d.Status, reason)
-	}
+	_ = s.openGate(ctx, d)
 	return nil
+}
+
+const gateProblem = "The database is running, but its public port could not be opened: "
+
+// openGate starts or refreshes the gate, and records on the instance why it could not.
+func (s *Service) openGate(ctx context.Context, d store.DBInstance) error {
+	err := s.ensureGate(ctx, d, false)
+	if err != nil {
+		_ = s.st.SetDBInstanceState(ctx, d.ID, d.DesiredState, d.Status, gateProblem+strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+	} else if strings.HasPrefix(d.Error, gateProblem) {
+		_ = s.st.SetDBInstanceState(ctx, d.ID, d.DesiredState, d.Status, "")
+	}
+	return err
 }

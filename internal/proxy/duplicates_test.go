@@ -46,6 +46,8 @@ func TestApplySkipsDuplicateHostnames(t *testing.T) {
 					{Host: "mail.example.com", Paths: path("intruder")},
 					{Host: "shop.example.com", Paths: path("shop")},
 					{Host: "shop.example.com", Paths: path("second")},
+					{Host: "both.example.com", Paths: path("both")},
+					{Host: "both.example.com", RedirectTo: "example.com"},
 				},
 			}, nil
 		},
@@ -71,7 +73,8 @@ func TestApplySkipsDuplicateHostnames(t *testing.T) {
 			t.Errorf("the log does not name %s.example.com: %s", host, logs.String())
 		}
 	}
-	if got := strings.Join(m.Unserved(), " "); got != "panel.example.com mail.example.com shop.example.com" {
+	// A dropped redirect is not a route that is not served.
+	if got := strings.Join(m.Unserved(), " "); got != "mail.example.com shop.example.com" {
 		t.Errorf("unserved = %q", got)
 	}
 	if boot, err := os.ReadFile(filepath.Join(dir, "etc", "config.json")); err != nil || string(boot) != loaded {
