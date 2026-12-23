@@ -11,7 +11,9 @@ import (
 )
 
 type restoreInput struct {
-	Name string `json:"name"`
+	Name     string  `json:"name"`
+	VPC      *string `json:"vpc"`
+	WorkerID string  `json:"worker_id"`
 }
 
 func RestoreBackup(r *web.Request) *web.Response {
@@ -36,7 +38,11 @@ func RestoreBackup(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if backup.Scope == "instance" {
+		if invalid := invalidPlacement(r, in.VPC, in.WorkerID); invalid != nil {
+			return invalid
+		}
 		created, _, err := svc.RestoreInstance(r, db.ID, backupID, store.DBInstance{
+			VPC: in.VPC, WorkerID: in.WorkerID,
 			ProjectID: db.ProjectID, Name: in.Name, CPULimit: db.CPULimit, MemoryMB: db.MemoryMB,
 		})
 		if err != nil {
@@ -68,9 +74,10 @@ func DestroyBackup(r *web.Request) *web.Response {
 }
 
 type deletedRestoreInput struct {
-	Name      string `json:"name"`
-	ProjectID string `json:"project_id"`
-	TargetID  string `json:"target_id"`
+	Name      string  `json:"name"`
+	ProjectID string  `json:"project_id"`
+	TargetID  string  `json:"target_id"`
+	VPC       *string `json:"vpc"`
 }
 
 func RestoreDeletedBackup(r *web.Request) *web.Response {
@@ -91,7 +98,11 @@ func RestoreDeletedBackup(r *web.Request) *web.Response {
 		if err := st.InOrg(r, store.KindProject, in.ProjectID); err != nil {
 			return databaseInputError(err)
 		}
+		if invalid := invalidPlacement(r, in.VPC, ""); invalid != nil {
+			return invalid
+		}
 		db, _, err := svc.RestoreInstance(r, backup.InstanceID, backup.ID, store.DBInstance{
+			VPC:       in.VPC,
 			ProjectID: in.ProjectID, Name: in.Name, CPULimit: 1, MemoryMB: 512,
 		})
 		if err != nil {

@@ -16,6 +16,10 @@ built-in BuildKit ignores per-build limits; a build step over the memory cap is 
 `DOKYR_WEAK_PASSWORDS=true` accepts account passwords and backup passphrases of any length.
 It is for local development (the development stack sets it); never set it on a server.
 
+The framework's own settings follow from these when they are not set: `APP_URL` is
+`DOKYR_PUBLIC_URL`, `DATABASE_URL` is `dokyr.db` in the data directory, and `APP_KEY` is
+generated once into `app.key` there. Set them in `panel.env` only to override that.
+
 Host metrics also read `DOKYR_HOST_PROC`; see [Monitoring](monitoring.md).
 
 ## Docker Swarm

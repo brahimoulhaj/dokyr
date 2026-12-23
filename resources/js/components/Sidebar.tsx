@@ -11,13 +11,16 @@ import { HardDrives } from '@phosphor-icons/react/dist/csr/HardDrives';
 import { Key } from '@phosphor-icons/react/dist/csr/Key';
 import { Package } from '@phosphor-icons/react/dist/csr/Package';
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
+import { Robot } from '@phosphor-icons/react/dist/csr/Robot';
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour';
 import { Timer } from '@phosphor-icons/react/dist/csr/Timer';
 import { Vault } from '@phosphor-icons/react/dist/csr/Vault';
+import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 
 import { NewProjectSheet } from '@/components/NewProjectSheet';
 import { cx } from '@/components/ui';
+import { agentNeedsAttention, agentShownStatus, agentsQuery } from '@/lib/agents';
 import { useT } from '@/lib/i18n';
 
 import { useCan } from '@/lib/can';
@@ -37,6 +40,9 @@ export function Sidebar() {
     const settingsTabs = useSettingsTabs();
     const settingsLabels = useSettingsTabLabels();
     const recent = sidebar?.recent_projects ?? [];
+    const agents = useQuery(agentsQuery).data;
+    const failingAgents = agents?.filter((a) => agentNeedsAttention(agentShownStatus(a))).length ?? 0;
+    const runningAgents = agents?.filter((a) => agentShownStatus(a) === 'running').length ?? 0;
     const [creatingProject, setCreatingProject] = useState(false);
 
     const [path, query = ''] = page.url.split('?');
@@ -99,6 +105,21 @@ export function Sidebar() {
                                 <Dot tone="danger" title={ts.databasesFailing(sidebar!.databases_failing)} />
                             )}
                             <Count n={sidebar?.databases_count} />
+                        </span>
+                    }
+                />
+                <NavItem
+                    href="/agents"
+                    icon={Robot}
+                    label="AI Agents"
+                    trailing={
+                        <span className="flex items-center gap-1.5">
+                            {failingAgents > 0 ? (
+                                <Dot tone="danger" title={`${failingAgents} agent(s) need attention`} />
+                            ) : (
+                                runningAgents > 0 && <Dot tone="ok" title={`${runningAgents} agent(s) running`} />
+                            )}
+                            <Count n={agents?.length} />
                         </span>
                     }
                 />
@@ -223,13 +244,14 @@ function ProjectItem({ project: p, onNewApp }: { project: SidebarProject; onNewA
         <li className="group relative">
             <Link
                 href={href}
+                title={ts.appsRunning(p.apps_running, p.app_count)}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
                     'flex items-center gap-2 px-2 py-1 text-xs hover:text-fg',
                     active ? 'text-fg' : 'text-muted',
                 )}
             >
-                <Dot tone={p.app_count > 0 ? 'ok' : 'idle'} />
+                <Dot tone={p.apps_stopped > 0 ? 'warn' : p.apps_running > 0 ? 'ok' : 'idle'} />
                 <span className={cx('min-w-0 flex-1 truncate', active && 'text-accent')}>{p.name}</span>
                 <span className="shrink-0 tabular-nums text-muted/70 group-focus-within:opacity-0 group-hover:opacity-0">
                     {p.app_count}

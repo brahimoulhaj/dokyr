@@ -29,6 +29,10 @@ type StoreInput struct {
 	Username     string  `json:"username"`
 	CPULimit     float64 `json:"cpu_limit"`
 	MemoryMB     int64   `json:"memory_mb"`
+	VPC          *string `json:"vpc"`
+	WorkerID     string  `json:"worker_id"`
+	// AppID is the app this instance is made for: its page opens again to connect it.
+	AppID string `json:"app_id"`
 }
 
 func (f *StoreInput) Rules() validation.Rules {
@@ -114,6 +118,10 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if invalid := invalidPlacement(r, form.VPC, form.WorkerID); invalid != nil {
+		return invalid
+	}
+
 	version := strings.TrimSpace(form.Version)
 	if version == "" {
 		for _, eng := range database.Engines() {
@@ -141,6 +149,8 @@ func Store(r *web.Request) *web.Response {
 		Username:     username,
 		CPULimit:     form.CPULimit,
 		MemoryMB:     form.MemoryMB,
+		VPC:          form.VPC,
+		WorkerID:     form.WorkerID,
 		DesiredState: "running",
 		Status:       "provisioning",
 	}
@@ -170,7 +180,25 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	notifyDatabase(r, "database.create", created, created.Engine+" "+created.Version)
-	return web.Redirect("/databases/" + created.ID + "")
+	if form.AppID != "" {
+		if app, err := services.Store(r).GetApp(r, form.AppID); err == nil && app.ProjectID == created.ProjectID {
+			return web.Redirect("/projects/" + app.ProjectID + "/apps/" + app.ID)
+		}
+	}
+	return web.Redirect("/databases/" + created.ID)
+}
+
+func invalidPlacement(r *web.Request, vpc *string, worker string) *web.Response {
+	if !store.ValidVPC(vpc) {
+		return web.Invalid("vpc", "Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter")
+	}
+	if worker == "" {
+		return nil
+	}
+	if problem := services.Panel(r).DatabaseTargetProblem(r.Request, teams.Actor(r), worker); problem != "" {
+		return web.Invalid("worker_id", problem)
+	}
+	return nil
 }
 
 func Show(r *web.Request) *web.Response {

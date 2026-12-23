@@ -1,6 +1,9 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { nodesKey, ServerPicker } from '@/components/app-placement';
+import { VpcChoice } from '@/components/vpc';
 import { CompactCombo, type ComboOption } from '@/components/combobox';
 import { NewFromCompose } from '@/components/compose';
 import { FormActions, NameList, NewAppLayout, SummaryRows } from '@/components/new-app-layout';
@@ -135,6 +138,9 @@ function NewApp({
                 ?.replace(/\.git$/, '') ?? '';
         return source.source_type === 'git' ? repo.toLowerCase().slice(0, 40) : '';
     });
+    const queryClient = useQueryClient();
+    const [vpc, setVpc] = useState<string | null>(null);
+    const [runtime, setRuntime] = useState('');
     const [port, setPort] = useState('80');
     const [address, setAddress] = useState('');
     const [envText, setEnvText] = useState('');
@@ -154,6 +160,8 @@ function NewApp({
         setEnvError('');
         form.transform(() => ({
             name,
+            vpc: vpc ?? '',
+            runtime: source.source_type === 'image' ? runtime : '',
             port: Number(port),
             ...sourceInput(source),
             environment,
@@ -161,7 +169,9 @@ function NewApp({
             cpu_limit: Number(limits.cpu) || 0,
             memory_mb: Number(limits.memory) || 0,
         }));
-        form.post(`/projects/${project.id}/apps`);
+        form.post(`/projects/${project.id}/apps`, {
+            onSuccess: () => void queryClient.invalidateQueries({ queryKey: nodesKey }),
+        });
     }
 
     // What the form says so far, for the summary card. Variable values stay out of it.
@@ -260,12 +270,14 @@ function NewApp({
                     onChange={(e) => setPort(e.target.value)}
                 />
             </div>
+            <VpcChoice value={vpc} onChange={setVpc} />
             <SourceFields
                 form={source}
                 onChange={setSource}
                 onOther={setOther}
                 context={{ registries, gitSources, builtinRegistry }}
             />
+            {image && <ServerPicker value={runtime} onChange={setRuntime} />}
             <Field
                 label={`${t.routing.address} (${t.common.optional})`}
                 name="address"

@@ -39,6 +39,8 @@ func (s *Server) handleResourceMetrics(kind string) http.HandlerFunc {
 		switch kind {
 		case "app":
 			_, err = s.store.GetApp(r.Context(), id)
+		case "agent":
+			_, err = s.store.GetAgentInstance(r.Context(), id)
 		case store.MetricHost:
 			id = store.MetricHost
 		default:

@@ -1,14 +1,19 @@
 import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { NewDatabaseSheet, type EngineOption } from '@/components/database-controls';
 import { Sheet, SheetActions } from '@/components/sheet';
 import { Button, ErrorNote } from '@/components/ui';
 import { useT } from '@/lib/i18n';
+
+import type { App } from './detail-types';
 
 type Option = { id: string; name: string };
 export type DatabasePromptData = {
     template: string;
     engine: string;
+    database: string;
+    engines: EngineOption[];
     instances: (Option & {
         status: string;
         version: string;
@@ -18,12 +23,27 @@ export type DatabasePromptData = {
     })[];
 };
 
-export function DatabasePrompt({ base, data }: { base: string; data: DatabasePromptData }) {
+export function DatabasePrompt({
+    base,
+    data,
+    app,
+    project,
+}: {
+    base: string;
+    data: DatabasePromptData;
+    app: App;
+    project: Option;
+}) {
     const t = useT().connectDb;
     const [open, setOpen] = useState(false);
+    const [creating, setCreating] = useState(false);
+    const made = `${app.name}-db`;
     const engine = { postgres: 'PostgreSQL', mariadb: 'MariaDB' }[data.engine] ?? data.engine;
     const form = useForm({ instance_id: '', database_id: '', user_id: '' });
-    const instance = data.instances.find((item) => item.id === form.data.instance_id) ?? data.instances[0];
+    const instance =
+        data.instances.find((item) => item.id === form.data.instance_id) ??
+        data.instances.find((item) => item.name === made) ??
+        data.instances[0];
     const database =
         instance?.databases.find((item) => item.id === form.data.database_id) ??
         instance?.databases.find((item) => item.name === instance.default_database) ??
@@ -121,15 +141,35 @@ export function DatabasePrompt({ base, data }: { base: string; data: DatabasePro
                                 {t.connect}
                             </Button>
                         )}
-                        <Link
-                            href="/databases"
-                            className="inline-flex items-center border border-line px-3 text-sm hover:bg-raised"
+                        <Button
+                            type="button"
+                            variant={instance ? 'ghost' : undefined}
+                            onClick={() => {
+                                setOpen(false);
+                                setCreating(true);
+                            }}
                         >
                             {t.newInstance}
-                        </Link>
+                        </Button>
                     </SheetActions>
                 </form>
             </Sheet>
+            {creating && (
+                <NewDatabaseSheet
+                    fixed
+                    creating
+                    setCreating={setCreating}
+                    projects={[project]}
+                    engines={data.engines}
+                    connect={{
+                        app_id: app.id,
+                        vpc: app.vpc,
+                        name: made,
+                        database: data.database,
+                        onCreated: () => setOpen(true),
+                    }}
+                />
+            )}
         </>
     );
 }

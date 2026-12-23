@@ -55,11 +55,16 @@ func (s Services) Orphans(st *store.Store) executor.Orphans {
 
 	return executor.Orphans{Ex: s.Executor, Known: func(ctx context.Context, kind executor.Kind, id string) bool {
 		ctx = store.WithOrg(ctx, "")
-		if kind == executor.KindApp {
+		var err error
+		switch kind {
+		case executor.KindApp:
 			ok, err := st.AppExists(ctx, id)
 			return ok || err != nil
+		case executor.KindAgent:
+			_, err = st.GetAgentInstance(ctx, id)
+		default:
+			_, err = st.GetDBInstance(ctx, id)
 		}
-		_, err := st.GetDBInstance(ctx, id)
 		return !errors.Is(err, store.ErrNotFound)
 	}}
 }

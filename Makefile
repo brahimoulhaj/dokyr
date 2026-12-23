@@ -8,11 +8,12 @@ IMAGE   ?= ghcr.io/brahimoulhaj/paas
 GOLANGCI_LINT ?= v2.15.0
 SQLC          ?= v1.31.1
 
-.PHONY: help deps web build cli test test-docker lint sqlc installer-e2e dev dev-down image installer clean
+.PHONY: help deps web build cli test test-docker lint sqlc installer-e2e dev dev-docker dev-down image installer clean
 
 help:
 	@echo "make deps     - download Go modules and npm packages"
 	@echo "make dev      - run the Laravel Go server, queue worker, and Vite dev server"
+	@echo "make dev-docker - run the panel and Vite in Docker with live reload (compose watch); open :10000"
 	@echo "make dev-down - stop the compose dev stack"
 	@echo "make web      - build frontend assets into public/build"
 	@echo "make build    - build bin/$(SLUG) (Laravel Go panel binary)"
@@ -61,6 +62,12 @@ sqlc:
 
 dev:
 	npm run dev
+
+# Everything in containers, with live reload. The shared network must exist before
+# compose starts, because compose.yaml declares it external.
+dev-docker:
+	docker network inspect $(SLUG) >/dev/null 2>&1 || docker network create $(SLUG)
+	docker compose up --build --watch
 
 dev-down:
 	docker compose down

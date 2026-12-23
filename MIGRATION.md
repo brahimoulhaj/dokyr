@@ -139,7 +139,9 @@ screen by screen, while:
 
 - [x] One binary: the Laravel app serves everything; `cmd/panel serve` retired (keep its other subcommands as Laravel commands) (`5ba7472`)
 - [x] Docker image and `install/` build the Laravel app; set `-X app/internal/brand.Version` at build time; `SESSION_TABLE=web_sessions` in the production env; embed or ship `public/build` (`d6fff06`)
-- [x] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in (`0a40773`)
+- [x] Upgrade path on an existing server: the shared DB migrates (`migrations` + `web_sessions` + panel migrations) and every existing account logs in (`0a40773`). The panel fills in an old `panel.env` and migrates a copy of the database before it starts (`internal/startup`), because the v0.57 update helper only swaps the image
+- [x] The panel updates itself again: `services/updates.go` runs the hourly check in the HTTP process (it replaces the `CheckUpdates` job, which no process could run), `panel update-apply` is the helper and `dokyr update` the command (`install/e2e.sh`, modes `update` and `rollback`)
+- [x] Alert rules send again: every store `services` builds has the event hook (`services/alerts.go`), and the `watch-alerts` tick checks disk and container usage in the HTTP server only
 - [x] `git mv` the shared modules from `web/src` into `resources/js`, drop the `@legacy` alias, delete `web/`, `internal/api`, `internal/webui` (`21f2e9a`)
 - [x] Remove the old air config (`.air.panel.toml`) and `make dev-api` (`377230e`)
 - [x] Docs (`docs/`, `README.md`, `Roadmap.md`) updated for the new layout
@@ -152,5 +154,5 @@ screen by screen, while:
 - `database/factories.User` joins the default org (`store.DefaultOrgID`) with its role; `factories.Teamless` does not.
 - `ActingAs` in tests lasts one request and does not touch the session. Log in through `POST /login` (see `logIn` in `tests/feature/teams_test.go`) when a test needs the session.
 - The mail server's current operation and its log live in memory on `mail.Server` (`internal/mail/operation.go`), not in the DB. The Laravel app sees them only if it uses the same `mail.Server` instance, i.e. after both apps run in one process (Phase 5), or the state moves to the DB.
-- `main` keeps getting fixes during the migration: merge `main` into `laravel-go` regularly (last: `2c7f30b`).
+- `main` keeps getting fixes during the migration: merge `main` into `laravel-go` regularly (last: `20f3fb4`, v0.57.0).
 - `npm run check` (Vite Plus) is told to skip `web/`, `website/`, `internal/` and the old YAML/TOML configs; they keep their own tooling.

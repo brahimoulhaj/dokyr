@@ -85,7 +85,7 @@ func unavailable() *web.Response {
 
 func databaseInputError(err error) *web.Response {
 	switch {
-	case errors.Is(err, database.ErrInvalid), errors.Is(err, database.ErrBusy):
+	case errors.Is(err, database.ErrInvalid), errors.Is(err, database.ErrBusy), errors.Is(err, store.ErrDBNetworkMove):
 		return web.Invalid("operation", err.Error())
 	case errors.Is(err, store.ErrConflict):
 		return web.Invalid("operation", "a database instance with this name already exists in the project")

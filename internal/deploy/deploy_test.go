@@ -1761,6 +1761,9 @@ func TestProcesses(t *testing.T) {
 	names := func() map[string]bool {
 		out := map[string]bool{}
 		for _, c := range e.containers() {
+			if c.ProjectNetwork != app.ProjectID {
+				t.Fatalf("%s attached to %q", c.Name, c.ProjectNetwork)
+			}
 			out[c.Name] = c.Running
 		}
 		return out
@@ -1853,6 +1856,48 @@ func TestSwarmEligibility(t *testing.T) {
 	} {
 		if serviceReplicas(app, 3) != 0 {
 			t.Fatalf("expected standalone: %+v", app)
+		}
+	}
+}
+
+func TestHybridDeploymentOptInAndBack(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts.Hybrid = func() bool { return true }
+	for i, mode := range []string{"", "swarm", "standalone"} {
+		if mode != "" {
+			if err := e.st.SetSetting(t.Context(), store.RuntimeKey(e.app.ID), mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dep := e.deploy()
+		if dep.Status != store.DeploySucceeded || (e.ex.Specs[i].Replicas > 0) != (mode == "swarm") {
+			t.Fatalf("runtime %q: %v", mode, dep.Status)
+		}
+	}
+}
+
+func TestRemotePlacementUsesReplicaProbes(t *testing.T) {
+	for _, hybrid := range []bool{true, false} {
+		e := newEnv(t)
+		e.svc.opts.Hybrid = func() bool { return hybrid }
+		if !hybrid {
+			e.svc.opts.SwarmReplicas = 3
+		}
+		e.svc.opts.Dial = func(context.Context, string, string) (net.Conn, error) {
+			a, b := net.Pipe()
+			b.Close()
+			return a, nil
+		}
+		if err := e.st.SetSetting(t.Context(), store.RuntimeKey(e.app.ID), "spread"); err != nil {
+			t.Fatal(err)
+		}
+		dep := e.deploy()
+		if dep.Status != store.DeploySucceeded {
+			t.Fatal(dep.Error)
+		}
+		spec := e.ex.Specs[0]
+		if spec.Placement != "spread" || spec.Replicas != max(2, e.svc.opts.SwarmReplicas) {
+			t.Fatal(spec.Placement, spec.Replicas)
 		}
 	}
 }

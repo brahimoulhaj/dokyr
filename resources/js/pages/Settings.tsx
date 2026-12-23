@@ -3,10 +3,11 @@ import { toast } from '@yusufceng1z/ding-react';
 import { useState, type FormEvent } from 'react';
 import { Sheet, SheetActions } from '@/components/sheet';
 import { DnsHintText } from './settings/dns';
-import { Link, Head } from '@inertiajs/react';
+import { Link, Head, usePage } from '@inertiajs/react';
 import { useSettingsTabs, useSettingsTabLabels, type SettingsTab } from '@/lib/settings-tabs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import type { SharedProps } from '@/types';
 import AppLayout from '@/layouts/AppLayout';
 import { SecuritySettings } from './settings/settings-security';
 import { PanelUpdates } from './settings/settings-updates';
@@ -15,6 +16,7 @@ import { StorageSettings } from './settings/settings-storage';
 import { NotificationSettings } from './settings/settings-notifications';
 import { UsersSettings } from './settings/settings-users';
 import { OrgsSettings } from './settings/settings-orgs';
+import { ServersSettings } from './settings/settings-servers';
 import { useCan } from '@/lib/can';
 import {
     Button,
@@ -42,6 +44,7 @@ export default function Settings({ tab: requested }: { tab: SettingsTab }) {
     const tabs = useSettingsTabs();
     const tab = tabs.includes(requested) ? requested : 'general';
     const label = useSettingsTabLabels();
+    const { updates } = usePage<SharedProps>().props;
     return (
         <QueryClientProvider client={client}>
             <Head title={t.common.settings} />
@@ -74,13 +77,14 @@ export default function Settings({ tab: requested }: { tab: SettingsTab }) {
                 </nav>
                 {tab === 'general' && (
                     <>
-                        <PanelUpdates />
+                        {updates && <PanelUpdates />}
                         <PanelDomain />
                     </>
                 )}
                 {tab === 'security' && <SecuritySettings />}
                 {tab === 'users' && <UsersSettings />}
                 {tab === 'teams' && <OrgsSettings />}
+                {tab === 'servers' && <ServersSettings />}
                 {tab === 'builds' && <BuildSettingsSection />}
                 {tab === 'storage' && <StorageSettings />}
                 {tab === 'notifications' && <NotificationSettings />}

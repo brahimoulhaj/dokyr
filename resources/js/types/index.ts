@@ -13,6 +13,8 @@ export type SidebarProject = {
     id: string;
     name: string;
     app_count: number;
+    apps_running: number;
+    apps_stopped: number;
 };
 
 export type SidebarData = {

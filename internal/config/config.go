@@ -12,7 +12,8 @@ import (
 )
 
 type Config struct {
-	SwarmReplicas int    // zero selects standalone Docker
+	Swarm         bool   // the whole installation runs on Swarm
+	SwarmReplicas int    // zero without Swarm
 	DataDir       string // SQLite file, encryption key, backups, Caddy data
 	Addr          string // HTTP listen address
 	PublicURL     string // optional, used when printing setup links

@@ -15,6 +15,186 @@ export type Release = {
 
 export const changelog: Release[] = [
     {
+        version: '0.57.0',
+        date: '2026-12-22',
+        changes: {
+            en: [
+                'Move from Dokploy on the same server through the API: import projects, apps, databases and domains, and keep using the existing volumes. The migration guide in the docs covers the switch and the way back.',
+                'The panel now starts when Docker Swarm is unavailable. Settings → Servers shows the reason, and containers, the proxy and public database ports reconnect by themselves once Swarm is back.',
+                'A hostname used twice no longer blocks routing changes for the other apps. For apps with volumes, the previous container starts again only once the new one has stopped.',
+            ],
+            fr: [
+                'Quittez Dokploy sur le même serveur grâce à l’API : importez projets, applications, bases de données et domaines, en gardant les volumes existants. Le guide de migration de la documentation décrit la bascule et le retour en arrière.',
+                'Le panneau démarre désormais même si Docker Swarm est indisponible. Paramètres → Serveurs en affiche la raison, et les conteneurs, le proxy et les ports publics des bases se reconnectent d’eux-mêmes au retour de Swarm.',
+                'Un nom d’hôte utilisé deux fois ne bloque plus les changements de routage des autres applications. Pour les applications avec volumes, l’ancien conteneur ne redémarre qu’une fois le nouveau arrêté.',
+            ],
+            ar: [
+                'انتقل من Dokploy على الخادم نفسه عبر واجهة API: استورد المشاريع والتطبيقات وقواعد البيانات والنطاقات مع الاحتفاظ بوحدات التخزين الحالية. يشرح دليل الترحيل في الوثائق خطوات التحويل والرجوع عنه.',
+                'تعمل لوحة التحكم الآن حتى عندما لا يكون Docker Swarm متاحًا. يظهر السبب في الإعدادات → الخوادم، وتعود الحاويات والوكيل والمنافذ العامة لقواعد البيانات إلى الاتصال تلقائيًا عند عودة Swarm.',
+                'لم يعد اسم المضيف المستخدم مرتين يمنع تغييرات التوجيه للتطبيقات الأخرى. وفي التطبيقات ذات وحدات التخزين، لا تعمل الحاوية السابقة من جديد إلا بعد توقف الحاوية الجديدة.',
+            ],
+            es: [
+                'Pasa de Dokploy a Dokyr en el mismo servidor mediante la API: importa proyectos, aplicaciones, bases de datos y dominios, y sigue usando los volúmenes existentes. La guía de migración de la documentación explica el cambio y la vuelta atrás.',
+                'El panel ahora arranca aunque Docker Swarm no esté disponible. Ajustes → Servidores muestra el motivo, y los contenedores, el proxy y los puertos públicos de las bases de datos se reconectan solos cuando Swarm vuelve.',
+                'Un nombre de host usado dos veces ya no bloquea los cambios de enrutamiento de las demás aplicaciones. En las aplicaciones con volúmenes, el contenedor anterior solo vuelve a arrancar cuando el nuevo se ha detenido.',
+            ],
+        },
+    },
+    {
+        version: '0.56.0',
+        date: '2026-12-20',
+        changes: {
+            en: [
+                'Create and manage Hermes agents in AI Agents. Choose a model, connect messaging channels, and check logs or open a terminal from the panel.',
+                'Track token usage and estimated costs for each agent, set spending limits, and complete OAuth sign-ins from your browser.',
+            ],
+            fr: [
+                'Créez et gérez vos agents Hermes dans AI Agents. Choisissez un modèle, connectez vos messageries et consultez les journaux ou ouvrez un terminal depuis le panneau.',
+                'Suivez la consommation de jetons et les coûts estimés de chaque agent, fixez des plafonds de dépenses et terminez les connexions OAuth dans votre navigateur.',
+            ],
+            ar: [
+                'أنشئ وكلاء Hermes وأدرهم من قسم AI Agents. اختر نموذجًا واربط قنوات المراسلة وراجع السجلات أو افتح الطرفية من لوحة التحكم.',
+                'تابع استهلاك الرموز والتكاليف التقديرية لكل وكيل، وحدّد سقف الإنفاق وأكمل تسجيل الدخول عبر OAuth من متصفحك.',
+            ],
+            es: [
+                'Crea y gestiona agentes Hermes en AI Agents. Elige un modelo, conecta canales de mensajería y consulta los registros o abre una terminal desde el panel.',
+                'Revisa el consumo de tokens y los costes estimados de cada agente, fija límites de gasto y completa el inicio de sesión con OAuth desde el navegador.',
+            ],
+        },
+    },
+    {
+        version: '0.55.0',
+        date: '2026-12-20',
+        changes: {
+            en: [
+                'Change an existing app’s VPC in Settings → VPC. The switch takes effect on the next successful deployment. You can cancel it before deploying.',
+                'Stop a database to change its VPC in Settings, then start it again. Server owners can also switch a manager database to a single Swarm replica pinned to its original volume.',
+            ],
+            fr: [
+                'Modifiez le VPC d’une application dans Paramètres → VPC. Le changement prendra effet au prochain déploiement réussi. Vous pouvez l’annuler avant de déployer.',
+                'Arrêtez la base pour changer son VPC dans les paramètres, puis redémarrez-la. Le propriétaire du serveur peut aussi passer une base du gestionnaire sur Swarm avec une seule réplique sur son volume d’origine.',
+            ],
+            ar: [
+                'غيّر شبكة VPC لتطبيق موجود من الإعدادات. يسري التغيير عند نجاح النشر التالي، ويمكنك إلغاؤه قبل النشر.',
+                'أوقف قاعدة البيانات لتغيير شبكة VPC من الإعدادات ثم شغّلها مجددًا. يمكن لمالك الخادم أيضًا تشغيل قاعدة بيانات المدير على Swarm بنسخة واحدة تستخدم وحدة التخزين الأصلية.',
+            ],
+            es: [
+                'Cambia la VPC de una aplicación en Ajustes → VPC. El cambio se aplica en el próximo despliegue correcto. Puedes cancelarlo antes de desplegar.',
+                'Detén la base de datos para cambiar su VPC en los ajustes y vuelve a iniciarla. El propietario del servidor también puede pasar una base del gestor a Swarm con una sola réplica en su volumen original.',
+            ],
+        },
+    },
+    {
+        version: '0.54.0',
+        date: '2026-12-20',
+        changes: {
+            en: [
+                'Choose a VPC when creating an app or database. Services on the same VPC can connect privately across projects. Leave the box unchecked to isolate a workload.',
+                'Existing connections stay in place. Built-in storage, registry, mail and DNS services remain available across networks.',
+            ],
+            fr: [
+                'Choisissez un VPC à la création d’une application ou d’une base de données. Les services du même VPC communiquent en privé entre projets. Laissez la case décochée pour isoler un service.',
+                'Les connexions existantes sont conservées. Le stockage, le registre, la messagerie et le DNS intégrés restent accessibles sur tous les réseaux.',
+            ],
+            ar: [
+                'اختر شبكة VPC عند إنشاء تطبيق أو قاعدة بيانات. تتصل الخدمات على الشبكة نفسها بشكل خاص عبر المشاريع. اترك الخيار دون تحديد لعزل الخدمة.',
+                'تبقى الاتصالات الحالية كما هي. تظل خدمات التخزين والسجل والبريد وDNS المدمجة متاحة عبر الشبكات.',
+            ],
+            es: [
+                'Elige una VPC al crear una aplicación o base de datos. Los servicios de la misma VPC pueden conectarse de forma privada entre proyectos. Deja la casilla sin marcar para aislar un servicio.',
+                'Se mantienen las conexiones existentes. El almacenamiento, el registro, el correo y el DNS integrados siguen disponibles en todas las redes.',
+            ],
+        },
+    },
+    {
+        version: '0.53.0',
+        date: '2026-12-20',
+        changes: {
+            en: [
+                'New projects get a private Docker network (VPC) by default on standalone Docker and Swarm. Platform admins can choose a shared network instead.',
+                'Projects with apps or databases keep their current network. Server owners can check and migrate them in Project → Settings, with time to test before disconnecting the old network.',
+            ],
+            fr: [
+                'Les nouveaux projets utilisent par défaut un réseau Docker privé (VPC) sur Docker autonome et Swarm. Les administrateurs de la plateforme peuvent choisir un réseau partagé.',
+                'Les projets avec des applications ou des bases de données conservent leur réseau. Le propriétaire du serveur peut lancer la migration dans les paramètres du projet et tester le nouveau réseau avant de déconnecter l’ancien.',
+            ],
+            ar: [
+                'تستخدم المشاريع الجديدة شبكة Docker خاصة (VPC) افتراضيًا على Docker المستقل وSwarm. يمكن لمسؤولي المنصة اختيار شبكة مشتركة.',
+                'تحتفظ المشاريع التي تضم تطبيقات أو قواعد بيانات بشبكتها الحالية. يمكن لمالك الخادم بدء الترحيل من إعدادات المشروع واختبار الشبكة الجديدة قبل فصل القديمة.',
+            ],
+            es: [
+                'Los proyectos nuevos usan una red privada de Docker (VPC) por defecto en Docker independiente y Swarm. Los administradores de la plataforma pueden elegir una red compartida.',
+                'Los proyectos con aplicaciones o bases de datos conservan su red actual. El propietario del servidor puede iniciar la migración en los ajustes del proyecto y probar la nueva red antes de desconectar la anterior.',
+            ],
+        },
+    },
+    {
+        version: '0.52.0',
+        date: '2026-12-20',
+        changes: {
+            en: [
+                'When enabling Swarm, you can now set up a private WireGuard network in Settings → Servers. Updating alone leaves your network unchanged.',
+                'Add worker guides you through generating a key on the worker, authorizing its public key and joining Swarm over the tunnel.',
+            ],
+            fr: [
+                'Lors de l’activation de Swarm, vous pouvez créer un réseau privé WireGuard dans les paramètres des serveurs. La mise à jour seule ne modifie pas votre réseau.',
+                'Un guide vous aide à générer une clé sur le worker, à autoriser sa clé publique et à rejoindre Swarm via le tunnel.',
+            ],
+            ar: [
+                'عند تفعيل Swarm، يمكنك إعداد شبكة WireGuard خاصة من إعدادات الخوادم. لن يغيّر التحديث وحده شبكتك.',
+                'يرشدك معالج إضافة عامل إلى إنشاء مفتاح على العامل واعتماد مفتاحه العام والانضمام إلى Swarm عبر النفق.',
+            ],
+            es: [
+                'Al activar Swarm, puedes configurar una red privada WireGuard en los ajustes de servidores. La actualización por sí sola no modifica tu red.',
+                'Una guía te ayuda a generar una clave en el nodo, autorizar su clave pública y unirte a Swarm a través del túnel.',
+            ],
+        },
+    },
+    {
+        version: '0.51.0',
+        date: '2026-12-19',
+        changes: {
+            en: [
+                'Manage multiple servers in Settings → Servers. Updating keeps existing standalone apps and databases on their current host. Enabling Swarm is optional.',
+                'Choose separate servers for an app and its database, including WordPress and MariaDB. See where each app runs and keep local volumes pinned to their server.',
+            ],
+            fr: [
+                'Gérez plusieurs serveurs dans les paramètres. Les applications autonomes et les bases existantes restent sur leur serveur après la mise à jour. Swarm reste facultatif.',
+                'Choisissez des serveurs distincts pour une application et sa base, y compris WordPress et MariaDB. Les volumes locaux restent attachés à leur serveur.',
+            ],
+            ar: [
+                'يمكنك إدارة عدة خوادم من الإعدادات. تبقى التطبيقات المستقلة وقواعد البيانات الحالية على خوادمها عند التحديث. تفعيل Swarm اختياري.',
+                'اختر خادمين مختلفين للتطبيق وقاعدة بياناته، بما في ذلك WordPress وMariaDB. تبقى وحدات التخزين المحلية مرتبطة بخادمها.',
+            ],
+            es: [
+                'Administra varios servidores desde los ajustes. Al actualizar, las aplicaciones independientes y las bases de datos existentes permanecen en su servidor. Activar Swarm es opcional.',
+                'Elige servidores distintos para una aplicación y su base de datos, incluidos WordPress y MariaDB. Los volúmenes locales permanecen en su servidor.',
+            ],
+        },
+    },
+    {
+        version: '0.50.0',
+        date: '2026-12-18',
+        changes: {
+            en: [
+                'Fresh installations can run stateless apps with multiple replicas on a single Docker Swarm server. Existing installations keep standalone Docker.',
+                'Dokyr checks each replica before switching traffic. If deployment fails, the previous version keeps serving requests.',
+            ],
+            fr: [
+                'Les nouvelles installations peuvent exécuter plusieurs réplicas des applications sans état sur un seul serveur Docker Swarm. Les installations existantes conservent Docker en mode autonome.',
+                'Dokyr vérifie chaque réplica avant de basculer le trafic. Si le déploiement échoue, la version précédente continue de servir les requêtes.',
+            ],
+            ar: [
+                'يمكن للتثبيتات الجديدة تشغيل عدة نسخ من التطبيقات عديمة الحالة على خادم Docker Swarm واحد. تستمر التثبيتات الحالية في استخدام Docker المستقل.',
+                'يتحقق Dokyr من كل نسخة قبل تحويل حركة المرور. إذا فشل النشر، يستمر الإصدار السابق في خدمة الطلبات.',
+            ],
+            es: [
+                'Las instalaciones nuevas pueden ejecutar varias réplicas de aplicaciones sin estado en un solo servidor Docker Swarm. Las instalaciones existentes mantienen Docker en modo independiente.',
+                'Dokyr comprueba cada réplica antes de redirigir el tráfico. Si falla el despliegue, la versión anterior sigue atendiendo solicitudes.',
+            ],
+        },
+    },
+    {
         version: '0.49.0',
         date: '2026-12-15',
         changes: {

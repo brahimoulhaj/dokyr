@@ -17,6 +17,14 @@ type StreamExecutor interface {
 }
 
 func (d *Docker) ExecStream(ctx context.Context, cid string, cmd Command, input io.Reader, output io.Writer) error {
+	if d.isService(cid) {
+		task, err := d.runningTask(ctx, cid)
+		if err != nil {
+			return err
+		}
+		cid = task
+	}
+
 	env := []string{}
 	for k, v := range cmd.Env {
 		env = append(env, k+"="+v)

@@ -32,6 +32,7 @@ import * as healthCheck from './healthCheck';
 import * as onboarding from './onboarding';
 import * as terminal from './terminal';
 import * as metrics from './metrics';
+import * as servers from './servers';
 import * as dockerMetrics from './dockerMetrics';
 import * as databases from './databases';
 import * as lists from './lists';
@@ -65,6 +66,7 @@ const pick = (l: Code) => ({
     mail: mail[l] as typeof mail.en,
     lists: lists[l] as typeof lists.en,
     command: command[l] as typeof command.en,
+    servers: servers[l] as typeof servers.en,
     dockerMetrics: dockerMetrics[l] as typeof dockerMetrics.en,
     metrics: metrics[l] as typeof metrics.en,
     terminal: terminal[l] as typeof terminal.en,

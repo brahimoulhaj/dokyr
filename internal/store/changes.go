@@ -30,7 +30,7 @@ var watchedTables = map[string]bool{
 	"panel_jobs": true, "volume_backups": true, "metrics_samples": true, "mail_domains": true, "mail_accounts": true,
 	"projects": true, "apps": true, "app_health_checks": true, "deployments": true,
 	"routes": true, "events": true,
-	"db_instances": true, "db_operations": true, "db_backups": true, "backup_policies": true,
+	"agent_instances": true, "db_instances": true, "db_operations": true, "db_backups": true, "backup_policies": true,
 	"db_databases": true, "db_users": true, "db_user_grants": true,
 	"registries": true, "registry_tokens": true, "git_sources": true, "s3_connections": true, "s3_access_keys": true,
 	"notification_channels": true, "alert_rules": true, "settings": true, "api_tokens": true,

@@ -58,7 +58,7 @@ func Adminer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database credentials are unavailable", http.StatusBadGateway)
 		return
 	}
-	address, key, err := svc.Adminer(ctx)
+	address, key, err := svc.Adminer(ctx, d)
 	if err != nil {
 		http.Error(w, "Adminer is unavailable", http.StatusBadGateway)
 		return

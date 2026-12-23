@@ -4,6 +4,8 @@ import { type ReactNode, useMemo, useState } from 'react';
 
 import { fold, ListToolbar, Pager, SearchBox, ToolbarSelect, usePages } from '@/components/list-controls';
 import { DatabaseStatus, NewDatabaseSheet, type EngineOption } from '@/components/database-controls';
+import { DatabaseHost } from '@/components/app-placement';
+import { VpcLabel } from '@/components/vpc';
 import { Badge, Button, cx, Empty, PageHeader, Panel } from '@/components/ui';
 import AppLayout from '@/layouts/AppLayout';
 import { timeAgo } from '@/lib/format';
@@ -11,6 +13,8 @@ import { useT } from '@/lib/i18n';
 import { DeletedBackups, type DeletedBackup } from './DeletedBackups';
 
 type DBItem = {
+    vpc: string | null;
+    worker_id?: string;
     id: string;
     project_id: string;
     name: string;
@@ -64,7 +68,8 @@ function DatabaseRow({ d, projectName }: { d: DBItem; projectName: string }) {
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                     <DatabaseStatus value={shownStatus(d)} />
                     <span className="text-muted">
-                        {engineLabel(d.engine)} {d.version}
+                        {engineLabel(d.engine)} {d.version} <VpcLabel value={d.vpc} />{' '}
+                        <DatabaseHost worker={d.worker_id} />
                     </span>
                     {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
                 </span>

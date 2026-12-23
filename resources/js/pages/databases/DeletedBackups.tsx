@@ -2,6 +2,7 @@ import { router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Sheet, SheetActions } from '@/components/sheet';
+import { VpcChoice } from '@/components/vpc';
 import { Badge, Button, ErrorNote, Field, Panel } from '@/components/ui';
 import { useCan } from '@/lib/can';
 import { formatBytes, timeAgo } from '@/lib/format';
@@ -110,6 +111,7 @@ function Restore({
     const t = useT().databases;
     const whole = backup.scope === 'instance';
     const [choices, field] = whole ? ([projects, 'project_id'] as const) : ([targets, 'target_id'] as const);
+    const [vpc, setVpc] = useState<string | null>(null);
     const form = useForm({
         name: '',
         project_id: projects.find((p) => p.id === backup.project_id)?.id ?? projects[0]?.id ?? '',
@@ -121,10 +123,12 @@ function Restore({
             className="space-y-4 p-5"
             onSubmit={(e) => {
                 e.preventDefault();
+                form.transform((data) => ({ ...data, vpc: vpc ?? '' }));
                 form.post(`/database-backups/deleted/${backup.id}/restore`, { onSuccess: onDone });
             }}
         >
             <p className="text-xs text-muted">{whole ? t.orphanInstanceHint : t.orphanRestoreHint}</p>
+            {whole && <VpcChoice value={vpc} onChange={setVpc} />}
             {choices.length ? (
                 <label className="block space-y-1 text-xs text-muted">
                     <span>{whole ? t.project : t.restoreInto}</span>

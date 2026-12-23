@@ -199,6 +199,7 @@ const (
 	KindMailDomain          = "mail_domain"
 	KindMailAccount         = "mail_account"
 	KindMailForward         = "mail_forward"
+	KindAgent               = "agent"
 )
 
 // orgOf is how each kind finds its organisation: a query taking the ID, answering one org_id.
@@ -225,6 +226,7 @@ var orgOf = map[string]string{
 	KindMailDomain:          `SELECT org_id FROM mail_domains WHERE id = ?`,
 	KindMailAccount:         `SELECT org_id FROM mail_accounts WHERE id = ?`,
 	KindMailForward:         `SELECT org_id FROM mail_forwards WHERE id = ?`,
+	KindAgent:               `SELECT org_id FROM agent_instances WHERE id = ?`,
 }
 
 // OrgOf is the organisation the resource of this kind and ID belongs to; ErrNotFound

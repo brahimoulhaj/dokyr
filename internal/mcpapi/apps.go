@@ -63,19 +63,24 @@ var (
 )
 
 type projectJSON struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	AppCount    int       `json:"app_count"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	NetworkPhase   string    `json:"network_phase"`
+	PrivateNetwork bool      `json:"private_network"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	AppCount       int       `json:"app_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func toProjectJSON(p store.Project) projectJSON {
-	return projectJSON{p.ID, p.Name, p.Description, p.AppCount, p.CreatedAt, p.UpdatedAt}
+	return projectJSON{p.NetworkPhase, p.PrivateNetwork, p.ID, p.Name, p.Description, p.AppCount, p.CreatedAt, p.UpdatedAt}
 }
 
 type appJSON struct {
+	PendingVPC *string `json:"pending_vpc"`
+	VPC        *string `json:"vpc"`
+
 	Mounts              []store.AppMount            `json:"mounts"`
 	Processes           []store.AppProcess          `json:"processes"`
 	ProcessStates       []deploy.ProcessState       `json:"process_states,omitempty"` // only on GET /api/apps/{id}
@@ -104,7 +109,7 @@ type appJSON struct {
 	WatchPaths          []string                    `json:"watch_paths"` // Git apps: a push deploys only when it touches one; empty = every push
 	StartCommand        string                      `json:"start_command"`
 	Ports               []store.AppPort             `json:"ports"`          // published on the server, past the proxy
-	Aliases             []string                    `json:"aliases"`        // extra names on the shared network
+	Aliases             []string                    `json:"aliases"`        // extra names on the project network
 	Template            string                      `json:"template"`       // id of the template the app was created from; "" = none
 	NeedsRedeploy       bool                        `json:"needs_redeploy"` // settings changed since the running deployment; only on GET /api/apps/{id}
 	Strategy            string                      `json:"strategy"`       // rolling or recreate, from the mounts
@@ -117,6 +122,7 @@ type appJSON struct {
 
 func toAppJSON(a store.App) appJSON {
 	return appJSON{
+		PendingVPC: a.PendingVPC, VPC: a.VPC,
 		Mounts:      a.Mounts,
 		Processes:   a.Processes,
 		Environment: store.VisibleEnvironment(a.Environment, a.EnvMeta), EnvironmentMeta: a.EnvMeta, EnvironmentOrder: a.EnvOrder,
@@ -362,8 +368,9 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		PrivateNetwork *bool  `json:"private_network"`
+		Name           string `json:"name"`
+		Description    string `json:"description"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -372,7 +379,12 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	if !validProject(w, in.Name, in.Description) {
 		return
 	}
-	p, err := s.store.CreateProject(r.Context(), in.Name, in.Description)
+	private := in.PrivateNetwork == nil || *in.PrivateNetwork
+	if !private && (!isAdmin(userFrom(r.Context())) || !userFrom(r.Context()).PlatformAdmin) {
+		writeError(w, 403, "forbidden", "Only a platform administrator can select shared networking")
+		return
+	}
+	p, err := s.store.CreateProjectWithNetwork(r.Context(), in.Name, in.Description, private)
 	if s.storeError(w, "create project", err, "a project with this name already exists") {
 		return
 	}
@@ -417,6 +429,10 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toProjectJSON(p))
 }
 
+func (s *Server) SetProjectNetworkCleanup(remove func(context.Context, string) error) {
+	s.removeProjectNetworks = remove
+}
+
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	p, err := s.store.GetProject(r.Context(), r.PathValue("id"))
 	if s.storeError(w, "get project", err, "") {
@@ -426,6 +442,11 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "delete project", err, "delete the project's apps and database instances first") {
 		return
 	}
+	if s.removeProjectNetworks != nil {
+		if err := s.removeProjectNetworks(r.Context(), p.ID); err != nil {
+			s.log.Warn("clean up project network", "project", p.ID, "error", err)
+		}
+	}
 	s.audit(r, "project.delete", "project", p.ID, p.Name, "")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -433,6 +454,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 // appFields is the JSON of the settable app fields. Every field is optional: a create
 // starts from defaults, an update from the app as it is.
 type appFields struct {
+	Runtime     string              `json:"runtime"`
 	Mounts      *[]store.AppMount   `json:"mounts"`
 	Processes   *[]store.AppProcess `json:"processes"`
 	Environment *map[string]string  `json:"environment"`
@@ -683,16 +705,23 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
-	var in appFields
-	if !readJSON(w, r, &in) {
+	var in struct {
+		appFields
+		VPC *string `json:"vpc"`
+	}
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
-	input := in.apply(store.AppInput{})
+	input := in.apply(store.AppInput{VPC: in.VPC})
 	if !validApp(w, input) || !s.mayChangeApp(w, r, store.AppInput{}, input) || !s.validGitSource(w, r, input) || !s.validRegistry(w, r, input) {
 		return
 	}
 	a, err := s.store.CreateApp(r.Context(), r.PathValue("id"), input)
 	if s.storeError(w, "create app", err, "an app with this name already exists in the project") {
+		return
+	}
+	if !s.initialPlacement(w, r, a, in.Runtime) {
+		_ = s.store.DeleteApp(context.WithoutCancel(r.Context()), a.ID)
 		return
 	}
 	detail := a.Image
@@ -751,6 +780,15 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toAppJSON(a))
 }
 
+func (s *Server) cleanupAppNetwork(ctx context.Context, a store.App) {
+	if s.removeProjectNetworks == nil || a.VPC == nil {
+		return
+	}
+	if err := s.store.CleanupWorkloadNetwork(ctx, a.ProjectID, a.ID, a.VPC, s.removeProjectNetworks); err != nil {
+		s.log.Warn("clean up app network", "error", err)
+	}
+}
+
 func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.GetApp(r.Context(), r.PathValue("id"))
 	if s.storeError(w, "get app", err, "") {
@@ -766,6 +804,7 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "delete app", s.store.DeleteApp(r.Context(), a.ID), "") {
 		return
 	}
+	s.cleanupAppNetwork(r.Context(), a)
 	s.audit(r, "app.delete", "app", a.ID, a.Name, "")
 	s.applyProxy(r.Context()) // drops the app's routes; a failure is retried by the proxy supervisor
 	w.WriteHeader(http.StatusNoContent)
@@ -1115,9 +1154,16 @@ func (s *Server) hostReserved(w http.ResponseWriter, r *http.Request, host strin
 		s.internal(w, "check hostname", err)
 		return true
 	}
+	mailHost, err := s.store.MailHost(r.Context())
+	if err != nil {
+		s.internal(w, "check hostname", err)
+		return true
+	}
 	switch {
 	case host == panelDomain:
 		writeError(w, http.StatusConflict, "conflict", "this hostname is the panel's own domain")
+	case mailHost != "" && host == mailHost:
+		writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
 	case host == s.registryDomain(r.Context()):
 		writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in registry's domain")
 	case obs.Domain != "" && host == obs.Domain:

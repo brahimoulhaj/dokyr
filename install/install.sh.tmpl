@@ -4,8 +4,9 @@
 #   curl -fsSL <url>/install.sh | sudo sh
 #
 # Installs Docker if it is missing, then runs the @@NAME@@ panel as a Docker Compose project
-# with its data in @@DATA_DIR@@. Running it again is safe: it keeps the data and recreates the
-# panel container from the configured image.
+# with its data in @@DATA_DIR@@. Running it again is safe: it keeps the data, updates an older
+# panel to this version and recreates its container. If the new panel does not become healthy,
+# the previous one comes back.
 #
 # Environment overrides:
 #   @@PREFIX@@SWARM=true  opt into a single manager and attachable overlay on a fresh install
@@ -23,11 +24,27 @@ DATA_DIR="@@DATA_DIR@@"
 PULL="${@@PREFIX@@PULL:-always}"
 COMPOSE_FILE="$DATA_DIR/compose.yaml"
 ENV_FILE="$DATA_DIR/panel.env"
-# A re-run keeps the image the panel runs now: it may have updated itself past the version
-# this installer was made for. Set @@PREFIX@@IMAGE to switch images explicitly.
+# A re-run updates a release older than this installer, and keeps any other image the panel
+# runs now: it may have updated itself past this version, or be a build of its own. An older
+# release keeps its image name, where the panel looks for its updates.
+# Set @@PREFIX@@IMAGE to switch images explicitly.
+older_release() { # is release $1 older than release $2? Pre-releases and other tags are not.
+  for release in "$1" "$2"; do
+    case "$release" in
+      *[!0-9.]* | .* | *.) return 1 ;;
+      *.*.*) ;;
+      *) return 1 ;;
+    esac
+  done
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+}
 IMAGE="${@@PREFIX@@IMAGE:-}"
 if [ -z "$IMAGE" ] && [ -f "$COMPOSE_FILE" ]; then
   IMAGE=$(sed -n 's/^[[:space:]]*image:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$COMPOSE_FILE" | head -n1)
+  release_image="@@IMAGE@@"
+  if [ "${IMAGE%/*}" = "${release_image%/*}" ] && older_release "${IMAGE##*:}" "@@VERSION@@"; then
+    IMAGE="${IMAGE%:*}:@@VERSION@@"
+  fi
 fi
 IMAGE="${IMAGE:-@@IMAGE@@:@@VERSION@@}"
 
@@ -61,8 +78,12 @@ say "$OS, $ARCH"
 
 # A re-run finds its own proxy on its ports; only a fresh install needs them free.
 installed=false
+previous_image="" # what the panel runs now, to go back to
+previous_id=""
 if command -v docker >/dev/null 2>&1 && docker container inspect "$SLUG" >/dev/null 2>&1; then
   installed=true
+  previous_image=$(docker container inspect --format '{{.Config.Image}}' "$SLUG")
+  previous_id=$(docker container inspect --format '{{.Image}}' "$SLUG")
   say "existing installation found; it is updated in place"
 fi
 if [ "$installed" = false ]; then
@@ -133,8 +154,8 @@ if [ "$swarm" = true ]; then
     active) ;;
     *) die "Swarm is unavailable" ;;
   esac
-  nodes=$(docker node ls -q) || die "This host must be a Swarm manager"
-  [ "$(echo "$nodes" | wc -w)" -eq 1 ] || die "Only single-node Swarm is supported"
+  managers=$(docker node ls --filter role=manager -q) || die "This host must be a Swarm manager"
+  [ "$(echo "$managers" | wc -w)" -eq 1 ] || die "Dokyr requires exactly one Swarm manager"
   [ -n "$network" ] || docker network create --driver overlay --attachable "$SLUG" >/dev/null
 else
   docker network inspect "$SLUG" >/dev/null 2>&1 || docker network create "$SLUG" >/dev/null
@@ -157,17 +178,11 @@ fi
 
 # panel.env is kept across runs, so a hand edit survives a re-install; only the public
 # URL is refreshed when the caller sets it.
+# The panel works out its other settings (database, sessions, application key) itself when it
+# starts, so an environment written by an older installer is as good as a new one.
 umask 077
 if [ ! -f "$ENV_FILE" ]; then
-  cat >"$ENV_FILE" <<EOF
-APP_ENV=production
-APP_URL=$PUBLIC_URL
-SESSION_DRIVER=database
-SESSION_TABLE=web_sessions
-DATABASE_URL=sqlite:$DATA_DIR/panel.db
-@@PREFIX@@PUBLIC_URL=$PUBLIC_URL
-EOF
-  chmod 600 "$ENV_FILE"
+  printf '@@PREFIX@@PUBLIC_URL=%s\n' "$PUBLIC_URL" >"$ENV_FILE"
 fi
 # The proxy's ports go in panel.env when they are not the default, or were set before.
 set_env() {
@@ -177,17 +192,16 @@ set_env() {
     printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
   fi
 }
-if [ -n "${@@PREFIX@@PUBLIC_URL:-}" ]; then
-  set_env APP_URL "$PUBLIC_URL" ""
+if [ -n "${@@PREFIX@@PUBLIC_URL:-}" ] || [ -z "$(env_value @@PREFIX@@PUBLIC_URL)" ]; then
   set_env @@PREFIX@@PUBLIC_URL "$PUBLIC_URL" ""
 fi
-if [ -z "$(env_value APP_KEY)" ]; then
-  key=$(head -c 32 /dev/urandom | base64)
-  [ "${#key}" -eq 44 ] || die "could not generate an application key"
-  set_env APP_KEY "base64:$key" ""
+if [ -n "$(env_value APP_URL)" ]; then # it wins over the public URL when both are there
+  [ -z "${@@PREFIX@@PUBLIC_URL:-}" ] || set_env APP_URL "$PUBLIC_URL" ""
+  PUBLIC_URL=$(env_value APP_URL)
+else
+  PUBLIC_URL=$(env_value @@PREFIX@@PUBLIC_URL)
 fi
 chmod 600 "$ENV_FILE"
-PUBLIC_URL=$(env_value APP_URL)
 PANEL_HOST=$(printf '%s' "$PUBLIC_URL" | sed 's|^https*://||;s|/.*||')
 set_env @@PREFIX@@SWARM "$swarm" false
 if [ "$swarm" = true ]; then
@@ -197,13 +211,14 @@ set_env @@PREFIX@@PROXY_HTTP_PORT "$HTTP_PORT" 80
 set_env @@PREFIX@@PROXY_HTTPS_PORT "$HTTPS_PORT" 443
 [ "$HTTP_PORT" = 80 ] && [ "$HTTPS_PORT" = 443 ] || say "proxy on ports $HTTP_PORT (HTTP) and $HTTPS_PORT (HTTPS)"
 
-cat >"$COMPOSE_FILE" <<EOF
+write_compose() { # $1: the image
+  cat >"$COMPOSE_FILE" <<EOF
 # Written by the $NAME installer. Re-running the installer rewrites this file.
 name: $SLUG
 
 services:
   $SLUG:
-    image: $IMAGE
+    image: $1
     container_name: $SLUG # the proxy reaches the panel as $SLUG:8080
     restart: unless-stopped
     env_file: panel.env
@@ -226,6 +241,32 @@ networks:
     name: $SLUG
     external: true
 EOF
+}
+# Leaving before the new panel is healthy, for whatever reason, brings the previous one back.
+go_back() {
+  [ -n "$previous_id" ] || return 0
+  # A moving tag such as latest names the new image by now.
+  docker tag "$previous_id" "$previous_image" 2>/dev/null || true
+  write_compose "$previous_image"
+  if [ "$(docker container inspect --format '{{.Image}}' "$SLUG" 2>/dev/null)" = "$previous_id" ]; then
+    return 0
+  fi
+  docker logs --tail 20 "$SLUG" 2>&1 || true
+  say "going back to $previous_image"
+  docker compose -f "$COMPOSE_FILE" up -d --pull never --remove-orphans ||
+    die "the previous panel did not start either; see: docker logs $SLUG"
+}
+archive=""
+healthy=false
+leave() {
+  status=$?
+  [ -z "$archive" ] || rm -f "$archive"
+  [ "$healthy" = true ] || go_back
+  exit "$status"
+}
+trap leave EXIT
+trap 'exit 130' HUP INT TERM
+write_compose "$IMAGE"
 
 step "Starting $NAME"
 # A self-hosted release can bundle a pinned docker save archive alongside
@@ -236,12 +277,10 @@ if [ -n "$archive_url" ] && [ "$PULL" != never ] && [ "$IMAGE" = "@@IMAGE@@:@@VE
   [ -n "$archive_sha" ] || die "missing image checksum"
   say "downloading $IMAGE for $ARCH"
   archive=$(mktemp)
-  trap 'rm -f "$archive"' EXIT
   curl -fsSL --retry 3 "$archive_url" -o "$archive"
   printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c - || die "image checksum mismatch"
   docker load -i "$archive"
   rm -f "$archive"
-  trap - EXIT
   PULL=never
 fi
 if [ "$PULL" = "never" ]; then
@@ -250,17 +289,17 @@ if [ "$PULL" = "never" ]; then
 else
   docker compose -f "$COMPOSE_FILE" pull --quiet
 fi
-say "applying database migrations"
-docker compose -f "$COMPOSE_FILE" run --rm -T --no-deps --pull never "$SLUG" migrate --force
 docker compose -f "$COMPOSE_FILE" up -d --pull never --remove-orphans
 
+# The panel migrates its database before it answers.
 say "waiting for the panel"
 i=0
-until docker exec "$SLUG" wget --header="Host: $PANEL_HOST" -qO /dev/null http://127.0.0.1:8080/api/health 2>/dev/null; do
+until docker exec "$SLUG" wget --header="Host: $PANEL_HOST" -qO /dev/null http://127.0.0.1:8080/api/health >/dev/null 2>&1; do
   i=$((i + 1))
-  [ "$i" -lt 60 ] || die "the panel did not become healthy; see: docker logs $SLUG"
+  [ "$i" -lt 120 ] || die "$IMAGE did not become healthy; see: docker logs $SLUG"
   sleep 1
 done
+healthy=true
 
 # A host command that runs the panel CLI inside the container.
 cat >/usr/local/bin/"$SLUG" <<EOF

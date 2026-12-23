@@ -413,6 +413,13 @@ func (s *Service) startHelper(ctx context.Context, target, from string) error {
 	return nil
 }
 
+// failedRecently holds back an automatic update to an image that did not start in the last
+// day. The first check is a minute after a start, so each rollback would start the next attempt.
+func failedRecently(info Info, now time.Time) bool {
+	r := info.LastResult
+	return r != nil && !r.OK && r.To == info.LatestImage && now.Sub(r.FinishedAt) < 24*time.Hour
+}
+
 // Run checks shortly after start and then every interval, and applies an update on its own
 // when auto() says so and nothing is busy.
 func (s *Service) Run(ctx context.Context, interval time.Duration, auto func(context.Context) bool) {
@@ -440,7 +447,7 @@ func (s *Service) Run(ctx context.Context, interval time.Duration, auto func(con
 		if info.Error != "" {
 			s.opts.Log.Warn("update check failed", "error", info.Error)
 		}
-		if info.Available && auto(ctx) {
+		if info.Available && !failedRecently(info, time.Now()) && auto(ctx) {
 			if err := s.Apply(ctx); err != nil {
 				s.opts.Log.Info("automatic update postponed", "reason", err)
 			}

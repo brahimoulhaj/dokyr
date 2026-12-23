@@ -188,6 +188,11 @@ func (s Services) executePanelJob(ctx context.Context, st *store.Store, j store.
 			if err := st.DeleteApp(ctx, app.ID); err != nil {
 				return err
 			}
+			if s.Executor != nil {
+				if err := st.CleanupWorkloadNetwork(ctx, app.ProjectID, app.ID, app.VPC, s.Executor.RemoveProjectNetworks); err != nil {
+					slog.Warn("clean up app network", "app", app.ID, "error", err)
+				}
+			}
 		}
 		audit.TargetType, audit.TargetName = "app", app.Name
 	case "storage.test":

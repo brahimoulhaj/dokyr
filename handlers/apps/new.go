@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -14,6 +15,7 @@ import (
 
 	"app/events"
 	"app/internal/compose"
+	"app/internal/database"
 	"app/internal/deploy"
 	"app/internal/store"
 	"app/internal/templates"
@@ -40,7 +42,20 @@ type StoreInput struct {
 	Port         int                 `json:"port"`
 	CPULimit     float64             `json:"cpu_limit"`
 	MemoryMB     int64               `json:"memory_mb"`
+	VPC          *string             `json:"vpc"`
+	Runtime      string              `json:"runtime"`
+	Database     *templateDatabase   `json:"database"`
 }
+
+// templateDatabase asks for the database a template needs, on a worker or, by default,
+// on this server.
+type templateDatabase struct {
+	WorkerID string `json:"worker_id"`
+}
+
+const vpcNameMessage = "Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter"
+
+const vpcMismatchMessage = "Choose the same VPC for the app and database"
 
 func Create(r *web.Request) *web.Response {
 	projectID := r.PathValue("id")
@@ -108,12 +123,15 @@ func templateProps() []inertia.Props {
 		for j, v := range tpl.Volumes {
 			volumes[j] = v.Target
 		}
+		persistent := len(tpl.Volumes) > 0
 		services := make([]inertia.Props, len(tpl.Services))
 		for j, s := range tpl.Services {
 			services[j] = inertia.Props{"name": s.Name, "image": s.Image}
+			persistent = persistent || len(s.Volumes) > 0
 		}
 		out[i] = inertia.Props{
 			"id":          tpl.ID,
+			"persistent":  persistent,
 			"name":        tpl.Name,
 			"category":    tpl.Category,
 			"description": tpl.Description,
@@ -142,6 +160,9 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	form.Name = strings.TrimSpace(form.Name)
+	if !store.ValidVPC(form.VPC) {
+		return web.Invalid("vpc", vpcNameMessage)
+	}
 
 	if form.SourceType == "template" {
 		return storeTemplate(r, projectID, form)
@@ -158,6 +179,7 @@ func Store(r *web.Request) *web.Response {
 		Port:        form.Port,
 		CPULimit:    form.CPULimit,
 		MemoryMB:    form.MemoryMB,
+		VPC:         form.VPC,
 	}
 	if in.Environment == nil {
 		in.Environment = map[string]string{}
@@ -209,6 +231,12 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if fail := placeApp(r, app, form.Runtime); fail != nil {
+		if err := st.DeleteApp(context.WithoutCancel(r), app.ID); err != nil {
+			slog.ErrorContext(r, "app cleanup", "app", app.ID, "error", err)
+		}
+		return fail
+	}
 	// New apps wait for their port to accept a connection; older ones keep the short wait.
 	if err := st.SetAppHealthCheck(r, app.ID, store.DefaultHealthCheck()); err != nil {
 		slog.ErrorContext(r, "default health check", "app", app.ID, "error", err)
@@ -225,9 +253,19 @@ func Store(r *web.Request) *web.Response {
 	return web.Redirect(destination)
 }
 
+func placeApp(r *web.Request, app store.App, target string) *web.Response {
+	if target == "" {
+		return nil
+	}
+	if problem := services.Panel(r).Place(r.Request, teams.Actor(r), app, target); problem != "" {
+		return web.Invalid("runtime", problem)
+	}
+	return nil
+}
+
 // storeTemplate creates a template's app with its volumes and variables, and the apps of
-// its services. Nothing is deployed and no database is created: the variables a database
-// fills stay empty until the app's owner connects one.
+// its services. Nothing is deployed. A requested database is provisioned in the background;
+// otherwise the variables it fills stay empty until the app's owner connects one.
 func storeTemplate(r *web.Request, projectID string, form StoreInput) *web.Response {
 	tpl, ok := templates.Get(form.Template)
 	if !ok {
@@ -240,6 +278,28 @@ func storeTemplate(r *web.Request, projectID string, form StoreInput) *web.Respo
 	stack, err := tpl.Stack(name)
 	if err != nil {
 		return web.Fail(err)
+	}
+	if form.VPC != nil && *form.VPC == "" && (form.Database != nil || len(stack) > 1) {
+		return web.Invalid("vpc", vpcMismatchMessage)
+	}
+	var instance store.DBInstance
+	if form.Database != nil {
+		spec := tpl.Database
+		if spec == nil {
+			return web.Invalid("database", "this app's template uses no database")
+		}
+		if services.From(r).Databases == nil {
+			return web.Abort(http.StatusServiceUnavailable)
+		}
+		if problem := services.Panel(r).DatabaseTargetProblem(r.Request, teams.Actor(r), form.Database.WorkerID); problem != "" {
+			return web.Invalid("database", problem)
+		}
+		instance = store.DBInstance{VPC: form.VPC, ProjectID: projectID, Name: name + "-db", Engine: spec.Engine, Version: spec.Version, DatabaseName: spec.Name, Username: spec.Name, MemoryMB: 512, CPULimit: 1, WorkerID: form.Database.WorkerID}
+		if err := database.Validate(instance); err != nil {
+			return web.Invalid("database", err.Error())
+		}
+		values, _ := tpl.Connect(instance.Name, nil)
+		maps.Copy(stack[0].Environment, values)
 	}
 	for _, app := range stack {
 		if _, message := appProblem(app.AppInput); message != "" {
@@ -262,6 +322,7 @@ func storeTemplate(r *web.Request, projectID string, form StoreInput) *web.Respo
 	}
 	hosts := map[string]string{}
 	for _, app := range stack {
+		app.VPC = form.VPC
 		a, err := st.CreateApp(r, projectID, app.AppInput)
 		if errors.Is(err, store.ErrConflict) {
 			undo()
@@ -272,6 +333,10 @@ func storeTemplate(r *web.Request, projectID string, form StoreInput) *web.Respo
 			return web.Fail(err)
 		}
 		created = append(created, a)
+		if fail := placeApp(r, a, form.Runtime); fail != nil {
+			undo()
+			return fail
+		}
 		hosts[a.Name] = deploy.AppHost(a.ID)
 		hc := store.DefaultHealthCheck()
 		if app.NoProbe {
@@ -297,6 +362,20 @@ func storeTemplate(r *web.Request, projectID string, form StoreInput) *web.Respo
 		}
 		created[i] = a
 	}
+	if form.Database != nil {
+		d, _, err := services.From(r).Databases.CreateWithOperation(r, instance)
+		if err != nil {
+			undo()
+			if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrBusy) {
+				return web.Invalid("database", err.Error())
+			}
+			if errors.Is(err, store.ErrConflict) {
+				return web.Invalid("database", "a database instance with this name already exists in the project")
+			}
+			return web.Fail(err)
+		}
+		recordDatabase(r, d)
+	}
 	for _, a := range created {
 		recordCreated(r, a, "template "+tpl.ID)
 	}
@@ -319,8 +398,9 @@ type composeResult struct {
 }
 
 type composeInput struct {
-	Compose string `json:"compose"`
-	DryRun  bool   `json:"dry_run"`
+	VPC     *string `json:"vpc"`
+	Compose string  `json:"compose"`
+	DryRun  bool    `json:"dry_run"`
 }
 
 // ImportCompose converts a pasted Compose file into one app per service. With dry_run
@@ -339,6 +419,9 @@ func ImportCompose(r *web.Request) *web.Response {
 	}
 	refuse := func(message string) *web.Response {
 		return web.JSON(map[string]string{"message": message}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if !store.ValidVPC(in.VPC) {
+		return refuse(vpcNameMessage)
 	}
 	if len(in.Compose) > 256*1024 {
 		return refuse("the Compose file must be at most 256 KiB")
@@ -383,6 +466,7 @@ func ImportCompose(r *web.Request) *web.Response {
 
 	var created []store.App
 	for i, app := range result.Apps {
+		app.VPC = in.VPC
 		a, err := st.CreateApp(r, proj.ID, app)
 		if err != nil {
 			// All the services or none: a stack with a part missing would not work.
@@ -411,6 +495,16 @@ func ImportCompose(r *web.Request) *web.Response {
 		recordCreated(r, a, "compose "+a.Image)
 	}
 	return web.JSON(out).WithStatus(http.StatusCreated)
+}
+
+func recordDatabase(r *web.Request, d store.DBInstance) {
+	user := models.CurrentUser(r)
+	if err := services.Store(r).AddEvent(r, store.Event{
+		UserID: user.ID, Actor: user.Email, Action: "database.create",
+		TargetType: "database", TargetID: d.ID, TargetName: d.Name, Detail: d.Engine + " " + d.Version,
+	}); err != nil {
+		slog.ErrorContext(r, "record event", "action", "database.create", "error", err)
+	}
 }
 
 func recordCreated(r *web.Request, app store.App, detail string) {

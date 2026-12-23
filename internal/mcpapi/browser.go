@@ -11,6 +11,10 @@ import (
 
 type browserSessionKey struct{}
 
+func withUser(ctx context.Context, user store.User) context.Context {
+	return context.WithValue(ctx, userKey, user)
+}
+
 func (s *Server) ConfigureSettings(n *notify.Service, host bool) {
 	s.notifier = n
 	s.hostAvailable = host
@@ -20,7 +24,7 @@ func (s *Server) ConfigureSettings(n *notify.Service, host bool) {
 // The pattern is fixed by the route, never supplied by the client.
 func (s *Server) BrowserSettings(pattern string, user store.User, sid string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), userKey, user)
+		ctx := withUser(r.Context(), user)
 		r = r.Clone(context.WithValue(ctx, browserSessionKey{}, sid))
 		r.Pattern = pattern
 		r.URL.Path = "/api/" + strings.TrimPrefix(r.URL.Path, "/settings/data/")
@@ -135,6 +139,9 @@ func (s *Server) settingsAction(pattern string) http.HandlerFunc {
 	case "DELETE /api/alert-rules/{id}":
 		return s.handleDeleteRule
 	default:
+		if action, ok := s.resourceActions()[pattern]; ok {
+			return action
+		}
 		return http.NotFound
 	}
 }

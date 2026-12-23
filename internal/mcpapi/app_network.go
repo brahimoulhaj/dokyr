@@ -10,10 +10,17 @@ import (
 	"strings"
 )
 
+// An app is reached through the proxy, by its hostnames. Two settings reach past it, and
+// both are an admin's (a platform admin's on a multi-tenant panel): a published port
+// listens on the server itself, and an alias can also be resolved by the
+// panel and proxy, which participate in multiple networks.
+
 const (
 	maxPorts   = 20
 	maxAliases = 10
 )
+
+var deploymentAlias = regexp.MustCompile(`^(swarm-)?app-[a-z0-9]{26}(-[a-z0-9]{6})?$`)
 
 var aliasRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -63,6 +70,13 @@ func aliasesProblem(aliases []string) string {
 // networkProblem says why the caller may not save next's ports and aliases over prev's;
 // "" when they may (or did not change them).
 func (s *Server) networkProblem(u store.User, prev, next store.AppInput) string {
+	// Caddy and the panel resolve deployment names across projects. Keep
+	// previously saved aliases editable but prevent new upstream collisions.
+	for _, alias := range next.Aliases {
+		if deploymentAlias.MatchString(alias) && !slices.Contains(prev.Aliases, alias) {
+			return "this network alias is reserved for Dokyr deployments"
+		}
+	}
 	if samePorts(prev.Ports, next.Ports) && slices.Equal(prev.Aliases, next.Aliases) {
 		return ""
 	}

@@ -132,6 +132,7 @@ func Show(r *web.Request) *web.Response {
 		"build_options": app.Git.Options, "port": app.Port, "start_command": app.StartCommand,
 		"cpu_limit": app.CPULimit, "memory_mb": app.MemoryMB, "desired_state": app.DesiredState,
 		"current_deployment_id": app.CurrentDeploymentID, "processes": app.Processes,
+		"vpc": app.VPC, "pending_vpc": app.PendingVPC,
 		"strategy": app.Strategy(), "runtime_state": "", "needs_redeploy": false, "push_deploy": app.PushDeploy, "watch_paths": app.WatchPaths,
 	}
 	props := inertia.Props{

@@ -226,6 +226,13 @@ func TestDatabaseReferences(t *testing.T) {
 	if _, err := ResolveEnvironment(ctx, svc.st, other.ID, env); err == nil {
 		t.Fatal("cross-project reference exposed a credential")
 	}
+	if _, err := svc.MoveProject(ctx, d.ID, other.ID); !errors.Is(err, store.ErrDBNetworkMove) {
+		t.Fatalf("live move: %v", err)
+	}
+	if err := svc.Action(ctx, d.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
 	before, err := svc.st.GetDBInstance(ctx, d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -235,8 +242,15 @@ func TestDatabaseReferences(t *testing.T) {
 	if err != nil || moved.ProjectID != other.ID || moved.Status != before.Status || moved.DesiredState != before.DesiredState || moved.ID != d.ID {
 		t.Fatalf("move = %+v, %v", moved, err)
 	}
-	if len(h.commands) != commands || len(h.specs) != specs || svc.Runtime(ctx, d.ID) != "running" {
-		t.Fatal("move modified the running database")
+	if len(h.commands) != commands || len(h.specs) != specs {
+		t.Fatal("metadata change modified the database")
+	}
+	if err := svc.Action(ctx, d.ID, "start"); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	if len(h.specs) <= specs || h.specs[len(h.specs)-1].ProjectNetwork != other.ID {
+		t.Fatal("database did not move to the destination network")
 	}
 	if _, err := ResolveEnvironment(ctx, svc.st, p.ID, env); err == nil {
 		t.Fatal("old project still resolves moved database")
@@ -309,5 +323,94 @@ func TestDatabaseOperationRecovery(t *testing.T) {
 	got, err = svc.st.GetDBOperation(ctx, op.ID)
 	if err != nil || got.Status != "succeeded" || got.InstanceName != d.Name {
 		t.Fatalf("deleted instance result = %+v, %v", got, err)
+	}
+}
+
+func TestVPCDatabaseReferences(t *testing.T) {
+	svc, h, p := testService(t)
+	ctx := t.Context()
+	q, err := svc.st.CreateProject(ctx, "other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, wrong, isolated := "web", "other", ""
+	in := input(p, "mariadb", "11.4")
+	in.VPC = &name
+	d, err := svc.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	net, err := svc.st.WorkloadNetwork(ctx, q.ID, "app", &name)
+	if err != nil || len(h.specs) == 0 || h.specs[0].ProjectNetwork != net {
+		t.Fatalf("database network %q %v", net, err)
+	}
+	env := map[string]string{"DB": "${db.main.HOST}"}
+	for _, v := range []*string{&wrong, &isolated, nil} {
+		if _, err := ResolveAppEnvironment(ctx, svc.st, store.App{ProjectID: p.ID, VPC: v}, env); err == nil {
+			t.Fatal("resolved across networks")
+		}
+	}
+	got, err := ResolveAppEnvironment(ctx, svc.st, store.App{ProjectID: q.ID, VPC: &name}, env)
+	if err != nil || got["DB"] != ContainerName(d.ID) {
+		t.Fatal(got, err)
+	}
+}
+
+type placementHost struct {
+	*testHost
+	volume string
+}
+
+func (h *placementHost) VerifyDatabaseVolume(_ context.Context, volume string, _ bool) error {
+	if h.volume != volume {
+		return errors.New("missing volume")
+	}
+	return nil
+}
+
+func TestStoppedDatabaseRuntime(t *testing.T) {
+	svc, h, p := testService(t)
+	ctx := t.Context()
+	host := &placementHost{testHost: h}
+	svc.ex = host
+	d, err := svc.Create(ctx, input(p, "postgres", "17"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	action := func(op string) {
+		t.Helper()
+		if err := svc.Action(ctx, d.ID, op); err != nil {
+			t.Fatal(err)
+		}
+		svc.Wait()
+	}
+	action("stop")
+	swarm := true
+	if _, err := svc.ConfigureStopped(ctx, d.ID, nil, &swarm); err == nil {
+		t.Fatal("accepted missing volume")
+	}
+	if _, err := h.InspectContainer(ctx, ContainerName(d.ID)); err != nil {
+		t.Fatal("lost stopped container", err)
+	}
+	host.volume = VolumeName(d.ID)
+	for _, useSwarm := range []bool{true, false} {
+		updated, err := svc.ConfigureStopped(ctx, d.ID, nil, &useSwarm)
+		if err != nil || updated.SwarmService != useSwarm || updated.VPC != nil {
+			t.Fatalf("runtime change %v %v", updated, err)
+		}
+		action("start")
+		spec := h.specs[len(h.specs)-1]
+		if svc.Runtime(ctx, d.ID) != "running" || spec.Mounts[0].Volume != host.volume || spec.ProjectNetwork != p.ID || spec.Name != runtimeName(updated) {
+			t.Fatal("changed storage or network")
+		}
+		if useSwarm && (spec.Replicas != 1 || len(spec.Aliases) != 1 || spec.Aliases[0] != ContainerName(d.ID)) {
+			t.Fatal("expected one service replica with original hostname")
+		}
+		if !useSwarm && spec.Replicas != 0 {
+			t.Fatal("expected standalone container")
+		}
+		action("stop")
 	}
 }

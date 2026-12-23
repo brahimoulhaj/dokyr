@@ -61,6 +61,9 @@ export type HealthCheck = {
 };
 
 export type App = {
+    /** null: the project's network, as before VPCs. '': isolated. */
+    vpc: string | null;
+    pending_vpc: string | null;
     id: string;
     name: string;
     source_type: 'image' | 'git';

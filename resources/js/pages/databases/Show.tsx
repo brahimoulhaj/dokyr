@@ -1,7 +1,11 @@
 import { useLiveReload } from '@/lib/live';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { DatabaseHost, ServerPicker, useServers } from '@/components/app-placement';
+import { EditVpc, VpcChoice, VpcLabel } from '@/components/vpc';
+import { api } from '../settings/api';
 import { ActionsMenu } from '@/components/actions-menu';
 import { DatabaseSelect, DatabaseStatus } from '@/components/database-controls';
 import { ConfirmDialog, ConfirmModal } from '@/components/confirm-dialog';
@@ -34,6 +38,10 @@ const databaseTabs = ['overview', 'access', 'connection', 'backups', 'logs', 'me
 type DatabaseTab = (typeof databaseTabs)[number];
 
 export type DBInstance = {
+    /** null: the project's network, as before VPCs. '': isolated. */
+    vpc: string | null;
+    worker_id?: string;
+    swarm_service: boolean;
     id: string;
     project_id: string;
     name: string;
@@ -253,7 +261,9 @@ export default function DatabaseShow({
                             </Detail>
                             <Detail label={t.databases.cpu}>{d.cpu_limit || t.databases.unlimited}</Detail>
                             <Detail label={t.databases.memory}>{d.memory_mb || t.databases.unlimited}</Detail>
-                            <Detail label={t.databases.volume}>{volume}</Detail>
+                            <Detail label={t.databases.volume}>
+                                {volume} <DatabaseHost worker={d.worker_id} />
+                            </Detail>
                         </dl>
                     </Panel>
                     <p className="text-xs text-muted">{t.databases.privateHint}</p>
@@ -447,6 +457,7 @@ export default function DatabaseShow({
 
             {tab === 'settings' && (
                 <div className="space-y-5">
+                    <DatabasePlacement key={JSON.stringify([d.id, d.vpc, d.swarm_service])} d={d} busy={isBusy} />
                     <Panel title={t.databases.project}>
                         <form
                             className="max-w-xl space-y-4 p-4"
@@ -470,7 +481,9 @@ export default function DatabaseShow({
                                         ))}
                                     </select>
                                 </label>
-                                <p className="text-xs text-muted">{t.databases.projectMoveHint}</p>
+                                <p className="text-xs text-muted">
+                                    {d.vpc == null ? t.databases.projectMoveHint : <VpcLabel value={d.vpc} />}
+                                </p>
                                 {projectForm.errors.project_id && (
                                     <ErrorNote>{projectForm.errors.project_id}</ErrorNote>
                                 )}
@@ -516,18 +529,87 @@ export default function DatabaseShow({
     );
 }
 
+function DatabasePlacement({ d, busy }: { d: DBInstance; busy: boolean }) {
+    const t = useT();
+    const client = useQueryClient();
+    const servers = useServers();
+    const [vpc, setVpc] = useState<string | null | undefined>(d.vpc);
+    const [swarm, setSwarm] = useState(d.swarm_service);
+    const stopped = d.status === 'stopped' && d.desired_state === 'stopped';
+    const save = useMutation({
+        mutationFn: () =>
+            api(`/databases/${d.id}/placement`, {
+                method: 'PUT',
+                body: {
+                    vpc: vpc === d.vpc ? undefined : vpc,
+                    swarm_service: swarm === d.swarm_service ? undefined : swarm,
+                },
+            }),
+        onSuccess: () => {
+            void client.invalidateQueries({ queryKey: ['vpcs'] });
+            router.reload();
+        },
+    });
+    return (
+        <Panel title={t.project.dbPlacement}>
+            <form
+                className="max-w-xl space-y-4 p-4 text-sm"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    save.mutate();
+                }}
+            >
+                <p>
+                    {t.servers.current} · {d.swarm_service ? 'Swarm' : t.servers.container} · <VpcLabel value={d.vpc} />
+                </p>
+                <p className="text-xs text-muted">VPC</p>
+                <EditVpc value={vpc} onChange={setVpc} legacy={d.vpc == null} />
+                {servers.owner && (
+                    <label className="flex items-center gap-2">
+                        <input
+                            type="checkbox"
+                            checked={swarm}
+                            disabled={!!d.worker_id || !servers.data?.enabled}
+                            onChange={(e) => setSwarm(e.target.checked)}
+                        />
+                        Swarm · {t.servers.manager}
+                    </label>
+                )}
+                <p className="text-xs text-muted">{t.project.dbVpcHint}</p>
+                {!stopped && <p className="text-xs text-warn">{t.project.stopFirst}</p>}
+                {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+                <Button
+                    disabled={
+                        busy ||
+                        !stopped ||
+                        vpc === undefined ||
+                        save.isPending ||
+                        (vpc === d.vpc && swarm === d.swarm_service)
+                    }
+                >
+                    {t.common.save}
+                </Button>
+            </form>
+        </Panel>
+    );
+}
+
 function RestoreForm({ id, backup, onDone }: { id: string; backup: DBBackup; onDone: () => void }) {
     const t = useT().databases;
     const instance = backup.scope === 'instance';
     const form = useForm({ name: '', operation: '' });
+    const [vpc, setVpc] = useState<string | null>(null);
+    const [worker, setWorker] = useState('');
     return (
         <form
             className="space-y-4 p-5"
             onSubmit={(e) => {
                 e.preventDefault();
+                if (instance) form.transform((data) => ({ ...data, vpc: vpc ?? '', worker_id: worker }));
                 form.post(`/databases/${id}/backups/${backup.id}/restore`, { onSuccess: onDone });
             }}
         >
+            {instance && <VpcChoice value={vpc} onChange={setVpc} />}
             <Field
                 required
                 name="name"
@@ -538,6 +620,7 @@ function RestoreForm({ id, backup, onDone }: { id: string; backup: DBBackup; onD
                 value={form.data.name}
                 onChange={(e) => form.setData('name', e.target.value)}
             />
+            {instance && <ServerPicker database value={worker} onChange={setWorker} />}
             {form.errors.operation && <ErrorNote>{form.errors.operation}</ErrorNote>}
             <SheetActions>
                 <Button type="submit" disabled={form.processing}>

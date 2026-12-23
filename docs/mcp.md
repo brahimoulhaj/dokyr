@@ -23,7 +23,7 @@ Exactly what its user may do with an [API token](api.md), no more:
 
 This is not a second set of rules. Each tool is a call to the HTTP API made in-process as
 the agent's user, through the same handlers the web app uses (`internal/mcpserver`,
-`internal/api/mcp.go`). A permission added to the API applies to agents too. The tool
+`internal/mcpapi/mcp.go`). A permission added to the API applies to agents too. The tool
 list only hides what the user's access would refuse anyway: delete tools for a
 maintainer, every write tool for a read-only connection.
 

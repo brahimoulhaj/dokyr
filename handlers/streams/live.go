@@ -37,6 +37,7 @@ func Live(r *web.Request) *web.Response {
 				case "docker":
 					if overview && svc.DockerStats != nil {
 						if data := svc.DockerStats.Snapshot(); !data.CheckedAt.IsZero() {
+							data.Mode = services.Panel(r).Mode()
 							if err := send(web.Event{Name: "docker", Data: data}); err != nil {
 								return err
 							}
@@ -53,6 +54,9 @@ func Live(r *web.Request) *web.Response {
 						topics["queue"] = true
 					}
 				case "panel_jobs":
+					topics["queue"] = true
+				case "agent_instances", "agents":
+					topics["agents"] = true
 					topics["queue"] = true
 				case "mail_domains", "mail_accounts", "mail":
 					topics["mail"] = true

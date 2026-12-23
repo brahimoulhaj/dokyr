@@ -1,10 +1,18 @@
-# Development image for the Go panel. `docker compose watch` syncs source edits into
-# /src and restarts the container, which recompiles with `go run` from a warm cache.
+# Development image for the panel (the Laravel for Go application). `docker compose watch`
+# syncs source edits into /src and restarts the container, which recompiles from a warm
+# cache (dev/api.sh).
 # The same Alpine as the runtime image (Dockerfile), so the pinned tools below are the same builds.
-FROM golang:1.26-alpine3.22
+# Go is copied in from the image the runtime Dockerfile builds with: the golang images for an
+# older Alpine stop getting Go releases, and go.mod then asks for a newer one than they have.
+FROM golang:1.27-alpine AS go
 
-# go.mod asks for a newer Go than the Alpine 3.22 image has: fetch that toolchain.
-ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto
+FROM alpine:3.22
+COPY --from=go /usr/local/go /usr/local/go
+# GOTOOLCHAIN=auto fetches a newer Go when go.mod asks for one.
+ENV GOPATH=/go PATH=/go/bin:/usr/local/go/bin:$PATH \
+    CGO_ENABLED=0 GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto
+# sqlite copies the panel's database before it is migrated (dev/api.sh).
+RUN apk add --no-cache ca-certificates tzdata sqlite
 # git fetches Git apps (ssh for deploy keys); the docker CLI with buildx builds them on the mounted daemon.
 # Pinned to a release each: Alpine replaces a package's revision (-r5) in place when it
 # patches it, so the pin is on the version and takes those fixes, not on the revision,
@@ -52,10 +60,25 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY cmd/ cmd/
+# Every folder the panel is compiled from. A new one goes here and in compose.yaml (watch).
+COPY main.go dbgate.go ./
+COPY bootstrap/ bootstrap/
+COPY commands/ commands/
+COPY database/ database/
+COPY events/ events/
+COPY handlers/ handlers/
 COPY internal/ internal/
-# The web app is served by Vite in development; the embed only needs the directory to exist.
-RUN mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep \
-    && go build -o /dev/null ./cmd/panel   # fills the build cache so restarts compile fast
+COPY jobs/ jobs/
+COPY listeners/ listeners/
+COPY models/ models/
+COPY resources/resources.go resources/
+COPY resources/views/ resources/views/
+COPY routes/ routes/
+COPY services/ services/
+COPY support/ support/
+COPY teams/ teams/
+COPY public/ public/
+RUN go build -o /usr/local/bin/panel .   # fills the build cache so restarts compile fast
 
-CMD ["go", "run", "./cmd/panel", "serve"]
+COPY dev/api.sh /usr/local/bin/dev-api
+CMD ["sh", "/usr/local/bin/dev-api"]

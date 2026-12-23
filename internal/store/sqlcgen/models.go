@@ -8,6 +8,40 @@ import (
 	"database/sql"
 )
 
+type AgentInstance struct {
+	ID           string
+	OrgID        string
+	Name         string
+	Engine       string
+	Version      string
+	Config       string
+	Secrets      string
+	CpuLimit     float64
+	MemoryMb     int64
+	DesiredState string
+	Status       string
+	Error        string
+	CreatedAt    string
+	UpdatedAt    string
+	OauthToken   string
+}
+
+type AgentUsage struct {
+	ID           string
+	OrgID        string
+	AgentID      string
+	Provider     string
+	Model        string
+	InputTokens  int64
+	OutputTokens int64
+	TotalTokens  int64
+	CostUsd      float64
+	LatencyMs    int64
+	Status       int64
+	CreatedAt    string
+	CachedTokens int64
+}
+
 type AlertRule struct {
 	ID        string
 	Event     string
@@ -66,6 +100,9 @@ type App struct {
 	WatchPaths          string
 	PublishedPorts      string
 	Aliases             string
+	Vpc                 sql.NullString
+	PendingVpc          sql.NullString
+	ImportSource        string
 }
 
 type AppHealthCheck struct {
@@ -148,23 +185,27 @@ type DbDatabase struct {
 }
 
 type DbInstance struct {
-	ID           string
-	ProjectID    string
-	Name         string
-	Engine       string
-	Version      string
-	DatabaseName string
-	Username     string
-	Credentials  string
-	CpuLimit     float64
-	MemoryMb     int64
-	DesiredState string
-	Status       string
-	Error        string
-	CreatedAt    string
-	UpdatedAt    string
-	PublicPort   int64
-	PublicAllow  string
+	ID            string
+	ProjectID     string
+	Name          string
+	Engine        string
+	Version       string
+	DatabaseName  string
+	Username      string
+	Credentials   string
+	CpuLimit      float64
+	MemoryMb      int64
+	DesiredState  string
+	Status        string
+	Error         string
+	CreatedAt     string
+	UpdatedAt     string
+	PublicPort    int64
+	PublicAllow   string
+	WorkerID      string
+	Vpc           sql.NullString
+	SwarmService  int64
+	RequireVolume int64
 }
 
 type DbOperation struct {
@@ -397,6 +438,8 @@ type Project struct {
 	EnvInherit       int64
 	EnvironmentOrder string
 	OrgID            string
+	PrivateNetwork   int64
+	NetworkPhase     string
 }
 
 type Redirect struct {
@@ -523,4 +566,9 @@ type VolumeBackup struct {
 	CreatedAt      string
 	FinishedAt     sql.NullString
 	OrgID          string
+}
+
+type VolumeHome struct {
+	Volume string
+	Home   string
 }

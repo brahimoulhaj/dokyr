@@ -1,14 +1,13 @@
-# Development image for the web app: Vite with hot module replacement. `docker compose
-# watch` syncs edits into /app/web and Vite picks them up at once.
+# Development image for the frontend: Vite with hot module replacement. `docker compose
+# watch` syncs edits into /app/resources and Vite picks them up at once.
 FROM node:22-alpine
+WORKDIR /app
 
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
-WORKDIR /app/web
+COPY package.json package-lock.json ./
+RUN npm ci
 
-COPY web/package.json web/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+COPY vite.config.ts tsconfig.json ./
+COPY dev/vite.config.ts dev/
+COPY resources/ resources/
 
-COPY web/ ./
-
-CMD ["pnpm", "exec", "vite", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+CMD ["npx", "vp", "dev", "--config", "dev/vite.config.ts"]

@@ -3,9 +3,11 @@ package deploy
 import (
 	"app/internal/executor"
 	"app/internal/store"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (s *Service) prepareMounts(app store.App, dep store.Deployment) ([]executor.Mount, error) {
@@ -43,4 +45,42 @@ func (s *Service) prepareMounts(app store.App, dep store.Deployment) ([]executor
 		mounts = append(mounts, mount)
 	}
 	return mounts, nil
+}
+
+// Resolve and verify every volume before the old deployment is stopped.
+func (s *Service) prepareStorage(ctx context.Context, a store.App, placement string) error {
+	if len(a.Mounts) == 0 {
+		return nil
+	}
+	if err := s.opts.Store.CheckHome(ctx, a, placement); err != nil {
+		return err
+	}
+	home := "manager"
+	var worker *executor.Docker
+	if id, remote := strings.CutPrefix(placement, "worker:"); remote {
+		var err error
+		worker, err = s.opts.Workers.Host(ctx, id)
+		if err != nil {
+			return err
+		}
+		home = placement
+	}
+	for _, m := range a.Mounts {
+		if m.Type != "volume" {
+			continue
+		}
+		if worker != nil {
+			prior, err := s.opts.Store.VolumeHome(ctx, m.Source)
+			if err != nil {
+				return err
+			}
+			if err := worker.CheckVolume(ctx, m.Source, a.ID, prior == ""); err != nil {
+				return fmt.Errorf("verify worker volume %s: %w", m.Source, err)
+			}
+		}
+		if err := s.opts.Store.ClaimVolume(ctx, m.Source, home); err != nil {
+			return err
+		}
+	}
+	return nil
 }

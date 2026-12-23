@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -25,7 +26,12 @@ func databasePrompt(r *web.Request, st *store.Store, app store.App) (inertia.Pro
 	}
 	instances := make([]inertia.Props, 0)
 	for _, d := range all {
-		if d.ProjectID != app.ProjectID || d.Engine != tpl.Database.Engine {
+		if d.Engine != tpl.Database.Engine {
+			continue
+		}
+		if connected, err := sameNetwork(r, st, app, d); err != nil {
+			return nil, err
+		} else if !connected {
 			continue
 		}
 		catalog, err := st.DatabaseCatalog(r, d.ID)
@@ -38,7 +44,20 @@ func databasePrompt(r *web.Request, st *store.Store, app store.App) (inertia.Pro
 			"databases": catalog.Databases, "users": users,
 		})
 	}
-	return inertia.Props{"template": tpl.Name, "engine": tpl.Database.Engine, "instances": instances}, nil
+	engines := slices.DeleteFunc(database.Engines(), func(e database.Engine) bool { return e.ID != tpl.Database.Engine })
+	return inertia.Props{"template": tpl.Name, "engine": tpl.Database.Engine, "database": tpl.Database.Name, "engines": engines, "instances": instances}, nil
+}
+
+func sameNetwork(ctx context.Context, st *store.Store, app store.App, db store.DBInstance) (bool, error) {
+	if !store.SameNetwork(app.ProjectID, app.VPC, db.ProjectID, db.VPC) {
+		return false, nil
+	}
+	a, err := st.WorkloadNetwork(ctx, app.ProjectID, app.ID, app.VPC)
+	if err != nil {
+		return false, err
+	}
+	d, err := st.WorkloadNetwork(ctx, db.ProjectID, db.ID, db.VPC)
+	return a == d, err
 }
 
 func ConnectDatabase(r *web.Request) *web.Response {
@@ -60,11 +79,22 @@ func ConnectDatabase(r *web.Request) *web.Response {
 	}
 	st := services.Store(r)
 	db, err := st.GetDBInstance(r, in.InstanceID)
-	if errors.Is(err, store.ErrNotFound) || err == nil && db.ProjectID != app.ProjectID {
+	if errors.Is(err, store.ErrNotFound) || err == nil && app.VPC == nil && db.ProjectID != app.ProjectID {
 		return web.Invalid("database", "choose a database instance of this app's project")
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+	// A VPC reaches across projects, so the instance may be of another one of this team.
+	if err := st.InOrg(r, store.KindDatabase, db.ID); errors.Is(err, store.ErrNotFound) {
+		return web.Invalid("database", "choose a database instance of this app's project")
+	} else if err != nil {
+		return web.Fail(err)
+	}
+	if connected, err := sameNetwork(r, st, app, db); err != nil {
+		return web.Fail(err)
+	} else if !connected {
+		return web.Invalid("database", vpcMismatchMessage)
 	}
 	if db.Engine != tpl.Database.Engine {
 		return web.Invalid("database", tpl.Name+" needs a "+tpl.Database.Engine+" database")

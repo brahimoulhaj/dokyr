@@ -46,6 +46,7 @@ func Show(r *web.Request) *web.Response {
 		if svc.DockerStats != nil {
 			data := svc.DockerStats.Snapshot()
 			if !data.CheckedAt.IsZero() {
+				data.Mode = services.Panel(r).Mode()
 				return snapshot(data)
 			}
 		}

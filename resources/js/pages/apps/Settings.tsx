@@ -1,9 +1,15 @@
 import { Link, router, useForm } from '@inertiajs/react';
 
-import { ConfirmButton, cx, Field, Panel } from '@/components/ui';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { AppPlacement } from '@/components/app-placement';
+import { EditVpc, VpcLabel } from '@/components/vpc';
+import { Button, ConfirmButton, cx, ErrorNote, Field, Panel } from '@/components/ui';
 import { useCan } from '@/lib/can';
 import { useT } from '@/lib/i18n';
 
+import { api } from '../settings/api';
 import { EnvironmentSettings } from './Environment';
 import { HealthCheckPanel } from './Health';
 import { AppMailPanel } from './Mail';
@@ -17,6 +23,7 @@ import type { App, AppDetails } from './detail-types';
 
 const sections = [
     'general',
+    'vpc',
     'source',
     'resources',
     'environment',
@@ -58,6 +65,8 @@ export function AppSettings({ base, details }: { base: string; details: AppDetai
                 ))}
             </nav>
             <div key={section} className="min-w-0 flex-1 space-y-6">
+                {section === 'vpc' && <AppVpc key={JSON.stringify([app.id, app.vpc, app.pending_vpc])} app={app} />}
+                {section === 'general' && <AppPlacement app={app} settings />}
                 {section === 'general' && <GeneralSettings app={app} base={base} />}
                 {section === 'source' && <SourceSettings base={base} details={details} />}
                 {section === 'resources' && <ResourceSettings app={app} base={base} />}
@@ -90,6 +99,59 @@ export function AppSettings({ base, details }: { base: string; details: AppDetai
                 )}
             </div>
         </div>
+    );
+}
+
+function AppVpc({ app }: { app: App }) {
+    const t = useT();
+    const client = useQueryClient();
+    const selected = app.pending_vpc ?? app.vpc;
+    const [value, setValue] = useState<string | null | undefined>(selected);
+    const save = useMutation({
+        mutationFn: (cancel: boolean) =>
+            api(`/apps/${app.id}/vpc`, { method: 'PUT', body: cancel ? { cancel: true } : { vpc: value } }),
+        onSuccess: () => {
+            void client.invalidateQueries({ queryKey: ['vpcs'] });
+            router.reload({ only: ['app'] });
+        },
+    });
+    return (
+        <Panel title="VPC">
+            <form
+                className="space-y-4 p-4 text-sm"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    save.mutate(value === app.vpc);
+                }}
+            >
+                <p>
+                    {t.servers.current} · <VpcLabel value={app.vpc} />
+                </p>
+                {app.pending_vpc != null && (
+                    <p className="text-warn">
+                        {t.project.nextVpc} · <VpcLabel value={app.pending_vpc} />
+                    </p>
+                )}
+                <EditVpc value={value} onChange={setValue} legacy={app.vpc == null} />
+                <p className="text-xs text-muted">{t.project.appVpcHint}</p>
+                {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+                <div className="flex flex-wrap gap-2">
+                    <Button disabled={save.isPending || value === undefined || selected === value || value === app.vpc}>
+                        {t.app.saveSettings}
+                    </Button>
+                    {app.pending_vpc != null && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={save.isPending}
+                            onClick={() => save.mutate(true)}
+                        >
+                            {t.project.cancelVpc}
+                        </Button>
+                    )}
+                </div>
+            </form>
+        </Panel>
     );
 }
 

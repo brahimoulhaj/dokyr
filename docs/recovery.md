@@ -63,8 +63,12 @@ cd /var/lib/dokyr && docker compose up -d
 - **After an update**: a failed update puts the previous version back by itself; see
   `docker logs dokyr-updater`. To pin a version by hand, set the `image:` line in
   `/var/lib/dokyr/compose.yaml` and run `docker compose up -d` there. An older image
-  cannot open a database a newer one has migrated: restore a panel backup made before the
-  update instead ([Backups and restore](backups.md)).
+  may not work with a database a newer one has migrated. The database from before is in
+  `/var/lib/dokyr/backups/pre-migrate-*.db`: stop the panel (`docker stop dokyr`), move
+  `dokyr.db`, `dokyr.db-wal` and `dokyr.db-shm` away, copy that file to `dokyr.db`, then
+  start the older image. What changed in the panel since the update is lost.
+- **"The database could not be migrated"** in the panel's log: the database is unchanged.
+  Put the previous version back as above, and report the error.
 - **Disk full**: free space first (`docker system df`, `docker image prune`); SQLite needs
   room to write.
 - **`secret.key` missing or replaced**: the database's secrets cannot be decrypted without
@@ -82,8 +86,8 @@ databases: [Backups and restore](backups.md#restore-the-panel).
 
 ## Running the installer again
 
-Safe at any time: it keeps `/var/lib/dokyr`, keeps the image the panel runs now (it may
-have updated itself since) and recreates the panel container. Use it when the container
+Safe at any time: it keeps `/var/lib/dokyr`, updates a panel older than the installer
+(a newer one keeps its version) and recreates the panel container. Use it when the container
 or the `dokyr` host command was removed by accident.
 
 ## Removing a user's access in a hurry

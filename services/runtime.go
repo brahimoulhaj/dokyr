@@ -16,6 +16,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
+	"app/internal/agent"
 	"app/internal/auth"
 	"app/internal/brand"
 	"app/internal/builder"
@@ -42,6 +43,7 @@ import (
 func PanelConfig(env *config.Env) panelconfig.Config {
 	cfg := panelconfig.Load()
 	if env.Bool(brand.EnvPrefix()+"SWARM", false) {
+		cfg.Swarm = true
 		cfg.SwarmReplicas = max(1, env.Int(brand.EnvPrefix()+"SWARM_REPLICAS", 1))
 	}
 
@@ -55,6 +57,8 @@ func PanelConfig(env *config.Env) panelconfig.Config {
 	return cfg
 }
 
+// bootRuntime starts the engines: the proxy, the schedulers, the samplers and the recovery of
+// interrupted work. One process may do so per installation, the one that serves HTTP.
 func bootRuntime(env *config.Env, app *laravel.App) Services {
 	log := slog.Default()
 	cfg := PanelConfig(env)
@@ -88,31 +92,30 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	var panelBackups *selfbackup.Service
 	if box != nil {
 		panelBackups = selfbackup.New(st, log, brand.Version, cfg.DataDir, cfg.KeyPath())
-		if len(os.Args) == 1 {
-			go panelBackups.Watch(baseCtx)
+		go panelBackups.Watch(baseCtx)
+	}
+	dockerOpts := executor.Options{ProxyContainer: proxyName}
+	if inContainer() {
+		if dockerOpts.PanelContainer, err = os.Hostname(); err != nil {
+			log.Warn("panel container name unavailable", "error", err)
 		}
 	}
-	ex, err := executor.NewDocker(executor.Options{})
+	ex, err := executor.NewDocker(dockerOpts)
 	if err != nil {
 		log.Warn("docker executor unavailable; deploys and databases disabled", "error", err)
 		return startPanelJobs(baseCtx, st, env, Services{secrets: box, PanelBackups: panelBackups, cancel: cancel})
 	}
 
-	if cfg.SwarmReplicas > 0 {
-		ctx, stop := context.WithTimeout(baseCtx, 15*time.Second)
-		err := ex.EnableSwarm(ctx)
-		stop()
-		if err != nil {
-			_ = ex.Close()
-			log.Error("Swarm unavailable; Docker runtime disabled", "error", err)
-			return startPanelJobs(baseCtx, st, env, Services{secrets: box, PanelBackups: panelBackups, cancel: cancel})
-		}
+	connectSwarm := swarmConnector(cfg, ex)
+	if err := connectSwarm(baseCtx); err != nil {
+		// The panel must still start, so the owner can sign in and see what is wrong.
+		ex.SuspendSwarm(!cfg.Swarm, err)
+		log.Error("swarm unavailable; deployments fail until it is back, retrying in the background", "error", err)
 	}
 
 	go prepareDocker(baseCtx, ex, st, log)
 
-	// The HTTP process owns the scheduler. Queue workers also boot the runtime.
-	if len(os.Args) == 1 && env.String("DOKYR_MULTI_TENANT", "") != "1" {
+	if env.String("DOKYR_MULTI_TENANT", "") != "1" {
 		cron := hostcron.New(baseCtx, st, log, func(ctx context.Context, user, command string, out io.Writer) (int, error) {
 			return ex.RunHostCommand(ctx, cfg.Proxy.Image, user, command, out)
 		})
@@ -176,7 +179,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	}
 
 	proxyReady := make(chan struct{})
-	if px != nil && (!localPanel || len(os.Args) == 1) {
+	if px != nil {
 		go func() {
 			startCtx, stop := context.WithTimeout(baseCtx, 5*time.Minute)
 			err := px.Start(startCtx)
@@ -215,7 +218,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	})
 	if err != nil {
 		log.Warn("registry initialization failed", "error", err)
-	} else if localPanel && box != nil && len(os.Args) == 1 {
+	} else if localPanel && box != nil {
 		go reg.Supervise(baseCtx, 30*time.Second)
 	}
 
@@ -228,20 +231,23 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	})
 	if err != nil {
 		log.Warn("object store initialization failed", "error", err)
-	} else if localPanel && box != nil && len(os.Args) == 1 {
+	} else if localPanel && box != nil {
 		go objects.Supervise(baseCtx, 30*time.Second)
 	}
 
 	mailServer, err := mail.New(mailOpts)
 	if err != nil {
 		log.Warn("mail server initialization failed", "error", err)
-	} else if localPanel && box != nil && len(os.Args) == 1 {
-		// Only the HTTP process owns reconciliation. Queue workers also load services.
+	} else if localPanel && box != nil {
 		go mailServer.Supervise(baseCtx, 30*time.Second)
 	}
 
+	workers := &executor.Workers{Manager: ex, Dir: filepath.Join(cfg.DataDir, "workers")}
 	deployer := deploy.New(baseCtx, deploy.Options{
+		Workers:        workers,
 		SwarmReplicas:  cfg.SwarmReplicas,
+		Hybrid:         ex.Hybrid,
+		SwarmError:     ex.SwarmError,
 		DataVolume:     cfg.DataVolume,
 		MaxBuilds:      buildDefaults.Concurrent,
 		Store:          st,
@@ -264,6 +270,7 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 	}()
 
 	databases := database.New(baseCtx, st, ex)
+	databases.Workers = workers
 	databases.ProvisionLogDir = filepath.Join(cfg.DataDir, "database-logs")
 	if !inContainer() {
 		databases.AdminerPort = 18081
@@ -274,13 +281,42 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		}
 		databases.StartBackupScheduler(baseCtx)
 	}()
+	if ex.SwarmError() != nil {
+		go func() {
+			<-proxyReady
+			retrySwarm(baseCtx, 30*time.Second, connectSwarm, func(err error) {
+				ex.SuspendSwarm(!cfg.Swarm, err)
+			}, log)
+			if baseCtx.Err() != nil {
+				return
+			}
+			log.Info("swarm is back; deployments can run again")
+			if px != nil {
+				repairNetworks(baseCtx, 30*time.Second, ex, databases, px, log)
+			}
+		}()
+	}
+
+	agents := agent.New(baseCtx, st, ex, log)
+	agents.ProxyBaseURL = "http://" + panelUpstream(cfg) + "/api/agent-proxy"
+	agents.PublicURL = func(ctx context.Context) string {
+		if domain, ok, err := st.GetSetting(ctx, store.SettingPanelDomain); err == nil && ok && domain != "" {
+			return "https://" + domain
+		}
+		return env.String("APP_URL", cfg.PublicURL)
+	}
+	go func() {
+		if err := agents.Recover(baseCtx); err != nil {
+			log.Warn("agent recovery", "error", err)
+		}
+	}()
 
 	hostMetrics := hostmetrics.New(hostmetrics.Options{
 		DataDir: cfg.DataDir, ProcRoot: os.Getenv(brand.EnvPrefix() + "HOST_PROC"), History: metrics.HostHistory(st),
 	})
 	hostMetrics.OnSample = func() { store.PanelChanges.Notify("host") }
 	go hostMetrics.Run(baseCtx)
-	sampler := metrics.New(st, ex, log)
+	sampler := metrics.New(st, database.MetricsHost{Docker: ex, Databases: databases}, log)
 	sampler.Include = func(c executor.Container) bool {
 		return c.Kind != executor.KindDatabase || c.Name == database.ContainerName(c.ResourceID)
 	}
@@ -300,8 +336,17 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		}()
 	}
 
+	volumes := volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st))
+	volumes.Workers = workers
+
 	return startPanelJobs(baseCtx, st, env, Services{
 		Executor:      ex,
+		Workers:       workers,
+		Agents:        agents,
+		swarm:         cfg.Swarm,
+		swarmReplicas: cfg.SwarmReplicas,
+		dataDir:       cfg.DataDir,
+		helperImage:   cfg.Proxy.Image,
 		Proxy:         px,
 		RoutePorts:    RoutePorts{HTTP: cfg.Proxy.HTTPPort, HTTPS: cfg.Proxy.HTTPSPort},
 		Deployer:      deployer,
@@ -314,17 +359,16 @@ func bootRuntime(env *config.Env, app *laravel.App) Services {
 		HostMetrics:   hostMetrics,
 		DockerStats:   dockerStats,
 		PanelBackups:  panelBackups,
-		VolumeBackups: volumebackup.New(st, ex, cfg.Proxy.Image, log, volumebackup.OpenS3(st)),
+		VolumeBackups: volumes,
 		secrets:       box,
 		cancel:        cancel})
 }
 func startPanelJobs(ctx context.Context, st *store.Store, env *config.Env, s Services) Services {
-	if len(os.Args) == 1 {
-		s.MultiTenant = env.String("DOKYR_MULTI_TENANT", "") == "1"
-		s.backupInputs = new(sync.Map)
-		s.jobsDone = make(chan struct{})
-		go s.watchPanelJobs(ctx, st)
-	}
+	s.MultiTenant = env.String("DOKYR_MULTI_TENANT", "") == "1"
+	s.backupInputs = new(sync.Map)
+	s.jobsDone = make(chan struct{})
+	go s.watchPanelJobs(ctx, st)
+	s.startUpdater(ctx, PanelConfig(env), st)
 	return s
 }
 
@@ -346,6 +390,9 @@ func prepareDocker(ctx context.Context, ex *executor.Docker, st *store.Store, lo
 			return ok || err != nil
 		case executor.KindDatabase:
 			_, err := st.GetDBInstance(pctx, id)
+			return err == nil || !errors.Is(err, store.ErrNotFound)
+		case executor.KindAgent:
+			_, err := st.GetAgentInstance(pctx, id)
 			return err == nil || !errors.Is(err, store.ErrNotFound)
 		}
 		return proxy.IsProxy(kind, id) || registry.IsRegistry(kind, id) || objectstore.IsObjectStore(kind, id) || mail.IsMail(kind, id) || (kind == executor.KindService && id == powerdns.Resource)
@@ -420,10 +467,11 @@ func proxySource(st *store.Store, registryUpstream, s3Upstream, webmailUpstream 
 		} else if ms.Enabled && ms.Hostname != "" && ms.Webmail {
 			// With the webmail: Roundcube at /webmail, and at / too so the bare name opens it.
 			up := []string{webmailUpstream} // the mail container's name + "-webmail"
-			cfg.Sites = append(cfg.Sites, proxy.Site{Host: ms.Hostname, Paths: []proxy.Path{
+			// Listed first: a project domain on the same name must not take it over.
+			cfg.Sites = append([]proxy.Site{{Host: ms.Hostname, Paths: []proxy.Path{
 				{ID: "webmail", Prefix: mail.WebmailPath, Strip: true, Upstreams: up},
 				{ID: "webmail-root", Prefix: "/", Upstreams: up},
-			}})
+			}}}, cfg.Sites...)
 		} else if ms.Enabled && ms.Hostname != "" {
 			cfg.Routes = append(cfg.Routes, proxy.Route{ID: "mail", Hosts: []string{ms.Hostname}})
 		}

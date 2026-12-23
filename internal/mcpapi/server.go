@@ -5,6 +5,7 @@ package mcpapi
 
 import (
 	"app/internal/account"
+	"app/internal/agent"
 	"app/internal/brand"
 	"app/internal/database"
 	"app/internal/gitsource"
@@ -13,14 +14,27 @@ import (
 	"app/internal/powerdns"
 	"app/internal/storage"
 	"app/internal/store"
+	"app/internal/wireguard"
 	"context"
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
 type Server struct {
+	projectMigrator       projectMigrator
+	removeProjectNetworks func(context.Context, string) error
+	swarm                 SwarmManager
+	swarmReplicas         int
+	hybrid                hybridDocker
+	migrationDir          string
+	migrating             sync.Mutex
+	wgRun                 wireguard.Runner
+	agents                *agent.Service
+	dokployHTTP           *http.Client // injected only by Dokploy import tests
+
 	loginFlows    loginFlows
 	notifier      *notify.Service
 	hostAvailable bool
@@ -83,6 +97,10 @@ func New(st *store.Store, accounts *account.Service, log *slog.Logger, version s
 }
 
 func (s *Server) Handler() http.Handler {
+	return s.mcpHandler(s.recoverPanics(s.logRequests(s.routes())))
+}
+
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	sessionRequired := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "session_required", "this endpoint needs a signed-in browser session, not an API token")
@@ -211,6 +229,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/s3-connections", s.requireAuth(s.handleAddS3))
 	mux.HandleFunc("POST /api/s3-connections/{id}/test", s.requireAuth(s.handleTestS3))
 	mux.HandleFunc("DELETE /api/s3-connections/{id}", s.requireAuth(s.handleDeleteS3))
+
+	mux.HandleFunc("GET /api/vpcs", s.requireAuth(s.handleVPCs))
 	mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleListProjects))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearch))
 	mux.HandleFunc("GET /api/metrics/host/history", s.requireAuth(s.handleResourceMetrics(store.MetricHost)))
@@ -220,6 +240,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/databases", s.requireAuth(s.handleListDatabases))
 	mux.HandleFunc("POST /api/databases", s.requireAuth(s.handleCreateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}", s.requireAuth(s.handleGetDatabase))
+	mux.HandleFunc("PUT /api/databases/{id}/placement", s.requireAuth(sessionRequired))
 	mux.HandleFunc("PATCH /api/databases/{id}", s.requireAuth(s.handleUpdateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}/connection", s.requireAuth(sessionRequired))
 	mux.HandleFunc("/api/databases/{id}/adminer/", s.requireAuth(sessionRequired))
@@ -248,10 +269,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/databases/{id}/users/{user}/connection", s.requireAuth(sessionRequired))
 	mux.HandleFunc("POST /api/databases/{id}/{action}", s.requireAuth(s.handleDatabaseAction))
 	mux.HandleFunc("DELETE /api/databases/{id}", s.requireAuth(s.handleDeleteDatabase))
+
+	mux.HandleFunc("GET /api/agent-engines", s.requireAuth(s.handleAgentEngines))
+	mux.HandleFunc("GET /api/agent-operations", s.requireAuth(s.handleAgentOperations))
+	mux.HandleFunc("GET /api/agents", s.requireAuth(s.handleListAgents))
+	mux.HandleFunc("POST /api/agents", s.requireAuth(s.handleCreateAgent))
+	mux.HandleFunc("GET /api/agents/{id}", s.requireAuth(s.handleGetAgent))
+	mux.HandleFunc("PATCH /api/agents/{id}", s.requireAuth(s.handleUpdateAgent))
+	mux.HandleFunc("DELETE /api/agents/{id}", s.requireAuth(s.handleDeleteAgent))
+	mux.HandleFunc("GET /api/agents/{id}/logs", s.requireAuth(s.handleAgentLogs))
+	mux.HandleFunc("GET /api/agents/{id}/metrics", s.requireAuth(s.handleResourceMetrics("agent")))
+	mux.HandleFunc("GET /api/agents/{id}/usage", s.requireAuth(s.handleAgentUsage))
+	mux.HandleFunc("GET /api/agents/{id}/terminal", s.requireAuth(sessionRequired))
+	mux.HandleFunc("POST /api/agents/{id}/{action}", s.requireAuth(s.handleAgentAction))
 	mux.HandleFunc("POST /api/projects", s.requireAuth(s.handleCreateProject))
 	mux.HandleFunc("GET /api/projects/{id}", s.requireAuth(s.handleGetProject))
 	mux.HandleFunc("PATCH /api/projects/{id}", s.requireAuth(s.handleUpdateProject))
 	mux.HandleFunc("DELETE /api/projects/{id}", s.requireAuth(s.handleDeleteProject))
+	mux.HandleFunc("GET /api/projects/{id}/network", s.requireAuth(sessionRequired))
+	mux.HandleFunc("POST /api/projects/{id}/network", s.requireAuth(sessionRequired))
 	mux.HandleFunc("GET /api/projects/{id}/environment", s.requireAuth(s.handleGetProjectEnv))
 	mux.HandleFunc("PUT /api/projects/{id}/environment", s.requireAuth(s.handlePutProjectEnv))
 	mux.HandleFunc("GET /api/projects/{id}/apps", s.requireAuth(s.handleListApps))
@@ -260,11 +296,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{id}/apps", s.requireAuth(sessionRequired))
 	mux.HandleFunc("POST /api/projects/{id}/compose", s.requireAuth(s.handleImportCompose))
 	mux.HandleFunc("POST /api/projects/{id}/import/caprover", s.requireAuth(s.handleImportCapRover))
+	mux.HandleFunc("POST /api/projects/{id}/import/dokploy", s.requireAuth(s.handleImportDokploy))
 	mux.HandleFunc("GET /api/templates", s.requireAuth(s.handleListTemplates))
 	mux.HandleFunc("POST /api/apps/{id}/database", s.requireAuth(sessionRequired))
 	mux.HandleFunc("POST /api/projects/{id}/templates/{template}", s.requireAuth(s.handleCreateFromTemplate))
 	mux.HandleFunc("GET /api/apps/{id}", s.requireAuth(s.handleGetApp))
 	mux.HandleFunc("GET /api/apps/problems", s.requireAuth(s.handleAppProblems))
+	mux.HandleFunc("PUT /api/apps/{id}/vpc", s.requireAuth(s.handleAppVPC))
 	mux.HandleFunc("PATCH /api/apps/{id}", s.requireAuth(s.handleUpdateApp))
 	mux.HandleFunc("DELETE /api/apps/{id}", s.requireAuth(s.handleDeleteApp))
 	mux.HandleFunc("POST /api/apps/{id}/deploy", s.requireAuth(s.handleDeploy))
@@ -323,11 +361,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleListEvents))
 	mux.HandleFunc("GET /api/events/search", s.requireAuth(s.handleSearchEvents))
 	mux.HandleFunc("GET /api/host/metrics", s.requireAuth(s.handleHostMetrics))
+	mux.HandleFunc("POST /api/docker/wireguard/peers", s.requireAuth(sessionRequired))
+	mux.HandleFunc("GET /api/docker/migration", s.requireAuth(sessionRequired))
+	mux.HandleFunc("POST /api/docker/migration", s.requireAuth(sessionRequired))
+	mux.HandleFunc("PUT /api/docker/runtime/{id}", s.requireAuth(sessionRequired))
+	mux.HandleFunc("GET /api/docker/nodes", s.requireAuth(sessionRequired))
+	mux.HandleFunc("PUT /api/docker/nodes/{id}/availability", s.requireAuth(sessionRequired))
 	mux.HandleFunc("GET /api/docker/metrics", s.requireAuth(s.handleDockerMetrics))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
-	return s.mcpHandler(s.recoverPanics(s.logRequests(mux)))
+	return mux
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

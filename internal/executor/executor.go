@@ -22,6 +22,7 @@ const (
 	KindApp      Kind = "app"
 	KindProxy    Kind = "proxy"
 	KindDatabase Kind = "database"
+	KindAgent    Kind = "agent"
 	KindService  Kind = "service" // built-in services: storage, registry, updater
 )
 
@@ -72,26 +73,30 @@ type Executor interface {
 // ContainerSpec describes a container to create. Kind and ResourceID become labels,
 // which is how the panel recognises its own containers after a restart.
 type ContainerSpec struct {
-	Replicas   int      // positive for a replicated Swarm service
-	Name       string   // container name, also its DNS name on the shared network
-	Aliases    []string // more DNS names on the shared network, kept across the containers of one app
-	Image      string
-	Kind       Kind
-	ResourceID string            // id of the app, database or service this container belongs to
-	Labels     map[string]string // extra labels, e.g. the deployment id
-	Env        map[string]string
-	Entrypoint []string // overrides the image entrypoint when set
-	Command    []string // overrides the image command when set
-	Ports      []PortBinding
-	Mounts     []Mount
-	ExtraHosts []string // extra /etc/hosts entries, "name:ip"; "host-gateway" is the Docker host
-	CPUs       float64  // CPU limit in cores, 0 = unlimited
-	MemoryMB   int64    // memory limit in MiB, 0 = unlimited
-	Restart    RestartPolicy
+	DualNetwork    bool   // temporary Swarm rollout during project network migration
+	ProjectNetwork string // immutable project ID, empty for infrastructure and legacy workloads
+	Placement      string
+	PullAuth       *RegistryAuth `json:"-"`
+	Replicas       int           // positive for a replicated Swarm service
+	Name           string        // container name, also its DNS name on its network
+	Aliases        []string      // more DNS names on its network, kept across the containers of one app
+	Image          string
+	Kind           Kind
+	ResourceID     string            // id of the app, database or service this container belongs to
+	Labels         map[string]string // extra labels, e.g. the deployment id
+	Env            map[string]string
+	Entrypoint     []string // overrides the image entrypoint when set
+	Command        []string // overrides the image command when set
+	Ports          []PortBinding
+	Mounts         []Mount
+	ExtraHosts     []string // extra /etc/hosts entries, "name:ip"; "host-gateway" is the Docker host
+	CPUs           float64  // CPU limit in cores, 0 = unlimited
+	MemoryMB       int64    // memory limit in MiB, 0 = unlimited
+	Restart        RestartPolicy
 }
 
 // PortBinding publishes a container port on the host. Apps do not need this: the proxy
-// reaches them over the shared network. It is for the proxy itself and opt-in database ports.
+// reaches them over their network. It is for the proxy itself and opt-in database ports.
 type PortBinding struct {
 	HostIP        string // empty = all interfaces
 	HostPort      int
@@ -120,22 +125,24 @@ const (
 
 // Container is the observed state of a managed container.
 type Container struct {
-	ID         string
-	Name       string
-	Image      string
-	Kind       Kind
-	ResourceID string
-	Labels     map[string]string
-	State      string // created, running, paused, restarting, removing, exited, dead
-	Running    bool
-	ExitCode   int
-	Restarts   int // times Docker restarted it under its restart policy
-	OOMKilled  bool
-	Health     string   // "", starting, healthy, unhealthy
-	IP         string   // address on the shared network, empty when not running
-	Binds      []string // host paths mounted into it (InspectContainer only)
-	CreatedAt  time.Time
-	StartedAt  time.Time
+	DualNetwork    bool
+	ProjectNetwork string
+	ID             string
+	Name           string
+	Image          string
+	Kind           Kind
+	ResourceID     string
+	Labels         map[string]string
+	State          string // created, running, paused, restarting, removing, exited, dead
+	Running        bool
+	ExitCode       int
+	Restarts       int // times Docker restarted it under its restart policy
+	OOMKilled      bool
+	Health         string   // "", starting, healthy, unhealthy
+	IP             string   // address on the shared network, empty when not running
+	Binds          []string // host paths mounted into it (InspectContainer only)
+	CreatedAt      time.Time
+	StartedAt      time.Time
 }
 
 // Image is a local image.

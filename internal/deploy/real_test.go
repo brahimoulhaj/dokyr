@@ -26,7 +26,8 @@ func TestRealDeploy(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Docker; skipped with -short")
 	}
-	name := fmt.Sprintf("deploytest-%d", time.Now().UnixNano())
+	// Leave room for -project-<26 character ID>-swarm within Swarm's 63-byte limit.
+	name := fmt.Sprintf("dt-%x", time.Now().UnixNano())
 	ex, err := executor.NewDocker(executor.Options{Network: name, LabelPrefix: name})
 	if err != nil {
 		t.Fatal(err)
@@ -43,12 +44,16 @@ func TestRealDeploy(t *testing.T) {
 		}
 		t.Skipf("no Docker daemon: %v", err)
 	}
+	var projectID string
 	t.Cleanup(func() {
 		clean, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		list, _ := ex.ListContainers(clean)
 		for _, c := range list {
 			_ = ex.RemoveContainer(clean, c.ID, true)
+		}
+		if projectID != "" {
+			_ = ex.RemoveProjectNetworks(clean, projectID)
 		}
 		_ = exec.CommandContext(clean, "docker", "network", "rm", name).Run()
 		ex.Close()
@@ -61,6 +66,13 @@ func TestRealDeploy(t *testing.T) {
 		}
 		if err := ex.EnableSwarm(ctx); err != nil {
 			t.Fatal(err)
+		}
+		nodes, err := ex.SwarmNodes(ctx)
+		if err != nil || len(nodes) == 0 || nodes[0].Role != "manager" || nodes[0].Hostname == "" || nodes[0].CPUs <= 0 || nodes[0].MemoryBytes <= 0 {
+			t.Fatalf("Swarm inventory: %+v, %v", nodes, err)
+		}
+		if err := ex.SetWorkerAvailability(ctx, nodes[0].ID, nodes[0].Version, "active"); err != executor.ErrNodeChanged {
+			t.Fatalf("expected manager protection, got %v", err)
 		}
 	}
 	if err := ex.EnsureNetwork(ctx); err != nil {
@@ -86,6 +98,7 @@ func TestRealDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	projectID = p.ID
 	app, err := st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", SourceType: store.SourceImage, Image: realImage, Port: 80, Environment: map[string]string{"RELEASE": "1"}})
 	if err != nil {
 		t.Fatal(err)

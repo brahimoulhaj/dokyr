@@ -26,24 +26,25 @@ func processContainerName(appID, deploymentID, process string) string {
 // deployment's image with the main container's environment, mounts and limits, and waits
 // StartGrace for all of them to stay up. The ids it returns are of every container it
 // created, also when it fails, so the caller can remove them.
-func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.Deployment, image string, mounts []executor.Mount, logw *logWriter) ([]string, error) {
+func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.Deployment, image, projectNetwork string, mounts []executor.Mount, logw *logWriter) ([]string, error) {
 	ex := s.opts.Executor
 	var ids []string
 	for _, p := range app.Processes {
 		name := processContainerName(app.ID, dep.ID, p.Name)
 		logw.printf("Starting process %s: %s", p.Name, p.Command)
 		id, err := ex.CreateContainer(ctx, executor.ContainerSpec{
-			Name:       name,
-			Image:      image,
-			Kind:       executor.KindApp,
-			ResourceID: app.ID,
-			Labels:     map[string]string{labelDeployment: dep.ID, labelProcess: p.Name},
-			CPUs:       app.CPULimit,
-			MemoryMB:   app.MemoryMB,
-			Env:        containerEnv(app, dep.Port),
-			Entrypoint: []string{"/bin/sh", "-c"},
-			Command:    []string{p.Command},
-			Mounts:     mounts,
+			Name:           name,
+			Image:          image,
+			Kind:           executor.KindApp,
+			ResourceID:     app.ID,
+			ProjectNetwork: projectNetwork,
+			Labels:         map[string]string{labelDeployment: dep.ID, labelProcess: p.Name},
+			CPUs:           app.CPULimit,
+			MemoryMB:       app.MemoryMB,
+			Env:            containerEnv(app, dep.Port),
+			Entrypoint:     []string{"/bin/sh", "-c"},
+			Command:        []string{p.Command},
+			Mounts:         mounts,
 		})
 		if err != nil {
 			return ids, fmt.Errorf("process %s: %w", p.Name, err)
@@ -73,14 +74,21 @@ func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.D
 	}
 }
 
-// processContainers returns the containers of the extra processes of one deployment.
+// processContainers returns the containers of the extra processes of one deployment. They
+// are never Swarm services, so they are found while Swarm is unavailable too.
 func (s *Service) processContainers(ctx context.Context, appID, deploymentID string) ([]executor.Container, error) {
-	list, err := s.opts.Executor.ListContainers(ctx)
+	list := s.opts.Executor.ListContainers
+	if local, ok := s.opts.Executor.(interface {
+		ListLocalContainers(context.Context) ([]executor.Container, error)
+	}); ok {
+		list = local.ListLocalContainers
+	}
+	all, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []executor.Container
-	for _, c := range list {
+	for _, c := range all {
 		if c.Kind == executor.KindApp && c.ResourceID == appID && c.Labels[labelDeployment] == deploymentID && c.Labels[labelProcess] != "" {
 			out = append(out, c)
 		}
@@ -89,18 +97,22 @@ func (s *Service) processContainers(ctx context.Context, appID, deploymentID str
 }
 
 // eachProcess runs step on every process container of the deployment. The main container
-// decides whether the action worked: a process that fails is logged only.
-func (s *Service) eachProcess(ctx context.Context, app store.App, deploymentID, what string, step func(executor.Container) error) {
+// decides whether the action worked: a process that fails is logged, and done is false
+// then or when the processes could not be listed.
+func (s *Service) eachProcess(ctx context.Context, app store.App, deploymentID, what string, step func(executor.Container) error) (done bool) {
 	list, err := s.processContainers(ctx, app.ID, deploymentID)
 	if err != nil {
 		s.opts.Log.Error(what+" processes", "app", app.Name, "error", err)
-		return
+		return false
 	}
+	done = true
 	for _, c := range list {
 		if err := step(c); err != nil && !errors.Is(err, executor.ErrNotFound) {
 			s.opts.Log.Error(what+" process", "app", app.Name, "process", c.Labels[labelProcess], "error", err)
+			done = false
 		}
 	}
+	return done
 }
 
 // ProcessState is what the container of an extra process is doing.

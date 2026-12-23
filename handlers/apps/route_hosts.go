@@ -69,9 +69,15 @@ func checkRouteHost(r *web.Request, st *store.Store, host string) *web.Response 
 	if err != nil {
 		return web.Fail(err)
 	}
+	mailHost, err := st.MailHost(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	switch {
 	case host == panel:
 		return web.Invalid("hostname", "this hostname is the panel's own domain")
+	case mailHost != "" && host == mailHost:
+		return web.Invalid("hostname", "this hostname is the mail server's domain")
 	case registry.Enabled && host == registry.Domain:
 		return web.Invalid("hostname", "this hostname is the built-in registry's domain")
 	case objects.Domain != "" && host == objects.Domain:

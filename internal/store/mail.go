@@ -87,6 +87,16 @@ func (s *Store) seal(v string) (string, error) {
 	return s.box.Encrypt([]byte(v))
 }
 
+// MailHost returns the hostname the mail server owns, "" without one. It stays reserved
+// while the server is turned off: it cannot change after the install.
+func (s *Store) MailHost(ctx context.Context) (string, error) {
+	ms, err := s.GetMailServer(ctx)
+	if err != nil || (!ms.Enabled && ms.AdminUser == "") {
+		return "", err
+	}
+	return ms.Hostname, nil
+}
+
 // GetMailServer returns the saved settings; the zero value (off) when never saved.
 func (s *Store) GetMailServer(ctx context.Context) (MailServerSettings, error) {
 	raw, ok, err := s.GetSetting(ctx, settingMailServer)

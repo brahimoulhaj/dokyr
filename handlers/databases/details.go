@@ -88,7 +88,7 @@ func Update(r *web.Request) *web.Response {
 		return unavailable()
 	}
 	if _, err := svc.MoveProject(r, db.ID, in.ProjectID); err != nil {
-		if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrBusy) {
+		if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrBusy) || errors.Is(err, store.ErrDBNetworkMove) {
 			return web.Invalid("project_id", err.Error())
 		}
 		return databaseInputError(err)

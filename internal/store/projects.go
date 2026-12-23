@@ -41,21 +41,23 @@ type scanner interface{ Scan(...any) error }
 // ---- projects ----
 
 type Project struct {
-	ID          string
-	Name        string
-	Description string
-	AppCount    int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	NetworkPhase   string
+	PrivateNetwork bool
+	ID             string
+	Name           string
+	Description    string
+	AppCount       int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
-const projectSelect = `SELECT p.id, p.name, p.description,
+const projectSelect = `SELECT p.id, p.name, p.description, p.private_network,p.network_phase,
 	(SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id), p.created_at, p.updated_at FROM projects p`
 
 func scanProject(row scanner) (Project, error) {
 	var p Project
 	var created, updated string
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.AppCount, &created, &updated)
+	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.PrivateNetwork, &p.NetworkPhase, &p.AppCount, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
@@ -64,10 +66,14 @@ func scanProject(row scanner) (Project, error) {
 }
 
 func (s *Store) CreateProject(ctx context.Context, name, description string) (Project, error) {
+	return s.CreateProjectWithNetwork(ctx, name, description, true)
+}
+
+func (s *Store) CreateProjectWithNetwork(ctx context.Context, name, description string, private bool) (Project, error) {
 	pid, ts := id.New(), now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects (id, org_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		pid, ownerOrg(ctx), name, description, ts, ts)
+		`INSERT INTO projects (id, org_id, name, description, created_at, updated_at,private_network) VALUES (?, ?, ?, ?, ?, ?,?)`,
+		pid, ownerOrg(ctx), name, description, ts, ts, private)
 	if err != nil {
 		return Project{}, conflict(err)
 	}
@@ -76,6 +82,43 @@ func (s *Store) CreateProject(ctx context.Context, name, description string) (Pr
 
 func (s *Store) GetProject(ctx context.Context, projectID string) (Project, error) {
 	return scanProject(s.db.QueryRowContext(ctx, projectSelect+` WHERE p.id = ?`, projectID))
+}
+
+// ProjectNetwork returns the stable project key, or the empty key for legacy shared projects.
+func (s *Store) ProjectNetwork(ctx context.Context, id string) (string, error) {
+	var private bool
+	err := s.db.QueryRowContext(ctx, "SELECT private_network FROM projects WHERE id = ?", id).Scan(&private)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil || !private {
+		return "", err
+	}
+	return id, nil
+}
+
+// ChangeProjectNetwork compares the preflight against the latest state before
+// committing. A concurrent deployment must never straddle a phase change.
+func (s *Store) ChangeProjectNetwork(ctx context.Context, p Project, private bool, phase string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET private_network=?,network_phase=?,updated_at=?
+ WHERE id=? AND private_network=? AND network_phase=?
+ AND NOT EXISTS(SELECT 1 FROM deployments d JOIN apps a ON a.id=d.app_id WHERE a.project_id=projects.id AND d.status IN ('queued','running'))
+ AND NOT EXISTS(SELECT 1 FROM db_operations o WHERE o.project_id=projects.id AND o.status IN ('queued','running'))`,
+		private, phase, now(), p.ID, p.PrivateNetwork, p.NetworkPhase)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// NetworkMigrationActive checks all tenants before a host-wide runtime change.
+func (s *Store) NetworkMigrationActive(ctx context.Context) (bool, error) {
+	var active bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE network_phase <> '')`).Scan(&active)
+	return active, err
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
@@ -149,10 +192,12 @@ type AppProcess struct {
 }
 
 type App struct {
+	PendingVPC          *string
+	VPC                 *string
 	Mounts              []AppMount
 	Processes           []AppProcess // started with every deployment, next to the main container
 	Ports               []AppPort    // published on the server
-	Aliases             []string     // extra names on the shared network, next to the app's own
+	Aliases             []string     // extra names on the project network, next to the app's own
 	Environment         map[string]string
 	EnvMeta             map[string]EnvVarMeta // scope and secrecy of the variables that are not the default
 	EnvOrder            []string              // the variables as their owner ordered them, comments between: see NormalizeEnvOrder
@@ -180,7 +225,7 @@ type App struct {
 
 const appCols = `id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb,
 	desired_state, COALESCE(current_deployment_id, ''),
-	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases`
+	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases,vpc,pending_vpc`
 
 func (s *Store) scanApp(row scanner) (App, error) {
 	var a App
@@ -188,7 +233,7 @@ func (s *Store) scanApp(row scanner) (App, error) {
 	var created, updated string
 	err := row.Scan(&a.ID, &a.ProjectID, &a.Name, &a.SourceType, &a.Image, &a.Port, &a.CPULimit, &a.MemoryMB,
 		&a.DesiredState, &a.CurrentDeploymentID,
-		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases)
+		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases, &a.VPC, &a.PendingVPC)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -318,6 +363,7 @@ type BuildOptions struct {
 // AppInput holds the fields a user can set on an app. Image is used by image apps and
 // Git by Git apps; the other one is stored empty.
 type AppInput struct {
+	VPC          *string
 	Mounts       []AppMount
 	Processes    []AppProcess
 	Ports        []AppPort
@@ -333,6 +379,7 @@ type AppInput struct {
 	WatchPaths   []string // Git apps: patterns a push must touch to deploy; empty = every push
 	StartCommand string
 	Template     string // set at creation only; an update leaves it
+	ImportSource string // set at creation only: see ImportedApps
 	Port         int
 	CPULimit     float64
 	MemoryMB     int64
@@ -397,10 +444,10 @@ func (s *Store) CreateApp(ctx context.Context, projectID string, in AppInput) (A
 	aid, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO apps (id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb, desired_state,
-			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases)
-		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
+			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases,vpc,import_source)
+		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
 		aid, in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB, StateStopped,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), projectID)
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.VPC, in.ImportSource, projectID)
 	if err != nil {
 		return App{}, conflict(err)
 	}
@@ -430,6 +477,24 @@ func (s *Store) ListApps(ctx context.Context, projectID string) ([]App, error) {
 			return nil, err
 		}
 		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ImportedApps maps the import source of a project's imported apps to their IDs.
+func (s *Store) ImportedApps(ctx context.Context, projectID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT import_source, id FROM apps WHERE project_id = ? AND import_source <> ''`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var source, appID string
+		if err := rows.Scan(&source, &appID); err != nil {
+			return nil, err
+		}
+		out[source] = appID
 	}
 	return out, rows.Err()
 }
@@ -576,4 +641,52 @@ func ValidTLSMode(m string) bool { return m == TLSAuto || m == TLSHTTPOnly }
 // Upstream is the address the proxy dials for a container on the shared network.
 func Upstream(container string, port int) string {
 	return net.JoinHostPort(container, strconv.Itoa(port))
+}
+
+func (a App) SwarmEligible() bool { return len(a.Mounts)+len(a.Ports)+len(a.Processes) == 0 }
+func RuntimeKey(id string) string { return "app.runtime." + id }
+
+type AppRuntime struct {
+	Persistent    bool     `json:"persistent"`
+	Locked        bool     `json:"locked"`
+	DesiredHosts  []string `json:"desired_hosts"`
+	Runtime       string   `json:"runtime"`
+	RegistryImage bool     `json:"registry_image"`
+	Service       string   `json:"-"`
+	Hosts         []string `json:"hosts"`
+
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Eligible bool   `json:"eligible"`
+	Swarm    bool   `json:"swarm"`
+	Current  string `json:"current"`
+}
+
+// AppRuntimes keeps the server inventory independent of app credentials and logs.
+func (s *Store) AppRuntimes(ctx context.Context) ([]AppRuntime, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id,p.name || ' / ' || a.name,
+ json_array_length(a.mounts)>0,
+ EXISTS(SELECT 1 FROM json_each(a.mounts) m JOIN volume_homes v ON v.volume=json_extract(m.value,'$.source') WHERE json_extract(m.value,'$.type')='volume'),
+ json_array_length(a.published_ports)+json_array_length(a.processes)=0 AND
+ (json_array_length(a.mounts)=0 OR (a.source_type='image' AND NOT EXISTS(SELECT 1 FROM json_each(a.mounts) m WHERE json_extract(m.value,'$.type')!='volume'))),
+ COALESCE(s.value,''),a.source_type='image',COALESCE(d.container_name,''),
+ CASE WHEN d.id IS NULL THEN '' WHEN d.container_name LIKE 'swarm-app-%' THEN 'swarm' ELSE 'standalone' END
+ FROM apps a JOIN projects p ON p.id=a.project_id
+ LEFT JOIN deployments d ON d.id=a.current_deployment_id
+ LEFT JOIN settings s ON s.key=? || a.id
+ WHERE (?='' OR p.org_id=?) ORDER BY p.name,a.name`, RuntimeKey(""), OrgFrom(ctx), OrgFrom(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	apps := []AppRuntime{}
+	for rows.Next() {
+		var a AppRuntime
+		if err := rows.Scan(&a.ID, &a.Name, &a.Persistent, &a.Locked, &a.Eligible, &a.Runtime, &a.RegistryImage, &a.Service, &a.Current); err != nil {
+			return nil, err
+		}
+		a.Swarm = a.Eligible && a.Runtime != "" && a.Runtime != "standalone"
+		apps = append(apps, a)
+	}
+	return apps, rows.Err()
 }

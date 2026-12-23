@@ -139,7 +139,7 @@ func Show(r *web.Request) *web.Response {
 }
 
 func UpdateGeneral(r *web.Request) *web.Response {
-	if !isAdmin(r) {
+	if !isAdmin(r) || services.From(r).MultiTenant && !models.CurrentUser(r).PlatformAdmin {
 		return web.Abort(http.StatusForbidden)
 	}
 
@@ -170,6 +170,11 @@ func UpdateGeneral(r *web.Request) *web.Response {
 			return web.Fail(err)
 		} else if domain == registry.Domain {
 			return web.Invalid("panel_domain", "this hostname is the built-in registry's domain")
+		}
+		if mailHost, err := st.MailHost(r); err != nil {
+			return web.Fail(err)
+		} else if mailHost != "" && domain == mailHost {
+			return web.Invalid("panel_domain", "this hostname is the mail server's domain")
 		}
 	}
 	if err := st.SetSetting(r, store.SettingPanelDomain, domain); err != nil {

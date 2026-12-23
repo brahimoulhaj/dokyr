@@ -1,12 +1,15 @@
 import { router } from '@inertiajs/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 
 import { useT } from '@/lib/i18n';
 
+import { nodesKey, ServerPicker, useServers } from './app-placement';
 import { fold } from './list-controls';
 import { FormActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout';
 import { SourceToggle, type OtherSource, type SourceForm } from './source';
 import { TemplateIcon } from './template-icon';
+import { VpcChoice } from './vpc';
 import { Button, cx, Empty, ErrorNote, Field } from './ui';
 
 export type Template = {
@@ -20,6 +23,8 @@ export type Template = {
     volumes: string[];
     variables: string[];
     services: { name: string; image: string }[];
+    /** It keeps data in volumes, which stay on one server. */
+    persistent: boolean;
 };
 
 const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mariadb: 'MariaDB' };
@@ -42,6 +47,12 @@ export function NewFromTemplate({
     onSource: (v: SourceForm['source_type'] | OtherSource) => void;
 }) {
     const t = useT();
+    const queryClient = useQueryClient();
+    const [vpc, setVpc] = useState<string | null>(null);
+    const [runtime, setRuntime] = useState('');
+    const [withDatabase, setWithDatabase] = useState(false);
+    const [worker, setWorker] = useState('');
+    const servers = useServers();
     const [picked, setPicked] = useState('');
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState('');
@@ -72,17 +83,29 @@ export function NewFromTemplate({
     // The pick stays while it is in view; otherwise the first one shown is picked.
     const template = shown.find((x) => x.id === picked) ?? shown[0];
 
+    const persistent = !!template?.persistent;
+    const placement = persistent && ['spread', 'swarm'].includes(runtime) ? '' : runtime;
+    const provision = withDatabase && !!template?.database;
+
     function submit(e: FormEvent) {
         e.preventDefault();
         if (!template) return;
         router.post(
             `/projects/${projectId}/apps`,
-            { source_type: 'template', template: template.id, name: name || template.id },
+            {
+                source_type: 'template',
+                template: template.id,
+                name: name || template.id,
+                vpc: vpc ?? '',
+                runtime: placement,
+                ...(provision ? { database: { worker_id: worker } } : {}),
+            },
             {
                 onStart: () => {
                     setProcessing(true);
                     setError('');
                 },
+                onSuccess: () => void queryClient.invalidateQueries({ queryKey: nodesKey }),
                 onError: (errors) => setError(Object.values(errors)[0] ?? t.templates.failed),
                 onFinish: () => setProcessing(false),
             },
@@ -99,7 +122,9 @@ export function NewFromTemplate({
             value:
                 template &&
                 (template.database
-                    ? t.connectDb.afterCreate(engineNames[template.database.engine] ?? template.database.engine)
+                    ? provision
+                        ? `${name || template.id}-db`
+                        : t.connectDb.afterCreate(engineNames[template.database.engine] ?? template.database.engine)
                     : t.newApp.none),
         },
         {
@@ -209,6 +234,26 @@ export function NewFromTemplate({
                     </div>
                 )}
             </div>
+            {template && <ServerPicker value={placement} onChange={setRuntime} persistent={persistent} />}
+            {template?.database && servers.data?.enabled && (
+                <div className="space-y-3 border border-line p-4">
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={withDatabase}
+                            onChange={(e) => setWithDatabase(e.target.checked)}
+                        />
+                        {t.connectDb.newTitle(engineNames[template.database.engine] ?? template.database.engine)} ·{' '}
+                        {name || template.id}-db
+                    </label>
+                    {provision && <ServerPicker database value={worker} onChange={setWorker} />}
+                </div>
+            )}
+            <VpcChoice
+                value={vpc}
+                onChange={setVpc}
+                required={provision || !!template?.services.length || !!template?.database}
+            />
             {error && <ErrorNote>{error}</ErrorNote>}
             <FormActions>
                 <Button type="submit" disabled={!template || processing}>

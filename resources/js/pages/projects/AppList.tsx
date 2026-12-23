@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { X } from '@phosphor-icons/react/dist/csr/X';
 import { ConfirmModal } from '@/components/confirm-dialog';
+import { ServerBadges, useServers } from '@/components/app-placement';
+import { VpcLabel } from '@/components/vpc';
 import { Badge, Field, cx } from '@/components/ui';
 import { useCan } from '@/lib/can';
 import { useT } from '@/lib/i18n';
@@ -24,6 +26,7 @@ export function AppList({
     apps: App[];
     routes: Route[];
 }) {
+    const servers = useServers();
     const t = useT();
     const can = useCan();
     useLiveReload('apps', 'apps');
@@ -142,6 +145,7 @@ export function AppList({
                 {apps.map((a) => (
                     <AppRow
                         projectId={projectId}
+                        servers={servers.error ? undefined : servers.data}
                         key={a.id}
                         app={a}
                         routes={routes.filter((r) => r.app_id === a.id)}
@@ -262,7 +266,9 @@ function AppRow({
     routes,
     picked,
     onPick,
+    servers,
 }: {
+    servers: ReturnType<typeof useServers>['data'];
     projectId: string;
     app: App;
     routes: Route[];
@@ -287,7 +293,11 @@ function AppRow({
                 className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 hover:bg-raised"
             >
                 <span className="min-w-0">
-                    <span className="block truncate text-sm">{app.name}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm">{app.name}</span>
+                        <VpcLabel value={app.vpc} />
+                        <ServerBadges data={servers} id={app.id} />
+                    </span>
                     <span className="block truncate text-xs text-muted">
                         <span dir="ltr">{appSource(app)}</span> · {t.project.port(app.port)}
                     </span>

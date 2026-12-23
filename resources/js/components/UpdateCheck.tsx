@@ -49,28 +49,30 @@ export function UpdateCheck({ version, updates: initial }: { version: string; up
             ) : (
                 <span className="text-[10px] text-muted">{version}</span>
             )}
-            <button
-                type="button"
-                onClick={check}
-                disabled={busy}
-                aria-label={t.shell.checkUpdates}
-                title={notice ?? t.shell.checkUpdates}
-                className="flex size-6 items-center justify-center text-muted hover:text-fg disabled:cursor-wait"
-            >
-                <svg
-                    viewBox="0 0 16 16"
-                    className={cx('size-3.5', busy && 'animate-spin')}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
+            {current && (
+                <button
+                    type="button"
+                    onClick={check}
+                    disabled={busy}
+                    aria-label={t.shell.checkUpdates}
+                    title={notice ?? t.shell.checkUpdates}
+                    className="flex size-6 items-center justify-center text-muted hover:text-fg disabled:cursor-wait"
                 >
-                    <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
-                    <path d="M13.5 2.5v3h-3" />
-                </svg>
-            </button>
+                    <svg
+                        viewBox="0 0 16 16"
+                        className={cx('size-3.5', busy && 'animate-spin')}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
+                    >
+                        <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+                        <path d="M13.5 2.5v3h-3" />
+                    </svg>
+                </button>
+            )}
         </div>
     );
 }

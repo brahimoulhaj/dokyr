@@ -143,7 +143,15 @@ func UpdateServer(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		if taken || hostname == panel {
+		registry, err := st.GetRegistrySettings(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		objects, err := st.GetObjectStoreSettings(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if taken || hostname == panel || registry.Enabled && hostname == registry.Domain || hostname == objects.Domain {
 			return web.Invalid("hostname", "this hostname is already used by the panel or an app")
 		}
 	}
@@ -267,9 +275,7 @@ func StoreDomain(r *web.Request) *web.Response {
 	if sid != "" {
 		applyMail(r)
 		if api := services.From(r).SettingsAPI; api != nil && isServerOwner(r) {
-			u := models.CurrentUser(r)
-			actor := store.User{ID: u.ID, Email: u.Email, Role: string(teams.FromContext(r).Role), PlatformAdmin: u.PlatformAdmin}
-			if warning := api.AutoPublishMail(r.Request, actor, d); warning != "" {
+			if warning := api.AutoPublishMail(r.Request, teams.Actor(r), d); warning != "" {
 				dispatchMailChanged(r)
 				return web.Redirect("/mail?tab=domains").With("status", "mail-error: "+warning)
 			}

@@ -13,5 +13,4 @@ func TestScheduledBackgroundJobsRunCleanly(t *testing.T) {
 	client.Attempt(jobs.CollectMetrics{}).AssertSucceeded()
 	client.Attempt(jobs.CheckAppHealth{}).AssertSucceeded()
 	client.Attempt(jobs.RunBackupSchedules{}).AssertSucceeded()
-	client.Attempt(jobs.CheckUpdates{}).AssertSucceeded()
 }

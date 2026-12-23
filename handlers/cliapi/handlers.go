@@ -5,16 +5,20 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/web"
 
+	"app/database/migrations"
 	"app/handlers/cliauth"
 	"app/handlers/queue"
 	panelauth "app/internal/auth"
 	"app/internal/brand"
+	"app/internal/startup"
 	"app/internal/store"
 	"app/models"
 	"app/services"
@@ -33,7 +37,13 @@ func Meta(r *web.Request) *web.Response {
 	})
 }
 
-func Health(*web.Request) *web.Response {
+// Health is what an update waits for before it removes the previous panel, so a database this
+// version cannot use is not healthy.
+func Health(r *web.Request) *web.Response {
+	if pending, err := startup.PendingOn(r, db.From(r), migrations.All); err != nil || pending {
+		slog.ErrorContext(r, "unhealthy: the database is unavailable or not migrated", "error", err)
+		return web.JSON(map[string]bool{"ok": false}).WithStatus(http.StatusServiceUnavailable)
+	}
 	return web.JSON(map[string]bool{"ok": true})
 }
 
@@ -171,15 +181,19 @@ func ShowApp(r *web.Request) *web.Response {
 }
 
 type createAppInput struct {
-	Name  string `json:"name"`
-	Image string `json:"image"`
-	Port  int    `json:"port"`
+	Name  string  `json:"name"`
+	Image string  `json:"image"`
+	Port  int     `json:"port"`
+	VPC   *string `json:"vpc"`
 }
 
 func CreateApp(r *web.Request) *web.Response {
 	in, err := r.Bind[createAppInput]()
 	if err != nil {
 		return web.Fail(err)
+	}
+	if !store.ValidVPC(in.VPC) {
+		return web.JSON(map[string]string{"error": "invalid", "message": "vpc must be up to 48 lowercase letters, digits or hyphens, starting with a letter"}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	port := in.Port
 	if port <= 0 {
@@ -189,6 +203,7 @@ func CreateApp(r *web.Request) *web.Response {
 		Name:  strings.TrimSpace(in.Name),
 		Image: strings.TrimSpace(in.Image),
 		Port:  port,
+		VPC:   in.VPC,
 	})
 	if errors.Is(err, store.ErrConflict) {
 		return web.JSON(map[string]string{"error": "conflict", "message": "app already exists"}).WithStatus(http.StatusConflict)
@@ -249,6 +264,17 @@ func DeployApp(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	return web.JSON(dep).WithStatus(http.StatusAccepted)
+}
+
+// Panel answers with the panel's own API, for the calls documented for scripts.
+func Panel(r *web.Request) *web.Response {
+	token := TokenFromContext(r)
+	if token == nil {
+		return web.Abort(http.StatusUnauthorized)
+	}
+	user := models.CurrentUser(r)
+	acting := store.User{ID: user.ID, Email: user.Email, Role: string(user.Role), PlatformAdmin: user.PlatformAdmin}
+	return web.WrapHandler(services.Panel(r).Token(acting, token))(r)
 }
 
 func ListAppRoutes(r *web.Request) *web.Response {

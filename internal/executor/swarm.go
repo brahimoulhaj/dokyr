@@ -8,17 +8,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
 )
 
 // EnableSwarm validates installer-owned infrastructure without changing daemon membership.
 func (d *Docker) EnableSwarm(ctx context.Context) error {
+	return d.enableNetwork(ctx, d.network, "", nil)
+}
+
+func (d *Docker) enableNetwork(ctx context.Context, name, expected string, before func(string) error) error {
 	nodes, err := d.cli.NodeList(ctx, client.NodeListOptions{})
 	if err != nil {
 		return err
 	}
-	if len(nodes.Items) != 1 || nodes.Items[0].ManagerStatus == nil || !nodes.Items[0].ManagerStatus.Leader {
+	var manager string
+	for _, node := range nodes.Items {
+		if node.Spec.Role == swarm.NodeRoleWorker && node.ManagerStatus == nil {
+			continue
+		}
+		if manager != "" || node.ManagerStatus == nil || !node.ManagerStatus.Leader {
+			return errors.New("expected a single Swarm manager")
+		}
+		manager = node.ID
+	}
+	if manager == "" {
 		return errors.New("expected a single Swarm manager")
 	}
 	// A newly created overlay can appear in Docker before the manager has
@@ -26,14 +41,21 @@ func (d *Docker) EnableSwarm(ctx context.Context) error {
 	ready, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for {
-		n, err := d.cli.NetworkInspect(ready, d.network, client.NetworkInspectOptions{Scope: "swarm"})
+		n, err := d.cli.NetworkInspect(ready, name, client.NetworkInspectOptions{Scope: "swarm"})
 		if err == nil {
 			if n.Network.ID != "" && n.Network.Driver == "overlay" && n.Network.Attachable {
-				d.swarmNetwork = n.Network.ID
-				d.swarmNode = nodes.Items[0].ID
+				if expected != "" && expected != n.Network.ID {
+					return errors.New("Swarm overlay was replaced")
+				}
+				if before != nil {
+					if err := before(n.Network.ID); err != nil {
+						return err
+					}
+				}
+				d.swarm.Store(&cluster{network: n.Network.ID, manager: manager, hybrid: name != d.network})
 				return nil
 			}
-			err = fmt.Errorf("%s must be an attachable overlay network (driver %q, attachable %t)", d.network, n.Network.Driver, n.Network.Attachable)
+			err = fmt.Errorf("%s must be an attachable overlay network (driver %q, attachable %t)", name, n.Network.Driver, n.Network.Attachable)
 		} else if !errors.Is(wrapNotFound(err), ErrNotFound) {
 			return err
 		}
@@ -46,28 +68,70 @@ func (d *Docker) EnableSwarm(ctx context.Context) error {
 }
 
 func (d *Docker) isService(name string) bool {
-	return d.swarmNode != "" && strings.HasPrefix(name, "swarm-app-")
+	c := d.cluster()
+	return (c.manager != "" || c.err != nil) && (strings.HasPrefix(name, "swarm-app-") || strings.HasPrefix(name, "swarm-db-"))
+}
+
+func serviceKind(name string) Kind {
+	if strings.HasPrefix(name, "swarm-db-") {
+		return KindDatabase
+	}
+	return KindApp
 }
 
 // Keep identity labels on the service only. Task containers are disposable and
 // must never be independently adopted or removed by deployment cleanup.
-func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string) (string, error) {
-	if !d.isService(s.Name) || s.Kind != KindApp || len(s.Mounts)+len(s.Ports)+len(s.ExtraHosts) > 0 {
+func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[string]string, env []string, target string) (string, error) {
+	if !d.isService(s.Name) || s.Kind != serviceKind(s.Name) || len(s.Ports)+len(s.ExtraHosts) > 0 {
 		return "", errors.New("unsupported Swarm workload")
 	}
+	database := s.Kind == KindDatabase
+	if database && (s.Replicas != 1 || s.Placement != "" || len(s.Mounts) != 1 || s.Name != "swarm-db-"+strings.ToLower(s.ResourceID)) {
+		return "", errors.New("a database requires one manager replica and its local volume")
+	}
+	var mounts []mount.Mount
+	for _, m := range s.Mounts {
+		if m.Volume == "" || m.Source != "" || m.SubPath != "" || m.VolumeFile || s.Replicas != 1 || (!database && !strings.HasPrefix(s.Placement, "worker:")) {
+			return "", errors.New("persistent services require one pinned worker and named volumes")
+		}
+		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})
+	}
 	labels[d.prefix+".replicas"] = strconv.Itoa(s.Replicas)
+	placement := &swarm.Placement{Constraints: []string{"node.id==" + d.cluster().manager}}
+	var auth string
+	if s.Placement != "" {
+		var err error
+		placement, s.Image, auth, err = d.remoteSpec(ctx, s)
+		if err != nil {
+			return "", err
+		}
+	}
 	zero := uint64(0)
 	spec := swarm.ServiceSpec{
 		Annotations: swarm.Annotations{Name: s.Name, Labels: labels},
 		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
 		TaskTemplate: swarm.TaskSpec{
-			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command},
-			Networks:      []swarm.NetworkAttachmentConfig{{Target: d.swarmNetwork, Aliases: s.Aliases}},
-			Placement:     &swarm.Placement{Constraints: []string{"node.id==" + d.swarmNode}},
+			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, Mounts: mounts},
+			Networks:      []swarm.NetworkAttachmentConfig{{Target: target, Aliases: s.Aliases}},
+			Placement:     placement,
+			LogDriver:     &swarm.Driver{Name: logDriver, Options: logOptions()},
 			Resources:     &swarm.ResourceRequirements{Limits: &swarm.Limit{NanoCPUs: int64(s.CPUs * 1e9), MemoryBytes: s.MemoryMB << 20}},
 		},
 	}
-	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec})
+	if database {
+		grace := 30 * time.Second
+		spec.TaskTemplate.ContainerSpec.StopGracePeriod = &grace
+	}
+	if s.DualNetwork {
+		if s.ProjectNetwork == "" {
+			return "", errors.New("missing migration network")
+		}
+		spec.TaskTemplate.Networks = append(spec.TaskTemplate.Networks, swarm.NetworkAttachmentConfig{Target: d.cluster().network, Aliases: s.Aliases})
+	}
+	if s.ProjectNetwork != "" {
+		spec.TaskTemplate.ContainerSpec.CapabilityDrop = []string{"CAP_NET_RAW"}
+	}
+	_, err := d.cli.ServiceCreate(ctx, client.ServiceCreateOptions{Spec: spec, EncodedRegistryAuth: auth})
 	if err != nil {
 		return "", err
 	}
@@ -77,10 +141,10 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 func (d *Docker) ownedService(ctx context.Context, name string) (swarm.Service, error) {
 	r, err := d.cli.ServiceInspect(ctx, name, client.ServiceInspectOptions{})
 	if err != nil {
-		return swarm.Service{}, wrapNotFound(err)
+		return swarm.Service{}, d.serviceError(wrapNotFound(err))
 	}
 	s := r.Service
-	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.Mode.Replicated == nil {
+	if s.Spec.Name != name || s.Spec.Labels[d.labelManaged()] != "true" || s.Spec.Labels[d.labelKind()] != string(serviceKind(s.Spec.Name)) || s.Spec.Mode.Replicated == nil {
 		return swarm.Service{}, ErrNotFound
 	}
 	return s, nil
@@ -105,7 +169,7 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 	var count uint64
 	if start {
 		count, err = strconv.ParseUint(s.Spec.Labels[d.prefix+".replicas"], 10, 64)
-		if err != nil || count == 0 {
+		if err != nil || count == 0 || (serviceKind(name) == KindDatabase && count != 1) {
 			return errors.New("invalid Swarm replica count")
 		}
 	}
@@ -113,6 +177,10 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 	// scale operation. Refresh the version and spec only on that conflict.
 	id := s.ID
 	for attempt := 0; ; attempt++ {
+		if old := s.Spec.Mode.Replicated.Replicas; start && old != nil && *old == 0 {
+			// Services made before the limit get it here, when no task has to restart for it.
+			s.Spec.TaskTemplate.LogDriver = &swarm.Driver{Name: logDriver, Options: logOptions()}
+		}
 		s.Spec.Mode.Replicated.Replicas = &count
 		_, err = d.cli.ServiceUpdate(ctx, id, client.ServiceUpdateOptions{Version: s.Version, Spec: s.Spec})
 		if err == nil {
@@ -145,8 +213,13 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		if err != nil {
 			return err
 		}
-		if start && c.Running || !start && c.State == "exited" {
+		if start && c.Running {
 			return nil
+		}
+		if !start && c.State == "exited" {
+			if left, err := d.taskMayRun(ctx, id); err != nil || !left {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -154,6 +227,21 @@ func (d *Docker) scaleService(ctx context.Context, name string, start bool) erro
 		case <-ticker.C:
 		}
 	}
+}
+
+// taskMayRun reports whether a container of the service can still be running. The service's
+// own count leaves out a task that is starting, which it is until its health check passes.
+func (d *Docker) taskMayRun(ctx context.Context, serviceID string) (bool, error) {
+	tasks, err := d.cli.TaskList(ctx, client.TaskListOptions{Filters: make(client.Filters).Add("service", serviceID)})
+	if err != nil {
+		return true, err
+	}
+	for _, t := range tasks.Items {
+		if t.Status.State == swarm.TaskStateStarting || t.Status.State == swarm.TaskStateRunning {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *Docker) services(ctx context.Context, name string) ([]Container, error) {
@@ -167,7 +255,7 @@ func (d *Docker) services(ctx context.Context, name string) ([]Container, error)
 	}
 	var out []Container
 	for _, s := range r.Items {
-		if !d.isService(s.Spec.Name) || name != "" && s.Spec.Name != name || s.Spec.Labels[d.labelKind()] != string(KindApp) || s.Spec.TaskTemplate.ContainerSpec == nil {
+		if !d.isService(s.Spec.Name) || name != "" && s.Spec.Name != name || s.Spec.Labels[d.labelKind()] != string(serviceKind(s.Spec.Name)) || s.Spec.TaskTemplate.ContainerSpec == nil {
 			continue
 		}
 		c := Container{Name: s.Spec.Name, ID: s.Spec.Name, CreatedAt: s.CreatedAt, Image: s.Spec.TaskTemplate.ContainerSpec.Image, State: "starting"}
@@ -187,11 +275,11 @@ func (d *Docker) services(ctx context.Context, name string) ([]Container, error)
 
 func (d *Docker) inspectService(ctx context.Context, name string) (Container, error) {
 	list, err := d.services(ctx, name)
-	if err != nil {
-		return Container{}, err
+	if err == nil && len(list) == 0 {
+		err = ErrNotFound
 	}
-	if len(list) == 0 {
-		return Container{}, ErrNotFound
+	if err != nil {
+		return Container{}, d.serviceError(err)
 	}
 	return list[0], nil
 }
@@ -206,11 +294,11 @@ func (d *Docker) runningTask(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	for _, t := range tasks.Items {
-		if t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil {
+		if t.NodeID == d.cluster().manager && t.Status.State == swarm.TaskStateRunning && t.Status.ContainerStatus != nil {
 			return t.Status.ContainerStatus.ContainerID, nil
 		}
 	}
-	return "", ErrNotFound
+	return "", errors.New("this operation requires a running replica on the manager")
 }
 
 // ProbeTargets bypasses the service VIP so a healthy replica cannot mask a bad one.
@@ -227,12 +315,17 @@ func (d *Docker) ProbeTargets(ctx context.Context, name string) ([]string, error
 		return nil, err
 	}
 	var targets []string
+	networks := s.Spec.TaskTemplate.Networks
+	if len(networks) != 1 && !(len(networks) == 2 && s.Spec.Labels[d.projectLabel()] != "") {
+		return nil, errors.New("unexpected service networks")
+	}
+	target := networks[0].Target
 	for _, t := range tasks.Items {
 		if t.DesiredState != swarm.TaskStateRunning || t.Status.State != swarm.TaskStateRunning {
 			continue
 		}
 		for _, a := range t.NetworksAttachments {
-			if a.Network.ID == d.swarmNetwork && len(a.Addresses) > 0 {
+			if a.Network.ID == target && len(a.Addresses) > 0 {
 				targets = append(targets, a.Addresses[0].Addr().String())
 				break
 			}

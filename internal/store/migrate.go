@@ -17,6 +17,8 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
+const rememberToken = "remember_token"
+
 type migration struct {
 	version int
 	name    string
@@ -69,6 +71,11 @@ func (s *Store) migrate(ctx context.Context, limit int) ([]int, error) {
 		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
 		return nil, err
 	}
+	// Laravel Go previews numbered remember_token 59, which releases use for storage_placement.
+	// Forget it: the migrations from 59 on are then applied, and its own finds the column there.
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version = 59 AND name = ?`, rememberToken); err != nil {
+		return nil, err
+	}
 	var current int
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return nil, err
@@ -97,9 +104,18 @@ func (s *Store) migrate(ctx context.Context, limit int) ([]int, error) {
 		if err != nil {
 			return applied, err
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			rollback(tx)
-			return applied, fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+		skip := false
+		if m.name == rememberToken {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pragma_table_info('users') WHERE name = 'remember_token')`).Scan(&skip); err != nil {
+				rollback(tx)
+				return applied, err
+			}
+		}
+		if !skip {
+			if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+				rollback(tx)
+				return applied, fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
 			m.version, m.name, now()); err != nil {

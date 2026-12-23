@@ -135,6 +135,14 @@ func exempt(r *web.Request) bool {
 	return r.URL.Path == "/logout" || r.URL.Path == "/org" || r.URL.Path == "/invite"
 }
 
+// Actor is the signed-in user with their role in the team the request acts in, as the
+// panel's API knows them. Only for requests that passed Resolve with a team.
+func Actor(ctx context.Context) store.User {
+	user, team := models.CurrentUser(ctx), FromContext(ctx)
+
+	return store.User{ID: user.ID, Email: user.Email, Role: string(team.Role), PlatformAdmin: user.PlatformAdmin, Suspended: team.Suspended}
+}
+
 func panelUser(u *models.User) store.User {
 	return store.User{ID: u.ID, Email: u.Email, PasswordHash: u.PasswordHash, Role: string(u.Role), PlatformAdmin: u.PlatformAdmin}
 }

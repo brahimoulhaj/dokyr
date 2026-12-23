@@ -1,6 +1,42 @@
 // Texts of a project's page: its apps, the new app form and the project settings.
 
 export const en = {
+    nextVpc: 'Next deployment',
+    cancelVpc: 'Cancel pending change',
+    appVpcHint:
+        'Deploy to apply the new network. Check that your dependencies are reachable there. Saving leaves the running app connected.',
+    dbPlacement: 'VPC and runtime',
+    dbVpcHint:
+        'Back up first. Save while stopped, then start the database. Swarm requires an enabled manager and keeps one replica on the original manager volume. Worker databases stay pinned.',
+    stopFirst: 'Stop the database before saving. This interrupts connections.',
+    connectVpc: 'Connect to a VPC',
+    vpcHint: 'Select or name a VPC. Services on it can connect privately across projects.',
+    isolatedHint: 'Isolated from other apps and databases. Built-in services remain available.',
+    vpcName: 'VPC name',
+    isolated: 'Isolated',
+    legacy: 'Legacy network',
+    stackVpc: 'These services need a common VPC. Choose one or enter a new name.',
+    privateNetwork: 'Private project network (VPC)',
+    sharedNetwork: 'Shared network',
+    sharedHint: 'Other projects on this network can reach listening services.',
+    enableVpc: 'Enable VPC',
+    disableVpc: 'Use shared network',
+    checkNetwork: 'Check migration',
+    migrating: 'Migration in progress',
+    overlap: 'Both networks may be reachable until you finish. Check the next step before deploying.',
+    containers: 'Containers',
+    orbWarning: 'OrbStack blocks internet access and host port publishing on private bridges.',
+    rolloutHint:
+        'Swarm needs a regular deploy per service. Multiple services need two passes. Check pending changes and plan downtime for stateful apps.',
+    redeployNext: 'Deploy these apps, then check again.',
+    prepareHint: 'Verify backups and dependencies first. The old network stays connected during testing.',
+    cutoverHint: 'Test routes and database access first. Removing the old network can interrupt open connections.',
+    finish: 'Finish migration',
+    advance: 'Switch new deployments',
+    reverse: 'Reverse direction',
+    confirmChange: 'Confirm change',
+    privateHint:
+        'Apps and databases share a network dedicated to this project. Public routes and published ports remain accessible.',
     databasesIntro:
         'Database instances belonging to this project, with their databases and current status. Open an instance to manage databases, users and permissions.',
     what: 'project',
@@ -87,6 +123,42 @@ export const en = {
 };
 
 export const fr: typeof en = {
+    nextVpc: 'Prochain déploiement',
+    cancelVpc: 'Annuler le changement prévu',
+    appVpcHint:
+        'Déployez pour changer de réseau. Vérifiez que les dépendances sont accessibles. Enregistrer laisse l’application connectée.',
+    dbPlacement: 'VPC et mode d’exécution',
+    dbVpcHint:
+        'Sauvegardez les données, enregistrez à l’arrêt puis démarrez la base. Swarm nécessite un gestionnaire actif et conserve une réplique sur son volume initial. Les bases sur un worker restent sur ce worker.',
+    stopFirst: 'Arrêtez la base avant d’enregistrer. Les connexions seront interrompues.',
+    connectVpc: 'Se connecter à un VPC',
+    vpcHint: 'Choisissez ou nommez un VPC pour relier des services de différents projets.',
+    isolatedHint: 'Isolé des autres applications et bases. Les services intégrés restent disponibles.',
+    vpcName: 'Nom du VPC',
+    isolated: 'Isolé',
+    legacy: 'Ancien réseau',
+    stackVpc: 'Ces services nécessitent un VPC commun. Choisissez un réseau ou saisissez un nouveau nom.',
+    privateNetwork: 'Réseau privé du projet (VPC)',
+    sharedNetwork: 'Réseau partagé',
+    sharedHint: 'Les autres projets sur ce réseau peuvent joindre les services en écoute.',
+    enableVpc: 'Activer le VPC',
+    disableVpc: 'Utiliser le réseau partagé',
+    checkNetwork: 'Vérifier la migration',
+    migrating: 'Migration en cours',
+    overlap: 'Les deux réseaux peuvent rester accessibles. Vérifiez la prochaine étape avant de déployer.',
+    containers: 'Conteneurs',
+    orbWarning: 'Sur OrbStack, les ponts privés bloquent Internet et la publication de ports.',
+    rolloutHint:
+        'Redéployez chaque service Swarm. Plusieurs services demandent deux passages. Vérifiez les changements et prévoyez une interruption pour les volumes.',
+    redeployNext: 'Déployez ces applications puis vérifiez de nouveau.',
+    prepareHint: 'Vérifiez les sauvegardes et les dépendances. L’ancien réseau reste connecté pendant les tests.',
+    cutoverHint: 'Testez les routes et les bases. Le retrait de l’ancien réseau peut couper les connexions ouvertes.',
+    finish: 'Terminer la migration',
+    advance: 'Basculer les prochains déploiements',
+    reverse: 'Inverser la migration',
+    confirmChange: 'Confirmer',
+    privateHint:
+        'Les applications et les bases utilisent un réseau dédié au projet. Les routes publiques et les ports publiés restent accessibles.',
     databasesIntro:
         'Instances de ce projet avec leurs bases de données et leur état actuel. Ouvrez une instance pour gérer les bases, utilisateurs et droits.',
     what: 'projet',
@@ -173,6 +245,40 @@ export const fr: typeof en = {
 };
 
 export const ar: typeof en = {
+    nextVpc: 'النشر التالي',
+    cancelVpc: 'إلغاء التغيير المعلق',
+    appVpcHint: 'انشر التطبيق لتطبيق الشبكة الجديدة. تحقق من توفر الخدمات المطلوبة فيها. يظل التطبيق متصلاً عند الحفظ.',
+    dbPlacement: 'الشبكة وبيئة التشغيل',
+    dbVpcHint:
+        'أنشئ نسخة احتياطية ثم احفظ الإعدادات أثناء توقف القاعدة وأعد تشغيلها. يتطلب Swarm مديرًا مفعّلًا ويستخدم نسخة واحدة على وحدة تخزين المدير الأصلية. تبقى قواعد العمال على نفس الخادم.',
+    stopFirst: 'أوقف قاعدة البيانات قبل الحفظ. سيؤدي ذلك إلى قطع الاتصالات.',
+    connectVpc: 'الاتصال بشبكة VPC',
+    vpcHint: 'اختر شبكة أو اكتب اسمًا جديدًا لربط الخدمات بشكل خاص عبر المشاريع.',
+    isolatedHint: 'معزول عن التطبيقات وقواعد البيانات الأخرى. تبقى الخدمات المدمجة متاحة.',
+    vpcName: 'اسم شبكة VPC',
+    isolated: 'معزول',
+    legacy: 'الشبكة القديمة',
+    stackVpc: 'تحتاج هذه الخدمات إلى شبكة مشتركة. اختر شبكة أو أدخل اسمًا جديدًا.',
+    privateNetwork: 'شبكة خاصة بالمشروع (VPC)',
+    sharedNetwork: 'شبكة مشتركة',
+    sharedHint: 'يمكن للمشاريع الأخرى على هذه الشبكة الوصول إلى الخدمات المتاحة.',
+    enableVpc: 'تفعيل VPC',
+    disableVpc: 'استخدام الشبكة المشتركة',
+    checkNetwork: 'فحص الترحيل',
+    migrating: 'الترحيل جارٍ',
+    overlap: 'قد تظل الشبكتان متاحتين حتى إتمام الترحيل. تحقق من الخطوة التالية قبل النشر.',
+    containers: 'الحاويات',
+    orbWarning: 'يمنع OrbStack الوصول إلى الإنترنت ونشر المنافذ على الجسور الخاصة.',
+    rolloutHint:
+        'أعد نشر كل خدمة Swarm. تحتاج الخدمات المتعددة إلى مرحلتين. راجع التغييرات وخطط لتوقف التطبيقات التي تستخدم وحدات تخزين.',
+    redeployNext: 'انشر هذه التطبيقات ثم أعد الفحص.',
+    prepareHint: 'تحقق من النسخ الاحتياطية والتبعيات. تظل الشبكة السابقة متصلة أثناء الاختبار.',
+    cutoverHint: 'اختبر المسارات وقواعد البيانات. قد تؤدي إزالة الشبكة السابقة إلى قطع الاتصالات المفتوحة.',
+    finish: 'إتمام الترحيل',
+    advance: 'تحويل عمليات النشر الجديدة',
+    reverse: 'عكس الاتجاه',
+    confirmChange: 'تأكيد التغيير',
+    privateHint: 'تستخدم التطبيقات وقواعد البيانات شبكة مخصصة للمشروع. تظل المسارات العامة والمنافذ المنشورة متاحة.',
     databasesIntro:
         'نسخ قواعد البيانات التابعة لهذا المشروع مع قواعد بياناتها وحالتها الحالية. افتح نسخة لإدارة قواعد البيانات والمستخدمين والصلاحيات.',
     what: 'المشروع',
@@ -248,6 +354,42 @@ export const ar: typeof en = {
 };
 
 export const es: typeof en = {
+    nextVpc: 'Próximo despliegue',
+    cancelVpc: 'Cancelar cambio pendiente',
+    appVpcHint:
+        'Despliega para cambiar de red. Comprueba que las dependencias sean accesibles. Guardar mantiene la aplicación conectada.',
+    dbPlacement: 'VPC y ejecución',
+    dbVpcHint:
+        'Haz una copia de seguridad, guarda con la base detenida e iníciala. Swarm necesita un gestor activo y mantiene una réplica en su volumen original. Las bases en nodos de trabajo permanecen allí.',
+    stopFirst: 'Detén la base antes de guardar. Se interrumpirán las conexiones.',
+    connectVpc: 'Conectar a una VPC',
+    vpcHint: 'Elige o nombra una VPC para conectar servicios de distintos proyectos de forma privada.',
+    isolatedHint: 'Aislado de otras aplicaciones y bases de datos. Los servicios integrados siguen disponibles.',
+    vpcName: 'Nombre de la VPC',
+    isolated: 'Aislado',
+    legacy: 'Red anterior',
+    stackVpc: 'Estos servicios necesitan una VPC común. Elige una o escribe un nombre nuevo.',
+    privateNetwork: 'Red privada del proyecto (VPC)',
+    sharedNetwork: 'Red compartida',
+    sharedHint: 'Los demás proyectos de esta red pueden acceder a los servicios en escucha.',
+    enableVpc: 'Activar VPC',
+    disableVpc: 'Usar red compartida',
+    checkNetwork: 'Comprobar migración',
+    migrating: 'Migración en curso',
+    overlap: 'Ambas redes pueden seguir accesibles. Comprueba el siguiente paso antes de desplegar.',
+    containers: 'Contenedores',
+    orbWarning: 'OrbStack bloquea Internet y la publicación de puertos en puentes privados.',
+    rolloutHint:
+        'Despliega cada servicio Swarm. Varios servicios necesitan dos pasadas. Revisa los cambios y prevé interrupciones con volúmenes.',
+    redeployNext: 'Despliega estas aplicaciones y vuelve a comprobar.',
+    prepareHint: 'Verifica copias y dependencias. La red anterior sigue conectada durante las pruebas.',
+    cutoverHint: 'Prueba rutas y bases de datos. Quitar la red anterior puede interrumpir conexiones abiertas.',
+    finish: 'Finalizar migración',
+    advance: 'Cambiar próximos despliegues',
+    reverse: 'Invertir la dirección',
+    confirmChange: 'Confirmar cambio',
+    privateHint:
+        'Las aplicaciones y bases de datos usan una red dedicada al proyecto. Las rutas públicas y los puertos publicados siguen accesibles.',
     databasesIntro:
         'Instancias de este proyecto con sus bases de datos y estado actual. Abre una instancia para gestionar bases de datos, usuarios y permisos.',
     what: 'proyecto',

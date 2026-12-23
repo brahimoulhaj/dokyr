@@ -5,6 +5,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 
 ## Using Dokyr
 
+- [Architecture and VM walkthrough](architecture.md) explains how the panel, Docker, WireGuard and Caddy work together.
 - [Install and update](install.md): requirements, one-line install, what it leaves on the server, updates, custom images.
 - [First deploy](first-deploy.md): project, app from an image or Git, variables, domain and HTTPS.
 - [Configuration](configuration.md): `DOKYR_*` environment variables, builds, proxy settings.
@@ -19,6 +20,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 - [Databases](databases.md): PostgreSQL/MariaDB instances, Adminer, backups, retention, `${db.*}` references, API.
 - [Monitoring](monitoring.md): host and Docker metrics, app problems on the dashboard.
 - [Backups and restore](backups.md): what to back up, the panel backup, volume backups, restoring on the same or a new server.
+- [Migrate from Dokploy](migrate-from-dokploy.md): staged same-VPS switch from Dokploy (API import, in-place volumes, Traefik-to-Caddy cutover).
 - [Recovery](recovery.md): lost setup link or password, unreachable panel, failed start, lost server.
 - [Security](security.md): how the panel protects the host, secrets and sessions; what stays your job.
 

@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -27,15 +29,22 @@ import (
 // Options configures the Docker executor. The zero value is what the panel uses:
 // the daemon from DOCKER_HOST (or the default socket) and names derived from the brand.
 type Options struct {
-	Host        string // Docker endpoint, e.g. "unix:///var/run/docker.sock"; empty = environment
-	Network     string // shared network name; empty = brand.Network()
-	LabelPrefix string // label namespace; empty = brand.Slug
+	PanelContainer string // current panel container ID, empty for a native panel
+	ProxyContainer string // managed Caddy name
+	Host           string // Docker endpoint, e.g. "unix:///var/run/docker.sock"; empty = environment
+	Network        string // shared network name; empty = brand.Network()
+	LabelPrefix    string // label namespace; empty = brand.Slug
 }
 
 // Docker is the Executor for the local Docker daemon.
 type Docker struct {
-	swarmNetwork string
-	swarmNode    string
+	manager      *Docker // worker clients delegate network provisioning to the manager
+	projects     sync.Mutex
+	panel, proxy string
+	workerAddr   string
+	swarm        atomic.Pointer[cluster]
+	repair       atomic.Pointer[error] // see SwarmRepair
+	migration    sync.RWMutex
 	cli          *client.Client
 	network      string
 	prefix       string
@@ -53,7 +62,7 @@ func NewDocker(opts Options) (*Docker, error) {
 	if err != nil {
 		return nil, fmt.Errorf("docker client: %w", err)
 	}
-	d := &Docker{cli: cli, network: opts.Network, prefix: opts.LabelPrefix}
+	d := &Docker{panel: opts.PanelContainer, proxy: opts.ProxyContainer, cli: cli, network: opts.Network, prefix: opts.LabelPrefix}
 	if d.network == "" {
 		d.network = brand.Network()
 	}
@@ -81,12 +90,19 @@ func (d *Docker) Ping(ctx context.Context) error {
 }
 
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
+	if d.workerAddr != "" {
+		return nil
+	} // A worker joins the manager overlay on first attachment.
 	result, err := d.cli.NetworkInspect(ctx, d.network, client.NetworkInspectOptions{})
-	if d.swarmNode != "" {
+	if d.SwarmError() != nil && !d.Hybrid() {
+		// The shared network is the overlay: never put a bridge in its place.
+		return d.serviceError(err)
+	}
+	if d.cluster().manager != "" && !d.Hybrid() {
 		if err != nil {
 			return fmt.Errorf("inspect Swarm overlay: %w", err)
 		}
-		if result.Network.ID != d.swarmNetwork {
+		if result.Network.ID != d.cluster().network {
 			return errors.New("Swarm overlay changed, restart the panel")
 		}
 		return nil
@@ -219,11 +235,50 @@ func (d *Docker) PushImage(ctx context.Context, ref string, auth *RegistryAuth) 
 	return nil
 }
 
+// Without rotation the default json-file driver grows until the disk is full.
+const logDriver = "json-file"
+
+func logOptions() map[string]string {
+	return map[string]string{"max-size": "10m", "max-file": "3"}
+}
+
 func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (string, error) {
 	if spec.Name == "" || spec.Image == "" || spec.Kind == "" || spec.ResourceID == "" {
 		return "", errors.New("create container: name, image, kind and resource id are required")
 	}
 
+	owner := d
+	if d.manager != nil {
+		owner = d.manager
+	}
+	owner.migration.RLock()
+	defer owner.migration.RUnlock()
+	if err := owner.SwarmError(); err != nil && (spec.Replicas > 0 || spec.ProjectNetwork != "" || spec.Kind != KindProxy && spec.Kind != KindService) {
+		return "", fmt.Errorf("create container %s: %w", spec.Name, err)
+	}
+	var publicGate bool
+	target := d.network
+	if spec.Replicas > 0 {
+		target = d.cluster().network
+	}
+	if spec.ProjectNetwork != "" {
+		net, err := owner.ensureProject(ctx, spec.ProjectNetwork, owner.cluster().manager != "")
+		if err != nil {
+			return "", fmt.Errorf("prepare project network: %w", err)
+		}
+		target = net.name
+		if net.internal && len(spec.Ports) > 0 {
+			// An isolated bridge has no host gateway. Only the explicitly
+			// public TLS gateway may also join the infrastructure network.
+			if spec.Kind != KindDatabase {
+				return "", errors.New("host ports unavailable on isolated Docker bridges; use a Caddy route")
+			}
+			publicGate = true
+		}
+		if spec.Replicas > 0 {
+			target = net.id
+		}
+	}
 	labels := map[string]string{}
 	for k, v := range spec.Labels {
 		labels[k] = v
@@ -232,6 +287,8 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 	labels[d.labelManaged()] = "true"
 	labels[d.labelKind()] = string(spec.Kind)
 	labels[d.labelResource()] = spec.ResourceID
+	// Override even a project label inherited from the image.
+	labels[d.projectLabel()] = spec.ProjectNetwork
 
 	env := make([]string, 0, len(spec.Env))
 	for k, v := range spec.Env {
@@ -239,7 +296,7 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 	}
 	sort.Strings(env)
 	if spec.Replicas > 0 {
-		return d.createService(ctx, spec, labels, env)
+		return d.createService(ctx, spec, labels, env, target)
 	}
 
 	exposed := network.PortSet{}
@@ -307,6 +364,25 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 		restart = RestartUnlessStopped
 	}
 
+	endpoints := map[string]*network.EndpointSettings{target: {Aliases: spec.Aliases}}
+	if spec.Kind == KindService && spec.ResourceID != "" && d.platformResource(spec.Name) == spec.ResourceID && d.proxy != "" {
+		d.projects.Lock()
+		defer d.projects.Unlock()
+		nets, err := d.projectNetworks(ctx, "")
+		if err != nil {
+			return "", err
+		}
+		for _, n := range nets {
+			if n.overlay && d.SwarmError() != nil {
+				continue // RestoreProjectNetworks connects it once Swarm is back
+			}
+			endpoints[n.name] = &network.EndpointSettings{Aliases: spec.Aliases, GwPriority: -1}
+		}
+	}
+	if publicGate {
+		target = d.network
+		endpoints[target] = &network.EndpointSettings{GwPriority: 1}
+	}
 	res, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: spec.Name,
 		Config: &container.Config{
@@ -318,8 +394,8 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 			ExposedPorts: exposed,
 		},
 		HostConfig: &container.HostConfig{
-			NetworkMode: container.NetworkMode(d.network),
-			// Every container shares one bridge with the proxy and the panel. Raw sockets
+			NetworkMode: container.NetworkMode(target),
+			// Workloads share a network with trusted gateways. Raw sockets
 			// would let any of them forge ARP replies there and read the traffic between
 			// the two (session cookies, the proxy token). ping still works: Docker opens
 			// unprivileged ICMP sockets to containers.
@@ -333,14 +409,10 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 				NanoCPUs: int64(spec.CPUs * 1e9),
 				Memory:   spec.MemoryMB * 1024 * 1024,
 			},
-			// Without rotation the default json-file driver grows until the disk is full.
-			LogConfig: container.LogConfig{
-				Type:   "json-file",
-				Config: map[string]string{"max-size": "10m", "max-file": "3"},
-			},
+			LogConfig: container.LogConfig{Type: logDriver, Config: logOptions()},
 		},
 		NetworkingConfig: &network.NetworkingConfig{
-			EndpointsConfig: map[string]*network.EndpointSettings{d.network: {Aliases: spec.Aliases}},
+			EndpointsConfig: endpoints,
 		},
 	})
 	if err != nil {
@@ -354,8 +426,13 @@ func (d *Docker) StartContainer(ctx context.Context, id string) error {
 		return d.scaleService(ctx, id, true)
 	}
 
+	d.migration.RLock()
+	defer d.migration.RUnlock()
 	if _, err := d.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start container %s: %w", short(id), wrapNotFound(err))
+	}
+	if c := d.cluster(); c.hybrid && c.err == nil { // else ReattachOverlay does it later
+		return d.attach(ctx, id, c.network)
 	}
 	return nil
 }
@@ -419,6 +496,7 @@ func (d *Docker) InspectContainer(ctx context.Context, id string) (Container, er
 	}
 	if in.NetworkSettings != nil {
 		c.IP = d.ip(in.NetworkSettings.Networks)
+		d.readProjectNetworks(&c, in.NetworkSettings.Networks)
 	}
 	for _, m := range in.Mounts {
 		if m.Type == mount.TypeBind {
@@ -428,7 +506,30 @@ func (d *Docker) InspectContainer(ctx context.Context, id string) (Container, er
 	return c, nil
 }
 
+// ListContainers returns the managed containers of this server and the Swarm services.
 func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
+	out, err := d.ListLocalContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c := d.cluster(); c.manager != "" || c.err != nil {
+		services, err := d.services(ctx, "")
+		if err != nil {
+			return nil, d.serviceError(err)
+		}
+		if c.err != nil && len(services) == 0 {
+			// A Swarm made anew on this server answers, and knows none of our services.
+			return nil, fmt.Errorf("%w (no service found)", c.err)
+		}
+		out = append(out, services...)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ListLocalContainers returns the managed containers without the Swarm services, so it
+// works while Swarm is unavailable.
+func (d *Docker) ListLocalContainers(ctx context.Context) ([]Container, error) {
 	res, err := d.cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: make(client.Filters).Add("label", d.labelManaged()+"=true"),
@@ -454,15 +555,11 @@ func (d *Docker) ListContainers(ctx context.Context) ([]Container, error) {
 		}
 		if s.NetworkSettings != nil {
 			c.IP = d.ip(s.NetworkSettings.Networks)
+			if c.Kind == KindApp || c.Kind == KindDatabase {
+				d.readProjectNetworks(&c, s.NetworkSettings.Networks)
+			}
 		}
 		out = append(out, c)
-	}
-	if d.swarmNode != "" {
-		services, err := d.services(ctx, "")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, services...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -545,6 +642,7 @@ func (d *Docker) Logs(ctx context.Context, id string, opts LogOptions, fn func(L
 
 func (d *Docker) applyLabels(c *Container, labels map[string]string) {
 	c.Labels = labels
+	c.ProjectNetwork = labels[d.projectLabel()]
 	c.Kind = Kind(labels[d.labelKind()])
 	c.ResourceID = labels[d.labelResource()]
 }
@@ -552,6 +650,14 @@ func (d *Docker) applyLabels(c *Container, labels map[string]string) {
 func (d *Docker) ip(nets map[string]*network.EndpointSettings) string {
 	if ep := nets[d.network]; ep != nil && ep.IPAddress.IsValid() {
 		return ep.IPAddress.String()
+	}
+	if ep := nets[d.network+"-swarm"]; ep != nil && ep.IPAddress.IsValid() {
+		return ep.IPAddress.String()
+	}
+	for name, ep := range nets {
+		if strings.HasPrefix(name, d.prefix+"-project-") && ep != nil && ep.IPAddress.IsValid() {
+			return ep.IPAddress.String()
+		}
 	}
 	return ""
 }

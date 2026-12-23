@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, laravel-go]
+    branches: [main, laravel-go, codex/swarm-multi-vps, codex/swarm-wireguard]
   pull_request:
 
 permissions:
@@ -57,11 +57,12 @@ jobs:
 
   # The install script on a fresh VM (the runner): a locally built image, then what a
   # person finds afterwards — the setup link, the proxy on port 80, the host command, a
-  # second run. See install/e2e.sh.
+  # second run, an update from the last release before Laravel, and the panel updating
+  # itself from a registry. See install/e2e.sh.
   install:
     strategy:
       matrix:
-        mode: [standalone, swarm]
+        mode: [standalone, swarm, upgrade, update, rollback]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -77,3 +78,6 @@ jobs:
       - name: Exercise replicated deployments on the installed manager
         if: matrix.mode == 'swarm'
         run: DOKYR_TEST_SWARM=1 go test ./internal/deploy -run '^TestRealDeploy$' -count=1 -timeout 6m
+      - name: Switch a PostgreSQL instance to a pinned service and back
+        if: matrix.mode == 'swarm'
+        run: DOKYR_TEST_SWARM=1 go test ./internal/database -run '^TestRealDatabaseInstances$/^postgres17$' -count=1 -timeout 7m

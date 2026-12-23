@@ -37,6 +37,10 @@ var dbRef = regexp.MustCompile(`\$\{db\.([a-z][a-z0-9-]{0,47})\.([A-Z_]+)\}`)
 // ResolveEnvironment resolves only references actually used, and only inside the
 // app's project. Generated values are never re-expanded as templates.
 func ResolveEnvironment(ctx context.Context, st *store.Store, projectID string, env map[string]string) (map[string]string, error) {
+	return ResolveAppEnvironment(ctx, st, store.App{ProjectID: projectID}, env)
+}
+
+func ResolveAppEnvironment(ctx context.Context, st *store.Store, app store.App, env map[string]string) (map[string]string, error) {
 	needed := false
 	for _, value := range env {
 		if strings.Contains(value, "${db.") {
@@ -47,13 +51,24 @@ func ResolveEnvironment(ctx context.Context, st *store.Store, projectID string, 
 	if !needed {
 		return env, nil
 	}
+	if app.VPC != nil {
+		scoped, err := st.PeerScope(ctx, app.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		ctx = scoped
+	}
 	list, err := st.ListDBInstances(ctx)
 	if err != nil {
 		return nil, err
 	}
 	byName := map[string]store.DBInstance{}
+	ambiguous := map[string]bool{}
 	for _, d := range list {
-		if d.ProjectID == projectID {
+		if store.SameNetwork(app.ProjectID, app.VPC, d.ProjectID, d.VPC) {
+			if _, exists := byName[d.Name]; exists {
+				ambiguous[d.Name] = true
+			}
 			byName[d.Name] = d
 		}
 	}
@@ -66,9 +81,13 @@ func ResolveEnvironment(ctx context.Context, st *store.Store, projectID string, 
 				return ref
 			}
 			match := dbRef.FindStringSubmatch(ref)
+			if ambiguous[match[1]] {
+				refErr = fmt.Errorf("ambiguous database reference %s on this network", ref)
+				return ref
+			}
 			d, ok := byName[match[1]]
 			if !ok {
-				refErr = fmt.Errorf("database reference %s does not exist in this project", ref)
+				refErr = fmt.Errorf("database reference %s does not exist on this network", ref)
 				return ref
 			}
 			if d.Status == "provisioning" && d.DesiredState == store.StateRunning {

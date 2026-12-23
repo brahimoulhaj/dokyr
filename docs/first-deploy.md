@@ -23,6 +23,10 @@ domain, storage, a registry and notifications. All of them can be skipped and do
 Projects → **Create a project**. A project is a folder for related apps: it holds their
 routes, shared variables and databases.
 
+Projects organize the dashboard. Under **Connect to a VPC** in the app or
+database form, choose the same name for services that need private access.
+An unchecked workload stays isolated. See [VPCs](architecture.md#project-boundaries).
+
 ## 2. Add an app
 
 In the project, add an app and pick its source.
@@ -59,7 +63,7 @@ file is converted into one app per service; the panel does not run Compose itsel
 On the app page, before the first deploy:
 
 - **Environment**: runtime variables. `${project.NAME}` uses a shared variable of the
-  project, `${db.main.URL}` the connection string of a project database
+  project, `${db.main.URL}` the connection string of a database on the same VPC
   ([Databases](databases.md)). A value marked *Secret* is never shown again (type a new
   one to replace it); *Build time* makes it available to the build.
 - **Mounts**: a named volume for data that must survive a deploy. An app with a volume

@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { AppPlacement } from '@/components/app-placement';
 import { Badge, cx, Empty, Panel } from '@/components/ui';
 import { dateTime, deploymentVersion, repoName, timeAgo } from '@/lib/format';
 import { rich, useT } from '@/lib/i18n';
@@ -73,6 +74,7 @@ export function AppOverview({
                     })}
                 </p>
             )}
+            <AppPlacement app={app} />
             <Panel title={t.app.summary}>
                 <dl className="grid gap-px bg-line sm:grid-cols-2">
                     {app.health && (

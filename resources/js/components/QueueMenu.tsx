@@ -1,10 +1,12 @@
 import { Link } from '@inertiajs/react';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import type { PanelJob } from '@/types';
 import { cx } from '@/components/ui';
 import { duration, timeAgo } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { agentOperationsQuery, agentOperationTitle } from '@/lib/agents';
 import { usePowerDNS } from '@/lib/powerdns';
 
 export type QueueDeployment = {
@@ -125,6 +127,20 @@ export function QueueMenu({
             },
             ...jobs,
         ];
+    const agents = (useQuery(agentOperationsQuery).data ?? []).filter((o) => o.running);
+    jobs = [
+        ...jobs,
+        ...agents.map((o) => ({
+            id: 'agent-' + o.id,
+            kind: 'agent.' + o.action,
+            label: agentOperationTitle(o),
+            href: `/agents/${o.agent_id}`,
+            step: o.step || 'Working…',
+            status: 'running' as const,
+            created_at: o.started_at,
+            started_at: o.started_at,
+        })),
+    ];
     const recent = jobs.filter((j) => j.status === 'succeeded' || j.status === 'failed');
     const entries = [
         ...jobs.filter((j) => j.status === 'running' || j.status === 'queued').map((j) => ({ ...j, ref: j.step })),

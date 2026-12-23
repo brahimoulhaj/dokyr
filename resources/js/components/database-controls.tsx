@@ -1,5 +1,7 @@
 import { Link, useForm } from '@inertiajs/react';
-import { type FormEvent, type ReactNode } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { ServerPicker } from '@/components/app-placement';
+import { VpcChoice, VpcLabel } from '@/components/vpc';
 import { Sheet, SheetActions } from '@/components/sheet';
 import { Badge, Button, ErrorNote, Field } from '@/components/ui';
 import { useT } from '@/lib/i18n';
@@ -47,12 +49,15 @@ export function NewDatabaseSheet({
     projects,
     engines,
     fixed = false,
+    connect,
 }: {
     projects: { id: string; name: string }[];
     engines: EngineOption[];
     creating: boolean;
     setCreating: (value: boolean) => void;
     fixed?: boolean;
+    /** For an app that waits for its database: the instance is made to match, and its page opens again. */
+    connect?: { app_id: string; vpc: string | null; name: string; database: string; onCreated: () => void };
 }) {
     const t = useT();
     const defaultEngine = engines[0] ?? {
@@ -62,35 +67,46 @@ export function NewDatabaseSheet({
     };
 
     const form = useForm({
-        name: 'main',
+        name: connect?.name ?? 'main',
         engine: defaultEngine.id,
         version: defaultEngine.versions[0] ?? '18',
         project_id: projects[0]?.id ?? '',
-        database_name: 'app',
+        database_name: connect?.database ?? 'app',
         username: 'app',
         cpu_limit: '1',
         memory_mb: '512',
     });
 
+    const [vpc, setVpc] = useState<string | null>(null);
+    const [worker, setWorker] = useState('');
     const selectedEngine = engines.find((e) => e.id === form.data.engine) ?? defaultEngine;
     function submit(e: FormEvent) {
         e.preventDefault();
         form.transform((data) => ({
             ...data,
+            worker_id: worker,
+            vpc: connect ? connect.vpc : (vpc ?? ''),
+            app_id: connect?.app_id ?? '',
             cpu_limit: Number(data.cpu_limit) || 0,
             memory_mb: Number(data.memory_mb) || 0,
         }));
         form.post('/databases', {
+            preserveState: connect ? true : 'errors',
             onSuccess: () => {
                 setCreating(false);
                 form.reset();
+                connect?.onCreated();
             },
         });
     }
 
     const error = Object.values(form.errors)[0];
     return (
-        <Sheet open={creating} onOpenChange={setCreating} title={t.databases.add}>
+        <Sheet
+            open={creating}
+            onOpenChange={setCreating}
+            title={connect ? t.connectDb.newTitle(defaultEngine.name) : t.databases.add}
+        >
             <form className="space-y-5 p-5" onSubmit={submit}>
                 {projects.length === 0 ? (
                     <p className="text-sm text-muted">
@@ -101,6 +117,7 @@ export function NewDatabaseSheet({
                     </p>
                 ) : (
                     <>
+                        <ServerPicker database value={worker} onChange={setWorker} />
                         {fixed ? (
                             <Field
                                 name="database-project"
@@ -125,6 +142,7 @@ export function NewDatabaseSheet({
                                 </select>
                             </label>
                         )}
+                        {connect ? <VpcLabel value={connect.vpc} /> : <VpcChoice value={vpc} onChange={setVpc} />}
                         <Field
                             name="instance-name"
                             label={t.common.name}

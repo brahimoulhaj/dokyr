@@ -72,14 +72,18 @@ SELECT DISTINCT pg_get_userbyid(o) FROM (
 
 // pgOwners lists the non-system roles owning objects in one database.
 func (s *Service) pgOwners(ctx context.Context, d store.DBInstance, c map[string]string, db string) ([]string, error) {
-	stream, ok := s.ex.(executor.StreamExecutor)
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return nil, hostErr
+	}
+	stream, ok := host.(executor.StreamExecutor)
 	if !ok {
 		return nil, errors.New("Streaming database commands are unavailable")
 	}
 	cmd := adminCommand(d, c, db, "")
 	cmd.Args = append(cmd.Args, "-A", "-t")
 	var out bytes.Buffer
-	if err := stream.ExecStream(ctx, ContainerName(d.ID), cmd, strings.NewReader(pgOwnersSQL), &out); err != nil {
+	if err := stream.ExecStream(ctx, runtimeName(d), cmd, strings.NewReader(pgOwnersSQL), &out); err != nil {
 		return nil, err
 	}
 	owners := []string{}
@@ -257,8 +261,12 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 	if e != nil {
 		return errors.New("Restore failed: database credentials could not be read")
 	}
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return hostErr
+	}
 	run := func(db, sql string) error {
-		return s.ex.Exec(ctx, ContainerName(d.ID), adminCommand(d, credentials, db, sql))
+		return host.Exec(ctx, runtimeName(d), adminCommand(d, credentials, db, sql))
 	}
 	if _, e = s.Catalog(ctx, d.ID); e != nil {
 		return errors.New("Restore failed: the database catalog could not be saved")

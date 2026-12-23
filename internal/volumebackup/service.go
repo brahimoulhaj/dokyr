@@ -62,10 +62,11 @@ type Objects interface {
 // Service backs up and restores volumes. Operations run in the background and end in
 // the backup's status and the activity log.
 type Service struct {
-	st    *store.Store
-	host  Host
-	image string // of the helper container; it must have sh, tar and find (BusyBox does)
-	log   *slog.Logger
+	Workers *executor.Workers
+	st      *store.Store
+	host    Host
+	image   string // of the helper container; it must have sh, tar and find (BusyBox does)
+	log     *slog.Logger
 	// Open returns the storage of an S3 connection and the folder prefix inside it.
 	Open func(ctx context.Context, connectionID string) (Objects, string, error)
 
@@ -159,7 +160,7 @@ func (s *Service) Start(ctx context.Context, app store.App, volume, connectionID
 		// Outlives the request; a backup that never finishes gives up after six hours.
 		run, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Hour)
 		defer cancel()
-		size, err := s.archive(run, objects, key, volume)
+		size, err := s.archive(run, objects, key, app.ID, volume)
 		failure := ""
 		event := store.Event{Actor: actor, Action: "volume.backup", TargetType: "app", TargetID: app.ID, TargetName: app.Name, Detail: volume}
 		if err != nil {
@@ -179,12 +180,36 @@ func (s *Service) Start(ctx context.Context, app store.App, volume, connectionID
 }
 
 // helper runs fn with a helper container that mounts the volume at /data, then removes it.
-func (s *Service) helper(ctx context.Context, volume string, readOnly bool, fn func(container string) error) error {
-	if err := s.host.PullImage(ctx, s.image, nil, nil); err != nil {
+func (s *Service) helper(ctx context.Context, owner, volume string, readOnly bool, fn func(Host, string) error) error {
+	host := s.host
+	home, err := s.st.VolumeHome(ctx, volume)
+	if err != nil {
+		return err
+	}
+	if home == "" {
+		target, _, err := s.st.GetSetting(ctx, store.RuntimeKey(owner))
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(target, "worker:") {
+			return errors.New("deploy the app on its worker before accessing its volume")
+		}
+	}
+	if id, ok := strings.CutPrefix(home, "worker:"); ok {
+		remote, err := s.Workers.Host(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := remote.CheckVolume(ctx, volume, owner, false); err != nil {
+			return err
+		}
+		host = remote
+	}
+	if err := host.PullImage(ctx, s.image, nil, nil); err != nil {
 		return fmt.Errorf("helper image: %w", err)
 	}
 	name := brand.Slug + "-volume-" + strings.ToLower(id.New())
-	cid, err := s.host.CreateContainer(ctx, executor.ContainerSpec{
+	cid, err := host.CreateContainer(ctx, executor.ContainerSpec{
 		Name: name, Image: s.image, Kind: executor.KindService, ResourceID: "volume-backup",
 		Entrypoint: []string{"sleep"}, Command: []string{"21600"},
 		Mounts: []executor.Mount{{Volume: volume, Target: "/data", ReadOnly: readOnly}},
@@ -195,27 +220,27 @@ func (s *Service) helper(ctx context.Context, volume string, readOnly bool, fn f
 	defer func() {
 		rm, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		if err := s.host.RemoveContainer(rm, cid, true); err != nil {
+		if err := host.RemoveContainer(rm, cid, true); err != nil {
 			s.log.Warn("remove volume helper", "container", name, "error", err)
 		}
 	}()
-	if err := s.host.StartContainer(ctx, cid); err != nil {
+	if err := host.StartContainer(ctx, cid); err != nil {
 		return fmt.Errorf("helper container: %w", err)
 	}
-	return fn(cid)
+	return fn(host, cid)
 }
 
 // archive streams the volume as tar through gzip into storage and returns the stored size.
-func (s *Service) archive(ctx context.Context, objects Objects, key, volume string) (int64, error) {
+func (s *Service) archive(ctx context.Context, objects Objects, key, owner, volume string) (int64, error) {
 	var size int64
-	err := s.helper(ctx, volume, true, func(cid string) error {
+	err := s.helper(ctx, owner, volume, true, func(host Host, cid string) error {
 		pr, pw := io.Pipe()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
 			z := gzip.NewWriter(pw)
-			err := s.host.ExecStream(ctx, cid, executor.Command{Args: []string{"tar", "-cf", "-", "-C", "/data", "."}}, nil, z)
+			err := host.ExecStream(ctx, cid, executor.Command{Args: []string{"tar", "-cf", "-", "-C", "/data", "."}}, nil, z)
 			if cerr := z.Close(); err == nil {
 				err = cerr
 			}
@@ -284,7 +309,7 @@ func (s *Service) Restore(ctx context.Context, backupID, actor string) (store.Vo
 		defer s.unlock(b.Volume)
 		run, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Hour)
 		defer cancel()
-		err := s.extract(run, objects, b.ObjectKey, b.Volume)
+		err := s.extract(run, objects, b.ObjectKey, app.ID, b.Volume)
 		event := store.Event{Actor: actor, Action: "volume.restore", TargetType: "app", TargetID: app.ID, TargetName: app.Name, Detail: b.Volume}
 		if err != nil {
 			event.Action, event.Detail = "volume.restore_failed", b.Volume+": "+err.Error()
@@ -299,7 +324,7 @@ func (s *Service) Restore(ctx context.Context, backupID, actor string) (store.Vo
 
 // extract empties the volume and unpacks the backup into it. The backup is read to its
 // end, gzip checksum included, before the result counts: a truncated object fails.
-func (s *Service) extract(ctx context.Context, objects Objects, key, volume string) error {
+func (s *Service) extract(ctx context.Context, objects Objects, key, owner, volume string) error {
 	obj, err := objects.Get(ctx, key)
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
@@ -310,9 +335,9 @@ func (s *Service) extract(ctx context.Context, objects Objects, key, volume stri
 		return fmt.Errorf("not a volume backup: %w", err)
 	}
 	defer z.Close()
-	return s.helper(ctx, volume, false, func(cid string) error {
+	return s.helper(ctx, owner, volume, false, func(host Host, cid string) error {
 		cmd := executor.Command{Args: []string{"sh", "-c", "find /data -mindepth 1 -delete && tar -xf - -C /data"}}
-		if err := s.host.ExecStream(ctx, cid, cmd, z, io.Discard); err != nil {
+		if err := host.ExecStream(ctx, cid, cmd, z, io.Discard); err != nil {
 			return fmt.Errorf("write the volume: %w", err)
 		}
 		return nil

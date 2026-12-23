@@ -24,6 +24,8 @@ import (
 	"app/handlers/setup"
 	"app/handlers/updates"
 	"app/internal/brand"
+	"app/internal/proxy"
+	"app/internal/registry"
 	"app/internal/store"
 	"app/jobs"
 	"app/listeners"
@@ -53,6 +55,8 @@ func Options() laravel.Options {
 					m.Global[i] = panelHosts{hosts}
 				}
 			}
+			// An empty vpc is an isolated workload, while null keeps the project's shared network.
+			m.Replace(middleware.ConvertEmptyStrings{Except: []string{"vpc"}})
 			m.Global.Append(security.Headers{})
 
 			m.Web.Append(auth.Session[models.User]{})
@@ -70,6 +74,7 @@ func Options() laravel.Options {
 
 		Commands:  commands.All,
 		Schedule:  commands.Schedule,
+		Ticks:     []laravel.Tick{services.WatchAlerts},
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
@@ -81,7 +86,24 @@ func Options() laravel.Options {
 // installation address. Allow only the exact saved name in addition to Laravel's defaults.
 type panelHosts struct{ middleware.TrustHosts }
 
+// internalPaths are called by the panel's own containers at its Docker name, which is not
+// a host it serves pages on. Each checks its caller, except the health check of the update
+// helper (update.Swap), which tells nothing else. None builds a URL from the host.
+var internalPaths = []string{proxy.AskPath, registry.EventsPath, "/api/agent-proxy/", "/api/health"}
+
+// recoveryHosts reach the panel through an SSH tunnel when its own address does not answer
+// (docs/recovery.md). A link built from one only leads back to the reader's own machine.
+var recoveryHosts = []string{"localhost", "127.0.0.1", "::1"}
+
 func (m panelHosts) Handle(r *web.Request, next web.Next) *web.Response {
+	if slices.Contains(recoveryHosts, strings.ToLower(strings.Trim(r.Hostname(), "[]"))) {
+		return next(r)
+	}
+	if slices.ContainsFunc(internalPaths, func(path string) bool {
+		return r.URL.Path == path || strings.HasSuffix(path, "/") && strings.HasPrefix(r.URL.Path, path)
+	}) {
+		return next(r)
+	}
 	cfg := config.From(r)
 	if cfg.App.Env != config.Local && cfg.App.Env != config.Testing {
 		domain, ok, err := services.Store(r).GetSetting(r, store.SettingPanelDomain)
@@ -125,11 +147,13 @@ func share(r *web.Request) (inertia.Props, error) {
 			return queue.Snapshot(ctx)
 		}).Live(liveEvent)
 
-		state, err := updates.Current(r)
-		if err != nil {
-			return nil, err
+		if updates.Visible(r) {
+			state, err := updates.Current(r)
+			if err != nil {
+				return nil, err
+			}
+			updateState = state
 		}
-		updateState = state
 	}
 
 	return inertia.Props{
@@ -152,14 +176,20 @@ func sidebarProps(ctx context.Context) (any, error) {
 	slices.SortFunc(projects, func(a, b store.Project) int {
 		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
+	summaries, err := st.ProjectSummaries(ctx)
+	if err != nil {
+		return nil, err
+	}
 	limit := min(len(projects), 5)
 	recent := make([]inertia.Props, limit)
 	for i := range limit {
 		p := projects[i]
 		recent[i] = inertia.Props{
-			"id":        p.ID,
-			"name":      p.Name,
-			"app_count": p.AppCount,
+			"id":           p.ID,
+			"name":         p.Name,
+			"app_count":    p.AppCount,
+			"apps_running": summaries[p.ID].AppsRunning,
+			"apps_stopped": summaries[p.ID].AppsStopped,
 		}
 	}
 

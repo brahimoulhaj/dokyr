@@ -51,7 +51,7 @@ export const en = {
         'Creates a new instance with every database, user and permission from this backup. Users get new passwords.',
     openAdminer: 'Open Adminer',
     projectMoveHint:
-        'Moving this instance keeps its data, users and connection details. App references will resolve in the new project; apps in the old project using those references will fail their next deployment. Running apps keep their current connection.',
+        'Stop the database before moving between networks. Start it again after the move. Data and credentials stay the same. Update references in the old project.',
     projectSaving: 'Updating database project',
     projectSaved: 'Database project updated',
     projectSaveFailed: 'Could not update database project',
@@ -276,7 +276,7 @@ export const fr: typeof en = {
         'Crée une nouvelle instance avec toutes les bases, utilisateurs et droits de cette sauvegarde. Les utilisateurs reçoivent de nouveaux mots de passe.',
     openAdminer: 'Ouvrir Adminer',
     projectMoveHint:
-        'Le déplacement conserve les données, utilisateurs et identifiants. Les références fonctionneront dans le nouveau projet ; les prochains déploiements des applications utilisant ces références dans l’ancien projet échoueront. Les applications en cours conservent leur connexion.',
+        'Arrêtez la base avant de changer de réseau et redémarrez-la après le déplacement. Les données et identifiants sont conservés. Mettez à jour les références de l’ancien projet.',
     projectSaving: 'Modification du projet de la base',
     projectSaved: 'Projet de la base modifié',
     projectSaveFailed: 'Impossible de modifier le projet de la base',
@@ -501,7 +501,7 @@ export const ar: typeof en = {
         'يُنشئ مثيلا جديدا بكل قواعد البيانات والمستخدمين والصلاحيات من هذه النسخة. يحصل المستخدمون على كلمات مرور جديدة.',
     openAdminer: 'فتح Adminer',
     projectMoveHint:
-        'يحافظ النقل على البيانات والمستخدمين وتفاصيل الاتصال. تعمل مراجع التطبيقات في المشروع الجديد؛ وسيفشل النشر التالي للتطبيقات التي تستخدمها في المشروع السابق. تحتفظ التطبيقات العاملة باتصالها الحالي.',
+        'أوقف قاعدة البيانات قبل نقلها بين الشبكات ثم شغّلها بعد النقل. ستبقى البيانات وبيانات الدخول كما هي. حدّث المراجع في المشروع السابق.',
     projectSaving: 'جارٍ تحديث مشروع قاعدة البيانات',
     projectSaved: 'تم تحديث مشروع قاعدة البيانات',
     projectSaveFailed: 'تعذر تحديث مشروع قاعدة البيانات',
@@ -723,7 +723,7 @@ export const es: typeof en = {
         'Crea una instancia nueva con todas las bases, usuarios y permisos de esta copia. Los usuarios reciben contraseñas nuevas.',
     openAdminer: 'Abrir Adminer',
     projectMoveHint:
-        'El traslado conserva datos, usuarios y conexión. Las referencias funcionarán en el nuevo proyecto; el próximo despliegue de las aplicaciones del proyecto anterior que las usen fallará. Las aplicaciones en ejecución mantienen su conexión actual.',
+        'Detén la base antes de cambiar de red y vuelve a iniciarla después. Los datos y las credenciales se conservan. Actualiza las referencias del proyecto anterior.',
     projectSaving: 'Actualizando proyecto de la base',
     projectSaved: 'Proyecto de la base actualizado',
     projectSaveFailed: 'No se pudo actualizar el proyecto de la base',

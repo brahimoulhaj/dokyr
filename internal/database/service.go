@@ -32,11 +32,12 @@ type Host interface {
 }
 
 type Service struct {
-	ctx  context.Context
-	st   *store.Store
-	ex   Host
-	mu   sync.Mutex
-	busy map[string]bool
+	Workers *executor.Workers
+	ctx     context.Context
+	st      *store.Store
+	ex      Host
+	mu      sync.Mutex
+	busy    map[string]bool
 	// reading counts the restores using each backup, so it cannot be deleted
 	// while a restore into another instance (which holds a different lock) reads it.
 	reading       map[string]int
@@ -64,7 +65,13 @@ func New(ctx context.Context, st *store.Store, ex Host) *Service {
 }
 
 func ContainerName(id string) string { return brand.Slug + "-db-" + strings.ToLower(id) }
-func VolumeName(id string) string    { return ContainerName(id) + "-data" }
+func runtimeName(d store.DBInstance) string {
+	if d.SwarmService {
+		return "swarm-db-" + strings.ToLower(d.ID)
+	}
+	return ContainerName(d.ID)
+}
+func VolumeName(id string) string { return ContainerName(id) + "-data" }
 
 func Validate(d store.DBInstance) error {
 	if !instanceName.MatchString(d.Name) {
@@ -128,6 +135,12 @@ func (s *Service) Enqueue(ctx context.Context, id, action string) (store.DBOpera
 	if !s.acquire(id) {
 		return store.DBOperation{}, ErrBusy
 	}
+	return s.enqueueHeld(ctx, id, action)
+}
+
+// enqueueHeld is Enqueue for a caller that acquired the instance; the operation, or the
+// failure to record it, releases it.
+func (s *Service) enqueueHeld(ctx context.Context, id, action string) (store.DBOperation, error) {
 	d, err := s.st.GetDBInstance(ctx, id)
 	if err != nil {
 		s.release(id)
@@ -338,17 +351,63 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 	if err != nil {
 		return err
 	}
-	if err := s.ex.EnsureNetwork(ctx); err != nil {
+	host, err := s.host(ctx, d)
+	if err != nil {
+		return errors.New("the assigned database worker is unavailable")
+	}
+	if d.RequireVolume || d.SwarmService {
+		if err := verifyPlacement(ctx, host, d); err != nil {
+			return err
+		}
+	}
+	if d.WorkerID != "" {
+		remote, ok := host.(*executor.Docker)
+		if !ok {
+			return errors.New("worker Docker unavailable")
+		}
+		volume := VolumeName(d.ID)
+		home, err := s.st.VolumeHome(ctx, volume)
+		if err != nil {
+			return err
+		}
+		if err := remote.CheckVolume(ctx, volume, d.ID, home == ""); err != nil {
+			return errors.New("worker database volume missing or unavailable")
+		}
+		if err := s.st.ClaimVolume(ctx, volume, "worker:"+d.WorkerID); err != nil {
+			return err
+		}
+	}
+	if err := host.EnsureNetwork(ctx); err != nil {
 		return errors.New("Docker network is unavailable; start the instance to retry")
 	}
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	projectNetwork, err := s.st.WorkloadNetwork(ctx, d.ProjectID, d.ID, d.VPC)
+	if err != nil {
+		return err
+	}
+	c, err := host.InspectContainer(ctx, runtimeName(d))
+	// Moving a stopped database changes its network. Recreate only the
+	// owned container, preserving the named data volume and credentials.
+	if err == nil && c.Kind == executor.KindDatabase && c.ResourceID == id && c.ProjectNetwork != projectNetwork && !c.DualNetwork {
+		if c.Running {
+			return errors.New("stop the database to change its network")
+		}
+		if err := host.RemoveContainer(ctx, c.ID, false); err != nil {
+			return errors.New("could not replace the stopped database container")
+		}
+		err = executor.ErrNotFound
+	}
 	if errors.Is(err, executor.ErrNotFound) {
 		spec := driver.Spec(d, creds)
-		spec.Name, spec.Kind, spec.ResourceID = ContainerName(id), executor.KindDatabase, id
+		spec.ProjectNetwork = projectNetwork
+		spec.Name, spec.Kind, spec.ResourceID = runtimeName(d), executor.KindDatabase, id
+		if d.SwarmService {
+			spec.Replicas = 1
+			spec.Aliases = []string{ContainerName(id)}
+		}
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
 		logLine("stdout", "Pulling Docker image "+spec.Image)
 		progress := map[string]string{}
-		if err := s.ex.PullImage(ctx, spec.Image, nil, func(p executor.PullProgress) {
+		if err := host.PullImage(ctx, spec.Image, nil, func(p executor.PullProgress) {
 			if p.Status == "" || progress[p.Layer] == p.Status {
 				return
 			}
@@ -358,7 +417,7 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 			return errors.New("the database image could not be downloaded; start the instance to retry")
 		}
 		logLine("stdout", "Creating database container")
-		cid, err := s.ex.CreateContainer(ctx, spec)
+		cid, err := host.CreateContainer(ctx, spec)
 		if err != nil {
 			return errors.New("the database container could not be created; start the instance to retry")
 		}
@@ -370,7 +429,7 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 	}
 	if !c.Running {
 		logLine("stdout", "Starting database container")
-		if err := s.ex.StartContainer(ctx, c.ID); err != nil {
+		if err := host.StartContainer(ctx, c.ID); err != nil {
 			return errors.New("the database container could not start; inspect its logs")
 		}
 	}
@@ -378,12 +437,12 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 	ready, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	for {
-		observed, err := s.ex.InspectContainer(ready, c.ID)
+		observed, err := host.InspectContainer(ready, c.ID)
 		if err == nil && (observed.State == "exited" || observed.State == "dead") {
 			return errors.New("the database container exited before becoming ready; inspect its logs")
 		}
 		check, stop := context.WithTimeout(ready, 5*time.Second)
-		err = driver.Ready(check, s.ex, c.ID, d, creds)
+		err = driver.Ready(check, host, c.ID, d, creds)
 		stop()
 		if err == nil {
 			break
@@ -394,7 +453,7 @@ func (s *Service) provision(ctx context.Context, id string) (result error) {
 		case <-time.After(s.Poll):
 		}
 	}
-	if err := driver.Initialize(ready, s.ex, c.ID, d, creds); err != nil {
+	if err := driver.Initialize(ready, host, c.ID, d, creds); err != nil {
 		return errors.New("database user initialization failed; start the instance to retry")
 	}
 	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", ""); err != nil {
@@ -446,23 +505,66 @@ func (s *Service) Recover(ctx context.Context) error {
 		if pending[d.ID] {
 			continue
 		}
-		runtime := s.Runtime(ctx, d.ID)
-		if d.PublicPort > 0 && d.DesiredState == store.StateRunning && runtime == "running" {
-			// Recreates the gate after a panel update (new image) or a lost container.
-			_ = s.syncGate(ctx, d.ID)
-		}
-		if d.DesiredState == store.StateRunning && d.Status != "failed" && (d.Status == "provisioning" || runtime == "missing" || runtime == "exited" || runtime == "dead") {
-			if _, err := s.Enqueue(ctx, d.ID, "start"); err != nil && !errors.Is(err, ErrBusy) {
-				return err
-			}
-		}
-		if d.DesiredState == store.StateStopped && (d.Status == "stopping" || runtime == "running" || runtime == "restarting") {
-			if _, err := s.Enqueue(ctx, d.ID, "stop"); err != nil && !errors.Is(err, ErrBusy) {
-				return err
-			}
+		if _, err := s.reconcile(ctx, d.ID); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// Reconcile brings every database to the state its owner chose, public port included. Call
+// it when Swarm is back after the panel started without it: Recover could not see its
+// databases then. The error says what is not done yet; calling again is safe.
+func (s *Service) Reconcile(ctx context.Context) error {
+	list, err := s.st.ListDBInstances(ctx)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	for _, d := range list {
+		problem, err := s.reconcile(ctx, d.ID)
+		if err = errors.Join(problem, err); err != nil {
+			problems = append(problems, fmt.Errorf("database %s: %w", d.Name, err))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// reconcile does it for one database. problem is what Docker refused, err a failure of the
+// panel's own records. An operation that is running leaves the database right by itself.
+func (s *Service) reconcile(ctx context.Context, id string) (problem, err error) {
+	if !s.acquire(id) {
+		return nil, nil
+	}
+	// Read only now: an operation may have ended since the caller listed the databases.
+	d, err := s.st.GetDBInstance(ctx, id)
+	if err != nil {
+		s.release(id)
+		if errors.Is(err, store.ErrNotFound) {
+			err = nil
+		}
+		return nil, err
+	}
+	runtime, action := s.Runtime(ctx, id), ""
+	switch {
+	case d.DesiredState == store.StateRunning && d.Status != "failed" && (d.Status == "provisioning" || runtime == "missing" || runtime == "exited" || runtime == "dead"):
+		action = "start" // opens the public port too
+	case d.DesiredState == store.StateStopped && (d.Status == "stopping" || runtime == "running" || runtime == "restarting"):
+		action = "stop"
+	case runtime == "unavailable":
+		problem = errors.New("its state could not be read")
+	case d.PublicPort > 0 && d.DesiredState == store.StateRunning && runtime == "running":
+		// Recreates the gate after a panel update (new image) or a lost container.
+		problem = s.openGate(ctx, d)
+	}
+	if action == "" {
+		s.release(id)
+		return problem, nil
+	}
+	if _, err := s.enqueueHeld(ctx, id, action); err != nil && !errors.Is(err, ErrBusy) {
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (s *Service) Wait() { s.wg.Wait() }
@@ -484,12 +586,16 @@ func (s *Service) stop(ctx context.Context, id string) error {
 	if err := s.ex.RemoveContainer(ctx, GateName(id), true); err != nil {
 		return errors.New("the public gate could not be removed")
 	}
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	host, name, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return err
+	}
+	c, err := host.InspectContainer(ctx, name)
 	if err != nil && !errors.Is(err, executor.ErrNotFound) {
 		return errors.New("Docker is unavailable")
 	}
-	if err == nil && (c.Running || c.State == "restarting" || c.State == "paused") {
-		if err := s.ex.StopContainer(ctx, c.ID, 30*time.Second); err != nil {
+	if err == nil && (c.Running || c.State == "starting" || c.State == "restarting" || c.State == "paused") {
+		if err := host.StopContainer(ctx, c.ID, 30*time.Second); err != nil {
 			return errors.New("the database could not be stopped")
 		}
 	}
@@ -515,18 +621,41 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 }
 
 func (s *Service) deleteInstance(ctx context.Context, id string) error {
+	d, err := s.st.GetDBInstance(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.stop(ctx, id); err != nil {
 		return err
 	}
-	if err := s.ex.RemoveContainer(ctx, ContainerName(id), false); err != nil {
+	host, name, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := host.RemoveContainer(ctx, name, false); err != nil {
 		return errors.New("the database container could not be removed")
 	}
 	// Data volume is retained, as before. Operation snapshots have no FK to this row.
-	return s.st.DeleteDBInstance(ctx, id)
+	if err := s.st.DeleteDBInstance(ctx, id); err != nil {
+		return err
+	}
+	if cleaner, ok := s.ex.(interface {
+		RemoveProjectNetworks(context.Context, string) error
+	}); ok && d.VPC != nil {
+		_ = s.st.CleanupWorkloadNetwork(ctx, d.ProjectID, id, d.VPC, cleaner.RemoveProjectNetworks)
+	}
+	return nil
 }
 
 func (s *Service) Runtime(ctx context.Context, id string) string {
-	c, err := s.ex.InspectContainer(ctx, ContainerName(id))
+	host, name, err := s.instanceHost(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "missing"
+	}
+	if err != nil {
+		return "unavailable"
+	}
+	c, err := host.InspectContainer(ctx, name)
 	if errors.Is(err, executor.ErrNotFound) {
 		return "missing"
 	}
@@ -548,7 +677,11 @@ func (s *Service) Logs(ctx context.Context, id string) ([]executor.LogLine, erro
 		return nil, err
 	}
 	lines := []executor.LogLine{}
-	err := s.ex.Logs(ctx, ContainerName(id), executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
+	host, name, err := s.instanceHost(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	err = host.Logs(ctx, name, executor.LogOptions{Tail: 200}, func(l executor.LogLine) { lines = append(lines, l) })
 	return lines, err
 }
 
@@ -593,9 +726,19 @@ func (s *Service) syncGate(ctx context.Context, id string) error {
 		return nil
 	}
 	// A gate problem never fails the database itself: it is shown on the instance.
-	if err := s.ensureGate(ctx, d, false); err != nil {
-		reason := "The database is running, but its public port could not be opened: " + strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
-		_ = s.st.SetDBInstanceState(ctx, id, d.DesiredState, d.Status, reason)
-	}
+	_ = s.openGate(ctx, d)
 	return nil
+}
+
+const gateProblem = "The database is running, but its public port could not be opened: "
+
+// openGate starts or refreshes the gate, and records on the instance why it could not.
+func (s *Service) openGate(ctx context.Context, d store.DBInstance) error {
+	err := s.ensureGate(ctx, d, false)
+	if err != nil {
+		_ = s.st.SetDBInstanceState(ctx, d.ID, d.DesiredState, d.Status, gateProblem+strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+	} else if strings.HasPrefix(d.Error, gateProblem) {
+		_ = s.st.SetDBInstanceState(ctx, d.ID, d.DesiredState, d.Status, "")
+	}
+	return err
 }

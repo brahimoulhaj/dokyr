@@ -71,6 +71,14 @@ func (s *Server) mcpHandler(api http.Handler) http.Handler {
 	})
 }
 
+// Token answers one API call as the owner of a token that the caller has already checked.
+func (s *Server) Token(user store.User, token *store.APIToken) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := &principal{user: user, token: token}
+		s.recoverPanics(s.routes()).ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+	})
+}
+
 func principalOf(info *sdkauth.TokenInfo) *principal {
 	if info == nil {
 		return nil

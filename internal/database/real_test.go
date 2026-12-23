@@ -3,8 +3,10 @@ package database
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -23,6 +25,11 @@ func TestRealDatabaseInstances(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 			defer cancel()
 			network := fmt.Sprintf("dbtest-%d", time.Now().UnixNano())
+			swarmTest := os.Getenv("DOKYR_TEST_SWARM") == "1"
+			if swarmTest {
+				// The overlay suffix and workload key must fit Docker's name limit.
+				network = "db" + strconv.FormatInt(time.Now().UnixNano(), 36)
+			}
 			ex, err := executor.NewDocker(executor.Options{Network: network, LabelPrefix: network})
 			if err != nil {
 				t.Fatal(err)
@@ -32,6 +39,9 @@ func TestRealDatabaseInstances(t *testing.T) {
 			stop()
 			if err != nil {
 				ex.Close()
+				if swarmTest {
+					t.Fatal(err)
+				}
 				t.Skipf("Docker unavailable: %v", err)
 			}
 			st, err := store.Open(filepath.Join(t.TempDir(), "test.db"), "")
@@ -45,6 +55,7 @@ func TestRealDatabaseInstances(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := New(ctx, st, ex)
+			var projectID, destinationID, vpcKey string
 			var did string
 			t.Cleanup(func() {
 				cancel()
@@ -52,16 +63,37 @@ func TestRealDatabaseInstances(t *testing.T) {
 				cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 				defer stop()
 				if did != "" {
+					if swarmTest {
+						_ = ex.RemoveContainer(cleanup, runtimeName(store.DBInstance{ID: did, SwarmService: true}), true)
+					}
 					_ = ex.RemoveContainer(cleanup, ContainerName(did), true)
 					if out, err := exec.CommandContext(cleanup, "docker", "volume", "rm", VolumeName(did)).CombinedOutput(); err != nil {
 						t.Errorf("test volume cleanup: %v %s", err, out)
+					}
+				}
+				if vpcKey != "" {
+					_ = ex.RemoveProjectNetworks(cleanup, vpcKey)
+				}
+				if projectID != "" {
+					_ = ex.RemoveProjectNetworks(cleanup, projectID)
+					if destinationID != "" {
+						_ = ex.RemoveProjectNetworks(cleanup, destinationID)
 					}
 				}
 				_ = exec.CommandContext(cleanup, "docker", "network", "rm", network).Run()
 				ex.Close()
 				st.Close()
 			})
+			if swarmTest {
+				if out, err := exec.CommandContext(ctx, "docker", "network", "create", "--driver", "overlay", "--attachable", network).CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				if err := ex.EnableSwarm(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
 			p, err := st.CreateProject(ctx, "test", "")
+			projectID = p.ID
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,7 +119,7 @@ func TestRealDatabaseInstances(t *testing.T) {
 					cmd.Env = map[string]string{"MYSQL_PWD": creds["password"]}
 					cmd.Input = sql
 				}
-				return ex.Exec(ctx, ContainerName(did), cmd)
+				return ex.Exec(ctx, runtimeName(d), cmd)
 			}
 			if err := runSQL("CREATE TABLE persistence_probe (n INTEGER PRIMARY KEY); INSERT INTO persistence_probe VALUES (1);\n"); err != nil {
 				t.Fatal("application user cannot write", err)
@@ -269,6 +301,83 @@ func TestRealDatabaseInstances(t *testing.T) {
 			}
 			if err := runSQL("INSERT INTO persistence_probe VALUES (2);\n"); err != nil {
 				t.Fatal("database did not survive container recreation", err)
+			}
+			other, err := st.CreateProject(ctx, "destination", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			destinationID = other.ID
+			if err := svc.Action(ctx, did, "stop"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			if _, err := svc.MoveProject(ctx, did, other.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.Action(ctx, did, "start"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			container, err := ex.InspectContainer(ctx, ContainerName(did))
+			if err != nil || container.ProjectNetwork != other.ID {
+				t.Fatalf("wrong network after move: %q %v", container.ProjectNetwork, err)
+			}
+			if err := runSQL("INSERT INTO persistence_probe VALUES (3);\n"); err != nil {
+				t.Fatal("database did not survive the move", err)
+			}
+			if swarmTest {
+				for _, swarm := range []bool{true, false} {
+					if err := svc.Action(ctx, did, "stop"); err != nil {
+						t.Fatal(err)
+					}
+					svc.Wait()
+					d, err = svc.ConfigureStopped(ctx, did, nil, &swarm)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := svc.Action(ctx, did, "start"); err != nil {
+						t.Fatal(err)
+					}
+					svc.Wait()
+					if svc.Runtime(ctx, did) != "running" {
+						t.Fatalf("database failed to start with swarm=%t", swarm)
+					}
+					if err := runSQL("SELECT * FROM persistence_probe;\n"); err != nil {
+						t.Fatal(err)
+					}
+					if err := runSQL("INSERT INTO persistence_probe VALUES (1);\n"); err == nil {
+						t.Fatal("runtime switch lost the original row")
+					}
+				}
+			}
+			vpc := "payments"
+			if _, err := svc.ConfigureStopped(ctx, did, &vpc, nil); err == nil {
+				t.Fatal("changed running database")
+			}
+			if err := svc.Action(ctx, did, "stop"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			if _, err := svc.ConfigureStopped(ctx, did, &vpc, nil); err != nil {
+				t.Fatal(err)
+			}
+			vpcKey, err = st.WorkloadNetwork(ctx, other.ID, did, &vpc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.Action(ctx, did, "start"); err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			container, err = ex.InspectContainer(ctx, ContainerName(did))
+			if err != nil || container.ProjectNetwork != vpcKey {
+				t.Fatalf("wrong VPC %q %v", container.ProjectNetwork, err)
+			}
+			if err := runSQL("INSERT INTO persistence_probe VALUES (3);\n"); err == nil {
+				t.Fatal("lost saved row after VPC change")
+			}
+			if err := runSQL("INSERT INTO persistence_probe VALUES (4);\n"); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

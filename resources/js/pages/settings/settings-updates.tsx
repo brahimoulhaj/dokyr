@@ -5,7 +5,6 @@ import { api, updatesQuery, type Updates } from './api';
 import { dateTime, timeAgo } from '@/lib/format';
 import { rich, useT } from '@/lib/i18n';
 import { useCan } from '@/lib/can';
-import { listen } from '@/lib/live';
 import { toast } from '@yusufceng1z/ding-react';
 
 const updateToastId = 'panel-update';
@@ -202,23 +201,31 @@ function Restarting({ before, target }: { before: string; target: string }) {
     useEffect(() => {
         const started = Date.now();
         const clock = window.setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000);
-        const stop = listen('updates', () => {
-            void api<Updates>('/updates')
-                .then((u) => {
-                    const r = u.last_result;
-                    if (!r || r.finished_at === before) return;
-                    setResult(r);
-                    if (r.ok) location.reload();
-                    else
-                        toast.error(t.settingsUpdates.updateFailedToast(r.to), {
-                            id: updateToastId,
-                            description: r.error ?? undefined,
-                        });
-                })
-                .catch(() => {});
-        });
+        // The live stream ends with the old panel, and the proxy's 502 meanwhile stops it for good.
+        let timer = 0;
+        let stopped = false;
+        const poll = async () => {
+            const r = await api<Updates>('/updates').then(
+                (u) => u.last_result,
+                () => undefined,
+            );
+            if (stopped) return;
+            if (!r || r.finished_at === before) {
+                timer = window.setTimeout(() => void poll(), 2000);
+                return;
+            }
+            setResult(r);
+            if (r.ok) location.reload();
+            else
+                toast.error(t.settingsUpdates.updateFailedToast(r.to), {
+                    id: updateToastId,
+                    description: r.error ?? undefined,
+                });
+        };
+        timer = window.setTimeout(() => void poll(), 2000);
         return () => {
-            stop();
+            stopped = true;
+            window.clearTimeout(timer);
             window.clearInterval(clock);
         };
     }, [before, t]);

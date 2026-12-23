@@ -1,5 +1,38 @@
 -- Generated from the migrations by TestSchemaSnapshot (UPDATE_SCHEMA=1). Do not edit.
 
+CREATE TABLE agent_instances (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL DEFAULT '',
+    name          TEXT NOT NULL,
+    engine        TEXT NOT NULL,                 -- hermes, openclaw, ...
+    version       TEXT NOT NULL,                 -- image tag
+    config        TEXT NOT NULL DEFAULT '{}',    -- JSON: non-secret config (provider, model, channels, custom yaml)
+    secrets       TEXT NOT NULL DEFAULT '',      -- sealed map[string]string (API keys, bot tokens)
+    cpu_limit     REAL NOT NULL DEFAULT 0,
+    memory_mb     INTEGER NOT NULL DEFAULT 0,
+    desired_state TEXT NOT NULL DEFAULT 'running',
+    status        TEXT NOT NULL DEFAULT 'provisioning',
+    error         TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL, oauth_token TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, name)
+);
+
+CREATE TABLE agent_usage (
+    id            TEXT PRIMARY KEY,
+    org_id        TEXT NOT NULL DEFAULT '',
+    agent_id      TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    provider      TEXT NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    input_tokens  INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens  INTEGER NOT NULL DEFAULT 0,
+    cost_usd      REAL NOT NULL DEFAULT 0,
+    latency_ms    INTEGER NOT NULL DEFAULT 0,
+    status        INTEGER NOT NULL DEFAULT 200,
+    created_at    TEXT NOT NULL
+, cached_tokens INTEGER NOT NULL DEFAULT 0);
+
 CREATE TABLE alert_rules (
  id TEXT PRIMARY KEY,
  event TEXT NOT NULL,
@@ -45,7 +78,7 @@ CREATE TABLE apps (
     desired_state         TEXT NOT NULL DEFAULT 'stopped',  -- running | stopped
     current_deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
     created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]',
+    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]', vpc TEXT, pending_vpc TEXT, import_source TEXT NOT NULL DEFAULT '',
     UNIQUE (project_id, name)
 );
 
@@ -129,7 +162,7 @@ CREATE TABLE db_instances (
     status TEXT NOT NULL DEFAULT 'provisioning',
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0,
     UNIQUE(project_id, name)
 );
 
@@ -355,7 +388,8 @@ CREATE TABLE projects (
     description TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
-, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]', org_id TEXT NOT NULL DEFAULT '');
+, environment TEXT NOT NULL DEFAULT '{}', env_inherit INTEGER NOT NULL DEFAULT 0 CHECK (env_inherit IN (0, 1)), environment_order TEXT NOT NULL DEFAULT '[]', org_id TEXT NOT NULL DEFAULT '', private_network INTEGER NOT NULL DEFAULT 1 CHECK (private_network IN (0,1)), network_phase TEXT NOT NULL DEFAULT ''
+    CHECK (network_phase IN ('', 'prepare', 'switch')));
 
 CREATE TABLE redirects (
     id         TEXT PRIMARY KEY,
@@ -475,6 +509,19 @@ CREATE TABLE volume_backups (
     created_at       TEXT NOT NULL,
     finished_at      TEXT
 , org_id TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE volume_homes (
+    volume TEXT PRIMARY KEY,
+    home TEXT NOT NULL
+);
+
+CREATE INDEX agent_instances_oauth_token ON agent_instances(oauth_token);
+
+CREATE INDEX agent_instances_org ON agent_instances(org_id);
+
+CREATE INDEX agent_usage_agent_time ON agent_usage(agent_id, created_at);
+
+CREATE INDEX agent_usage_org_time ON agent_usage(org_id, created_at);
 
 CREATE INDEX alert_rules_event ON alert_rules(event);
 

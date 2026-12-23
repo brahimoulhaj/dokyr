@@ -57,15 +57,15 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-// newStack starts three tiny HTTP backends (answering "panel", "A" and "B") on a private
-// network. Skipped without Docker.
+// newStack starts three tiny HTTP backends (answering "panel", "A" and "B") on legacy
+// and private networks. Skipped without Docker.
 func newStack(t *testing.T) *stack {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs Docker; skipped with -short")
 	}
 	name := fmt.Sprintf("pxytest-%d", time.Now().UnixNano())
-	ex, err := executor.NewDocker(executor.Options{Network: name, LabelPrefix: name})
+	ex, err := executor.NewDocker(executor.Options{Network: name, LabelPrefix: name, ProxyContainer: name + "-proxy", PanelContainer: name + "-panel"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +88,9 @@ func newStack(t *testing.T) *stack {
 		for _, c := range list {
 			_ = ex.RemoveContainer(ctx, c.ID, true)
 		}
+		if err := ex.RemoveProjectNetworks(ctx, "B"); err != nil {
+			t.Error(err)
+		}
 		_ = ex.RemoveNetwork(ctx)
 		ex.Close()
 		os.RemoveAll(dir)
@@ -101,13 +104,25 @@ func newStack(t *testing.T) *stack {
 			t.Fatal(err)
 		}
 	}
+	// Seed a private backend before Caddy exists to exercise network
+	// restoration on both first proxy startup and subsequent replacements.
+	seed, err := executor.NewDocker(executor.Options{Network: name, LabelPrefix: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seed.Close()
 	for _, b := range []string{"panel", "A", "B"} {
-		id, err := ex.CreateContainer(ctx, executor.ContainerSpec{
-			Name:       s.backend(b),
-			Image:      backendImage,
-			Kind:       executor.KindApp,
-			ResourceID: b,
-			Command:    []string{"sh", "-c", "mkdir -p /www && printf %s " + b + " > /www/index.html && exec httpd -f -p 8080 -h /www"},
+		key := ""
+		if b == "B" {
+			key = b
+		}
+		id, err := seed.CreateContainer(ctx, executor.ContainerSpec{
+			ProjectNetwork: key,
+			Name:           s.backend(b),
+			Image:          backendImage,
+			Kind:           executor.KindApp,
+			ResourceID:     b,
+			Command:        []string{"sh", "-c", "mkdir -p /www && printf %s " + b + " > /www/index.html && exec httpd -f -p 8080 -h /www"},
 		})
 		if err != nil {
 			t.Fatal(err)

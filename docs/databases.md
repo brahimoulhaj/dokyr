@@ -58,20 +58,39 @@ Each project's **Databases** tab lists only its own instances, with engine/versi
 current status and panel-managed database names. Open an instance to manage its databases,
 users and permissions, or use **New instance** to create one in that project.
 `GET /api/projects/{id}/databases` provides the same scoped list without credentials.
-An instance's **Settings → Project** selector moves it between projects, preserving its
-data, users, credentials, container and volume. Moves are rejected while an operation is
-active or if the destination already has an instance with the same name. App references
-then resolve in the destination project; old-project references must be updated before
-deploying again. Running apps keep their existing connections. This immediate metadata
-save uses loading/success/error toasts and `PATCH /api/databases/{id}` with
-`{"project_id":"…"}`; container and SQL operations continue to use the durable queue.
+Use **Settings → Project** to regroup an instance. Its selected VPC or
+isolated network stays the same. The following rules apply to legacy
+instances only. If either project has a
+private network, stop the database before moving it. Start it afterwards.
+Dokyr replaces the stopped container on the destination network and reuses
+its volume and credentials. Existing clients lose their connections. Moving
+between two legacy shared projects remains a metadata change and can be
+done while running. Active operations and duplicate names block moves.
+Update app references before redeploying. The API returns HTTP 409 with
+`network_change` for a live move between networks.
+
+## Changing the VPC or runtime
+
+1. Verify a recent backup, then stop the instance. This disconnects clients.
+2. Open **Database → Settings → VPC and runtime**. Select a named VPC,
+   **Isolated**, or leave the current network unchanged.
+3. With Swarm enabled, the server owner can check **Swarm** for a database
+   stored on the manager. Leave it unchecked for a standalone container.
+   Databases on workers stay on their existing host.
+4. Save, then select **Start**. Check the status and test a query from an app
+   on the same VPC. Saving alone leaves the database stopped.
+
+The engine is recreated with the original local volume, hostname and
+credentials. Swarm runs one replica pinned to the manager. This provides
+neither data replication nor failover to another node. To return to a
+standalone container, stop the service, uncheck Swarm, save and start it.
 
 ## Connecting an app
 
 In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
-`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References are limited to that app's
-project and applied on its next deployment; a missing or stopped instance fails the deploy.
+`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads)
+and apply on its next deployment; a missing or stopped instance fails the deploy.
 Connection → Reveal shows only the application credentials and requires a browser session.
 
 The connection screen is framework-neutral. Use the environment variable names and URL

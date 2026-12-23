@@ -1,6 +1,7 @@
 package mcpapi
 
 import (
+	"app/internal/database"
 	"app/internal/deploy"
 	"app/internal/store"
 	"app/internal/templates"
@@ -33,9 +34,8 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCreateFromTemplate creates a template's app with its volumes and variables, and
-// the apps of its services, named after it, when it has some. Nothing
-// is deployed, and no database is created: the variables a database fills are left empty
-// for the app's owner to connect one (handleConnectDatabase) or to write them.
+// its optional services. A requested database is provisioned asynchronously.
+// Otherwise the owner can connect an existing instance later.
 func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request) {
 	tpl, ok := templates.Get(r.PathValue("template"))
 	if !ok {
@@ -43,9 +43,15 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var in struct {
-		Name string `json:"name"`
+		VPC *string `json:"vpc"`
+
+		Name     string `json:"name"`
+		Runtime  string `json:"runtime"`
+		Database *struct {
+			WorkerID string `json:"worker_id"`
+		} `json:"database"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
 	name := strings.TrimSpace(in.Name)
@@ -60,6 +66,27 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		s.internal(w, "template", err)
 		return
+	}
+	if in.VPC != nil && *in.VPC == "" && (in.Database != nil || len(stack) > 1) {
+		vpcMismatch(w)
+		return
+	}
+	var instance store.DBInstance
+	if in.Database != nil {
+		if tpl.Database == nil {
+			invalid(w, "this app's template uses no database")
+			return
+		}
+		if !s.requireDatabases(w) || !s.validDatabaseTarget(w, r, in.Database.WorkerID) {
+			return
+		}
+		spec := tpl.Database
+		instance = store.DBInstance{VPC: in.VPC, ProjectID: p.ID, Name: name + "-db", Engine: spec.Engine, Version: spec.Version, DatabaseName: spec.Name, Username: spec.Name, MemoryMB: 512, CPULimit: 1, WorkerID: in.Database.WorkerID}
+		if s.databaseError(w, database.Validate(instance)) {
+			return
+		}
+		values, _ := tpl.Connect(instance.Name, nil)
+		maps.Copy(stack[0].Environment, values)
 	}
 	for _, app := range stack {
 		if msg := appProblem(app.AppInput); msg != "" {
@@ -78,6 +105,7 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 	}
 	hosts := map[string]string{}
 	for _, app := range stack {
+		app.VPC = in.VPC
 		a, err := s.store.CreateApp(r.Context(), p.ID, app.AppInput)
 		if err != nil {
 			undo()
@@ -85,6 +113,10 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 			return
 		}
 		created = append(created, a)
+		if !s.initialPlacement(w, r, a, in.Runtime) {
+			undo()
+			return
+		}
 		hosts[a.Name] = deploy.AppHost(a.ID)
 		hc := store.DefaultHealthCheck()
 		if app.NoProbe {
@@ -110,6 +142,15 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 			return
 		}
 		created[i] = a
+	}
+	if in.Database != nil {
+		d, _, err := s.databases.CreateWithOperation(r.Context(), instance)
+		if err != nil {
+			undo()
+			s.databaseError(w, err)
+			return
+		}
+		s.audit(r, "database.create", "database", d.ID, d.Name, d.Engine+":"+d.Version)
 	}
 	for _, a := range created {
 		s.audit(r, "app.create", "app", a.ID, a.Name, "template "+tpl.ID)

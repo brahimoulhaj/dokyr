@@ -1,9 +1,11 @@
 import { useLiveReload } from '@/lib/live';
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, type ReactNode, useEffect, useState } from 'react';
 
 import { CompactCombo } from '@/components/combobox';
 import { ResourceMetrics } from '@/components/resource-metrics';
+import { nodesKey } from '@/components/app-placement';
 import { Badge, Button, cx, ErrorNote, PageHeader } from '@/components/ui';
 import AppLayout from '@/layouts/AppLayout';
 import { appSource, appStatus } from '@/lib/format';
@@ -51,7 +53,13 @@ function AppDetail(props: AppDetails) {
         if (tab === 'terminal') setTerminalLoaded(true);
     }, [tab]);
 
+    const queryClient = useQueryClient();
+    useEffect(() => {
+        if (latest_deployment?.status === 'succeeded') void queryClient.invalidateQueries({ queryKey: nodesKey });
+    }, [latest_deployment?.id, latest_deployment?.status, queryClient]);
+
     useLiveReload('apps', 'app deployments latest_deployment current_deployment deployment_pages');
+    useLiveReload('databases', 'database_prompt', !!props.database_prompt);
     function action(name: 'deploy' | 'start' | 'stop' | 'restart') {
         setPending(name);
         router.post(
@@ -156,7 +164,9 @@ function AppDetail(props: AppDetails) {
                 }
             />
             {status?.startsWith('deploy-error: ') && <ErrorNote>{status.slice('deploy-error: '.length)}</ErrorNote>}
-            {props.database_prompt?.instances && <DatabasePrompt base={base} data={props.database_prompt} />}
+            {props.database_prompt?.instances && (
+                <DatabasePrompt base={base} data={props.database_prompt} app={app} project={project} />
+            )}
             <nav
                 className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
                 aria-label={t.app.sections}

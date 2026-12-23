@@ -4,5 +4,4 @@ var All = []any{
 	CollectMetrics{},
 	CheckAppHealth{},
 	RunBackupSchedules{},
-	CheckUpdates{},
 }

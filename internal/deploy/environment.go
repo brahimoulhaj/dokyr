@@ -49,16 +49,24 @@ func resolveEnvironment(app, project map[string]string, inherit bool) (map[strin
 	return out, nil
 }
 
-// AppHost is the name an app answers on inside the shared network. Unlike a container's
+// AppHost is the name an app answers on inside its network. Unlike a container's
 // name it stays the same from one deployment to the next, so other apps can keep it.
 func AppHost(appID string) string { return "app-" + strings.ToLower(appID) }
 
-// appRef is a reference to another app of the project: ${app.NAME.HOST} or ${app.NAME.PORT}.
+// appRef is a reference to another app on the network: ${app.NAME.HOST} or ${app.NAME.PORT}.
 var appRef = regexp.MustCompile(`\$\{app\.([a-z0-9][a-z0-9-]{0,39})\.([A-Z_]+)\}`)
 
 // resolveAppRefs replaces every ${app.NAME.HOST} and ${app.NAME.PORT} by the internal
-// hostname and the port of that app of the project. An unknown app or field is an error.
+// hostname and the port of that app. An unknown app or field is an error.
 func resolveAppRefs(env map[string]string, apps []store.App) (map[string]string, error) {
+	byName := make(map[string]store.App, len(apps))
+	ambiguous := map[string]bool{}
+	for _, a := range apps {
+		if _, exists := byName[a.Name]; exists {
+			ambiguous[a.Name] = true
+		}
+		byName[a.Name] = a
+	}
 	out := make(map[string]string, len(env))
 	for key, value := range env {
 		if !strings.Contains(value, "${app.") {
@@ -68,10 +76,11 @@ func resolveAppRefs(env map[string]string, apps []store.App) (map[string]string,
 		var refErr error
 		out[key] = appRef.ReplaceAllStringFunc(value, func(ref string) string {
 			m := appRef.FindStringSubmatch(ref)
-			for _, a := range apps {
-				if a.Name != m[1] {
-					continue
-				}
+			if ambiguous[m[1]] {
+				refErr = fmt.Errorf("ambiguous app reference %s on this network", ref)
+				return ref
+			}
+			if a, ok := byName[m[1]]; ok {
 				switch m[2] {
 				case "HOST":
 					return AppHost(a.ID)
@@ -81,7 +90,7 @@ func resolveAppRefs(env map[string]string, apps []store.App) (map[string]string,
 				refErr = fmt.Errorf("unknown app field in %s: use HOST or PORT", ref)
 				return ref
 			}
-			refErr = fmt.Errorf("app reference %s does not exist in this project", ref)
+			refErr = fmt.Errorf("app reference %s does not exist on this network", ref)
 			return ref
 		})
 		if refErr != nil {

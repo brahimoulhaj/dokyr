@@ -92,7 +92,8 @@ never deleted.
    ```
 
 On start the panel moves the database, its WAL files and the key to
-`/var/lib/dokyr/backups/pre-restore-<time>/` and puts the backup in their place. To undo a
+`/var/lib/dokyr/backups/pre-restore-<time>/`, puts the backup in their place and migrates
+it when an older version made it. To undo a
 mistaken restore, stop the panel, move those files back and start it again.
 
 ### After a restore on a new server

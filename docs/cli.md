@@ -8,6 +8,7 @@ dokyr setup:token                                  new one-time setup link (15 m
 dokyr owner:create --email E [--password P]
 dokyr user:reset-password [--email E] [--password P]   new password, all sessions signed out
 dokyr panel:version
+dokyr update [--check] [--yes]                      update the panel to the newest release
 ```
 
 These commands run on the server via the Laravel Go panel binary. To manage a panel from your

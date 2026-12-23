@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"app/internal/hostmetrics"
@@ -28,19 +27,14 @@ type Service struct {
 	st     *store.Store
 	log    *slog.Logger
 	sender *Sender
-	ctx    context.Context
-	wg     sync.WaitGroup
 }
 
-func New(ctx context.Context, st *store.Store, log *slog.Logger, sender *Sender) *Service {
+func New(st *store.Store, log *slog.Logger, sender *Sender) *Service {
 	if sender == nil {
 		sender = NewSender()
 	}
-	return &Service{st: st, log: log, sender: sender, ctx: ctx}
+	return &Service{st: st, log: log, sender: sender}
 }
-
-// Wait blocks until sends in progress are done (tests, shutdown).
-func (s *Service) Wait() { s.wg.Wait() }
 
 func ruleEvent(action string) string {
 	if action == "deployment.rolled_back" {
@@ -49,32 +43,35 @@ func ruleEvent(action string) string {
 	return action
 }
 
-// Handle is the store's event hook: it matches rules and sends in the background.
-func (s *Service) Handle(e store.Event) {
+// Alertable reports whether alert rules can match an event. Usage events are left out:
+// checkUsage sends those itself, each to its own rule's channel.
+func Alertable(e store.Event) bool {
 	event := ruleEvent(e.Action)
-	if !contains(Events, event) || strings.HasPrefix(event, "usage.") {
-		return // usage rules are sent by checkUsage, each to its own channel
+	return contains(Events, event) && !strings.HasPrefix(event, "usage.")
+}
+
+// Handle sends a recorded event to the channels whose rules match it.
+func (s *Service) Handle(ctx context.Context, e store.Event) {
+	if !Alertable(e) {
+		return
 	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
-		defer cancel()
-		rules, err := s.st.MatchingAlertRules(ctx, e.OrgID, event, e.TargetID)
-		if err != nil {
-			s.log.Error("alert rules", "error", err)
-			return
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	event := ruleEvent(e.Action)
+	rules, err := s.st.MatchingAlertRules(ctx, e.OrgID, event, e.TargetID)
+	if err != nil {
+		s.log.Error("alert rules", "error", err)
+		return
+	}
+	seen := map[string]bool{}
+	m := s.message(ctx, event, e)
+	for _, r := range rules {
+		if seen[r.ChannelID] {
+			continue // one message per channel even when rules overlap
 		}
-		seen := map[string]bool{}
-		m := s.message(ctx, event, e)
-		for _, r := range rules {
-			if seen[r.ChannelID] {
-				continue // one message per channel even when rules overlap
-			}
-			seen[r.ChannelID] = true
-			_ = s.deliver(ctx, r.ChannelID, m) // a failed delivery is recorded on its channel
-		}
-	}()
+		seen[r.ChannelID] = true
+		_ = s.deliver(ctx, r.ChannelID, m) // a failed delivery is recorded on its channel
+	}
 }
 
 func (s *Service) deliver(ctx context.Context, channelID string, m Message) error {
@@ -211,22 +208,24 @@ func (s *Service) message(ctx context.Context, event string, e store.Event) Mess
 	return m
 }
 
-// WatchDisk records a disk.high event when the data disk passes DiskHigh percent,
-// checking every interval, and re-arms below DiskClear.
-func (s *Service) WatchDisk(ctx context.Context, snapshot func() hostmetrics.Snapshot, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	fired := false
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		fired = s.checkDisk(ctx, snapshot(), fired)
-	}
+// Firing remembers the disk and usage alerts in progress from one Check to the next, so
+// each is sent once. The zero value has none.
+type Firing struct {
+	disk  bool
+	usage map[string]bool // by rule and resource
 }
 
+// Check compares the data disk and the containers' usage with their thresholds.
+func (s *Service) Check(ctx context.Context, snap hostmetrics.Snapshot, firing *Firing) {
+	if firing.usage == nil {
+		firing.usage = map[string]bool{}
+	}
+	firing.disk = s.checkDisk(ctx, snap, firing.disk)
+	s.checkUsage(ctx, time.Now(), firing.usage)
+}
+
+// checkDisk records a disk.high event when the data disk passes DiskHigh percent, and
+// re-arms below DiskClear.
 func (s *Service) checkDisk(ctx context.Context, snap hostmetrics.Snapshot, fired bool) bool {
 	if snap.Disk == nil {
 		return fired

@@ -22,21 +22,6 @@ const (
 // usage rule may fire: a container that just started does not count as "for 5 minutes".
 const coverage = 0.8
 
-// WatchUsage evaluates usage rules every interval until ctx ends.
-func (s *Service) WatchUsage(ctx context.Context, interval time.Duration) {
-	fired := map[string]bool{}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		s.checkUsage(ctx, time.Now(), fired)
-	}
-}
-
 // checkUsage fires a rule for a resource once every sample of its window is at or
 // above the threshold, and sends "back to normal" (re-arming it) once the latest
 // sample is below. fired holds the alerts in progress, by rule and resource.
@@ -112,7 +97,7 @@ func (s *Service) sendUsage(ctx context.Context, r store.AlertRule, w store.Metr
 		m.Text = fmt.Sprintf("%s is now %s, below %s.", what, value, limit)
 	}
 	m.URL, _ = s.panelURL(ctx, path)
-	// The Activity log keeps a trace; Handle ignores usage events (see Handle).
+	// The Activity log keeps a trace; Handle ignores usage events (see Alertable).
 	if err := s.st.AddEvent(ctx, store.Event{Actor: "system", Action: action, TargetType: targetType, TargetID: w.ResourceID, TargetName: name, Detail: m.Text}); err != nil {
 		s.log.Error("record event", "error", err)
 	}

@@ -46,7 +46,7 @@ users           ── a person; may belong to several organisations
   is created inside an organisation and cannot leave it. An MCP agent therefore only
   ever sees its customer's resources, without any change to the MCP layer: it calls the
   same API.
-- Today's role rules (`allowed`, `adminOnly`, `ownerOnly` in `internal/api/middleware.go`)
+- Today's role rules (`allowed`, `adminOnly`, `ownerOnly` in `internal/mcpapi/middleware.go`)
   stay, applied to the role **in the current organisation**. `ownerOnly` for users
   becomes "owner of this organisation" for its members and invites.
 - New `platformOnly` guard for what reaches the server: host terminal, cron jobs, panel
@@ -75,7 +75,7 @@ function (`store.WithOrg`, set once by `requireAuth`):
 
 - **Lists and creates** read it: lists return the organisation's rows, creates stamp it.
   A context without one is the system's (deployer, proxy, scheduler): it sees everything.
-- **IDs a request names** are checked before any handler runs (`internal/api/scope.go`):
+- **IDs a request names** are checked before any handler runs (`internal/mcpapi/scope.go`):
   path wildcards by a rule per path prefix (404 when outside the organisation), IDs in a
   JSON body by field name, case-insensitively (422, as for one that does not exist), and
   a hostname another organisation routes is refused (409). A wildcard no rule names

@@ -195,6 +195,11 @@ func checkDomain(r *web.Request, domain string) *web.Response {
 	if domain == panel || registry.Enabled && domain == registry.Domain {
 		return web.Invalid("domain", "this hostname is used by the panel or the registry; the storage needs one of its own")
 	}
+	if mailHost, err := st.MailHost(r); err != nil {
+		return web.Fail(err)
+	} else if mailHost != "" && domain == mailHost {
+		return web.Invalid("domain", "this hostname is the mail server's domain")
+	}
 	if taken, err := st.HostRouted(r, domain); err != nil {
 		return web.Fail(err)
 	} else if taken {

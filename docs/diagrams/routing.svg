@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="routing-title routing-desc" id="routing-root">
+        <title id="routing-title">One domain serves two applications</title>
+        <desc id="routing-desc">Caddy sends the site root to the frontend and API requests to the backend, which connects privately to its database.</desc>
+        <defs>
+      <style>#routing-root .diagram-container { overflow:auto }</style>
+          <marker id="routing-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5d6474"/></marker>
+          <marker id="routing-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a7c15"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="600" fill="#f3f4f6" stroke="none" />
+<text x="32" y="40" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#4a7c15">DOKYR  /  03   PUBLIC ROUTING</text>
+<text x="32" y="84" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" font-weight="700" fill="#1b1f27">One domain serves two applications</text>
+<rect x="32" y="548" width="896" height="1" fill="#b5bac6" stroke="none" />
+<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">DNS resolves shop.example.com to the manager. The database has no public route.</text>
+<rect x="596" y="128" width="332" height="392" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
+<rect x="612" y="116" width="150" height="24" fill="#f3f4f6" stroke="none" />
+<text x="624" y="133" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">DOCKER NETWORK</text>
+<path d="M240 312 H312" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#routing-arrow)"/>
+<path d="M408 272 V204 Q408 196 416 196 H636" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#routing-arrow-accent)"/>
+<path d="M504 312 H636" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#routing-arrow-accent)"/>
+<path d="M762 364 V412" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#routing-arrow)"/>
+<rect x="32" y="272" width="208" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="136" y="306" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Browser</text>
+<text x="136" y="331" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">shop.example.com</text>
+<rect x="312" y="272" width="192" height="80" fill="#4a7c15" stroke="#4a7c15" />
+<text x="408" y="306" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#ffffff">Caddy</text>
+<text x="408" y="331" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#ffffff">Manager · 443</text>
+<rect x="636" y="156" width="252" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="762" y="190" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Frontend</text>
+<text x="762" y="215" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Port 3000</text>
+<rect x="636" y="284" width="252" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="762" y="318" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">API</text>
+<text x="762" y="343" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Port 8080</text>
+<rect x="636" y="412" width="252" height="80" fill="#ffffff" stroke="#b5bac6" />
+<text x="762" y="446" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#1b1f27">Database</text>
+<text x="762" y="471" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">Internal only</text>
+<text x="276" y="296" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#5d6474">HTTPS</text>
+<text x="512" y="180" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="18" font-weight="400" fill="#4a7c15">/</text>
+<text x="552" y="296" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="16" font-weight="400" fill="#4a7c15">/api</text>
+</svg>

@@ -176,6 +176,11 @@ func validateDomain(r *web.Request, domain string) *web.Response {
 	if objects.Domain != "" && domain == objects.Domain {
 		return web.Invalid("domain", "this hostname is the built-in storage's domain; the registry needs one of its own")
 	}
+	if mailHost, err := st.MailHost(r); err != nil {
+		return web.Fail(err)
+	} else if mailHost != "" && domain == mailHost {
+		return web.Invalid("domain", "this hostname is the mail server's domain")
+	}
 	taken, err := st.HostRouted(r, domain)
 	if err != nil {
 		return web.Fail(err)

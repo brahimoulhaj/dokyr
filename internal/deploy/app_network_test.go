@@ -44,6 +44,9 @@ func TestPortsAndAliases(t *testing.T) {
 		t.Fatalf("status = %s (%s)", dep.Status, dep.Error)
 	}
 	spec := e.ex.Specs[len(e.ex.Specs)-1]
+	if spec.ProjectNetwork != a.ProjectID {
+		t.Fatal("missing project network")
+	}
 	if !slices.Equal(spec.Aliases, []string{AppHost(a.ID), "srv-captain--web"}) {
 		t.Errorf("aliases = %v", spec.Aliases)
 	}

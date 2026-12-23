@@ -203,10 +203,14 @@ func (s *Service) ensureGate(ctx context.Context, d store.DBInstance, force bool
 	if err != nil || creds["tls_cert"] == "" {
 		return errors.New("the public port's TLS certificate is missing; open the port again")
 	}
+	projectNetwork, err := s.st.WorkloadNetwork(ctx, d.ProjectID, d.ID, d.VPC)
+	if err != nil {
+		return err
+	}
 	port := enginePort(d.Engine)
 	prefix := brand.EnvPrefix() + "GATE_"
 	spec := executor.ContainerSpec{
-		Name: GateName(d.ID), Image: image, Kind: executor.KindDatabase, ResourceID: d.ID,
+		ProjectNetwork: projectNetwork, Name: GateName(d.ID), Image: image, Kind: executor.KindDatabase, ResourceID: d.ID,
 		Command: []string{"db-gate"},
 		Env: map[string]string{
 			prefix + "LISTEN": ":" + strconv.Itoa(port),

@@ -7,6 +7,7 @@ import { requestJson } from '@/lib/json';
 import { useDebounced } from './list-controls';
 import { FormActions, NewAppLayout } from './new-app-layout';
 import { SourceToggle, type OtherSource, type SourceForm } from './source';
+import { VpcChoice } from './vpc';
 import { Badge, Button, cx, ErrorNote } from './ui';
 import { YamlEditor } from './yaml-editor';
 
@@ -52,6 +53,7 @@ export function NewFromCompose({
 }) {
     const t = useT();
     const [file, setFile] = useState('');
+    const [vpc, setVpc] = useState<string | null>(null);
     // Checked as it is typed, by the converter itself: what it accepts here is what it creates.
     const typed = useDebounced(file, 400);
     const [check, setCheck] = useState<{ file: string; result?: ComposeResult; error?: string }>({ file: '' });
@@ -82,7 +84,11 @@ export function NewFromCompose({
         setCreating(true);
         setFailure('');
         try {
-            await requestJson<ComposeResult>(`/projects/${projectId}/compose`, { compose: file, dry_run: false });
+            await requestJson<ComposeResult>(`/projects/${projectId}/compose`, {
+                compose: file,
+                vpc: vpc ?? '',
+                dry_run: false,
+            });
             router.visit(`/projects/${projectId}`);
         } catch (error) {
             setFailure((error as Error).message || t.compose.failed);
@@ -160,6 +166,7 @@ export function NewFromCompose({
                             : t.compose.checking}
                 </p>
             </div>
+            <VpcChoice value={vpc} onChange={setVpc} required={(valid?.apps.length ?? 0) > 1} />
             {failure && <ErrorNote>{failure}</ErrorNote>}
             <FormActions>
                 <Button type="submit" disabled={!valid || creating}>

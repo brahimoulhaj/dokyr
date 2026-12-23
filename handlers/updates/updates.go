@@ -27,7 +27,17 @@ func Current(r *web.Request) (State, error) {
 	return State{Info: info, Auto: v == "true"}, err
 }
 
+// Visible reports whether the user may see the panel's updates: on a multi-tenant panel they
+// are the server's own.
+func Visible(r *web.Request) bool {
+	user := models.CurrentUser(r)
+	return user != nil && (!services.From(r).MultiTenant || user.PlatformAdmin)
+}
+
 func Show(r *web.Request) *web.Response {
+	if !Visible(r) {
+		return web.Abort(http.StatusForbidden)
+	}
 	state, err := Current(r)
 	if err != nil {
 		return web.Fail(err)
@@ -37,6 +47,9 @@ func Show(r *web.Request) *web.Response {
 }
 
 func Check(r *web.Request) *web.Response {
+	if !Visible(r) {
+		return web.Abort(http.StatusForbidden)
+	}
 	info := currentInfo(r)
 	if u := services.From(r).Updater; u != nil {
 		info = u.Check(r)
@@ -51,7 +64,7 @@ func Check(r *web.Request) *web.Response {
 
 func Apply(r *web.Request) *web.Response {
 	team := teams.FromContext(r)
-	if team == nil || (team.Role != models.Owner && team.Role != models.Admin) {
+	if !Visible(r) || team == nil || (team.Role != models.Owner && team.Role != models.Admin) {
 		return web.Abort(http.StatusForbidden)
 	}
 

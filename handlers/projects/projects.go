@@ -30,8 +30,9 @@ type ShowQuery struct {
 const nameMessage = "name must be 1 to 64 characters"
 
 type StoreInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	PrivateNetwork *bool  `json:"private_network"`
 }
 
 func (f *StoreInput) Rules() validation.Rules {
@@ -86,8 +87,13 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	private := form.PrivateNetwork == nil || *form.PrivateNetwork
+	if team := teams.FromContext(r); !private && (!models.CurrentUser(r).PlatformAdmin || team.Role != models.Owner && team.Role != models.Admin) {
+		return web.Abortf(http.StatusForbidden, "Only a platform administrator can select shared networking")
+	}
+
 	st := services.Store(r)
-	p, err := st.CreateProject(r, form.Name, form.Description)
+	p, err := st.CreateProjectWithNetwork(r, form.Name, form.Description, private)
 	if errors.Is(err, store.ErrConflict) {
 		return web.Invalid("name", "a project with this name already exists")
 	}
@@ -119,19 +125,21 @@ func Store(r *web.Request) *web.Response {
 }
 
 type AppItem struct {
-	GitRepository       string `json:"git_repository"`
-	GitBranch           string `json:"git_branch"`
-	Runtime             string `json:"runtime_state"`
-	ID                  string `json:"id"`
-	Name                string `json:"name"`
-	SourceType          string `json:"source_type"`
-	Image               string `json:"image"`
-	Port                int    `json:"port"`
-	DesiredState        string `json:"desired_state"`
-	CurrentDeploymentID string `json:"current_deployment_id"`
+	VPC                 *string `json:"vpc"`
+	GitRepository       string  `json:"git_repository"`
+	GitBranch           string  `json:"git_branch"`
+	Runtime             string  `json:"runtime_state"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	SourceType          string  `json:"source_type"`
+	Image               string  `json:"image"`
+	Port                int     `json:"port"`
+	DesiredState        string  `json:"desired_state"`
+	CurrentDeploymentID string  `json:"current_deployment_id"`
 }
 
 type DatabaseItem struct {
+	VPC           *string  `json:"vpc"`
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	Engine        string   `json:"engine"`
@@ -188,6 +196,7 @@ func Show(r *web.Request) *web.Response {
 		apps[i] = AppItem{
 			GitRepository: a.Git.Repository, GitBranch: a.Git.Branch,
 			ID:                  a.ID,
+			VPC:                 a.VPC,
 			Name:                a.Name,
 			SourceType:          a.SourceType,
 			Image:               a.Image,
@@ -209,6 +218,7 @@ func Show(r *web.Request) *web.Response {
 	for i, d := range rawDBs {
 		dbs[i] = DatabaseItem{
 			ID:      d.ID,
+			VPC:     d.VPC,
 			Name:    d.Name,
 			Engine:  d.Engine,
 			Version: d.Version,
@@ -296,15 +306,26 @@ func Show(r *web.Request) *web.Response {
 		}
 		environment = &inertia.Props{"values": env, "inherit": inherit, "order": order}
 	}
+	siblings, err := st.ListProjects(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	projects := make([]inertia.Props, len(siblings))
+	for i, sibling := range siblings {
+		projects[i] = inertia.Props{"id": sibling.ID, "name": sibling.Name, "app_count": sibling.AppCount}
+	}
 	return inertia.Render("projects/Show", inertia.Props{
-		"tab": tab,
+		"tab":      tab,
+		"projects": projects,
 		"project": inertia.Props{
-			"id":          p.ID,
-			"name":        p.Name,
-			"description": p.Description,
-			"app_count":   len(apps),
-			"created_at":  p.CreatedAt,
-			"updated_at":  p.UpdatedAt,
+			"id":              p.ID,
+			"name":            p.Name,
+			"description":     p.Description,
+			"app_count":       len(apps),
+			"private_network": p.PrivateNetwork,
+			"network_phase":   p.NetworkPhase,
+			"created_at":      p.CreatedAt,
+			"updated_at":      p.UpdatedAt,
 		},
 		"apps":      apps,
 		"databases": dbs,
@@ -355,6 +376,12 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	if ex := services.From(r).Executor; ex != nil {
+		if err := ex.RemoveProjectNetworks(r, p.ID); err != nil {
+			slog.WarnContext(r, "clean up project network", "project", p.ID, "error", err)
+		}
 	}
 
 	user := models.CurrentUser(r)

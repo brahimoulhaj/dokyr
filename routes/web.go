@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/activity"
+	"app/handlers/agents"
 	"app/handlers/apps"
 	"app/handlers/backups"
 	"app/handlers/cliauth"
@@ -116,6 +118,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/projects/{id}/apps/{app}/deploy-hook", apps.EnableDeployHook).Name("apps.deploy-hook.enable")
 		route.Delete("/projects/{id}/apps/{app}/deploy-hook", apps.DisableDeployHook).Name("apps.deploy-hook.disable")
 		route.Put("/projects/{id}/apps/{app}/push-deploy", apps.PushDeploy).Name("apps.push-deploy.update")
+		route.Get("/agents", agents.Index).Name("agents.index")
+		route.Get("/agents/{id}", agents.Show).Name("agents.show")
 		route.Get("/databases", databases.Index).Name("databases.index")
 		route.Post("/databases", databases.Store).Name("databases.store")
 		route.Post("/database-backups/deleted/{backup}/restore", databases.RestoreDeletedBackup).Name("databases.deleted-backups.restore")
@@ -274,6 +278,30 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/settings/data/alert-rules", settings.Data("POST /api/alert-rules"))
 		route.Put("/settings/data/alert-rules/{id}", settings.Data("PUT /api/alert-rules/{id}"))
 		route.Delete("/settings/data/alert-rules/{id}", settings.Data("DELETE /api/alert-rules/{id}"))
+		route.Get("/settings/data/agent-engines", settings.Data("GET /api/agent-engines"))
+		route.Get("/settings/data/agent-operations", settings.Data("GET /api/agent-operations"))
+		route.Get("/settings/data/agents", settings.Data("GET /api/agents"))
+		route.Post("/settings/data/agents", settings.Data("POST /api/agents"))
+		route.Get("/settings/data/agents/{id}", settings.Data("GET /api/agents/{id}"))
+		route.Patch("/settings/data/agents/{id}", settings.Data("PATCH /api/agents/{id}"))
+		route.Delete("/settings/data/agents/{id}", settings.Data("DELETE /api/agents/{id}"))
+		route.Get("/settings/data/agents/{id}/logs", settings.Data("GET /api/agents/{id}/logs"))
+		route.Get("/settings/data/agents/{id}/metrics", settings.Data("GET /api/agents/{id}/metrics"))
+		route.Get("/settings/data/agents/{id}/usage", settings.Data("GET /api/agents/{id}/usage"))
+		route.Post("/settings/data/agents/{id}/{action}", settings.Data("POST /api/agents/{id}/{action}"))
+		route.Get("/settings/data/vpcs", settings.Data("GET /api/vpcs"))
+		route.Put("/settings/data/apps/{id}/vpc", settings.Data("PUT /api/apps/{id}/vpc"))
+		route.Put("/settings/data/databases/{id}/placement", settings.Data("PUT /api/databases/{id}/placement"))
+		route.Get("/settings/data/projects/{id}/network", settings.Data("GET /api/projects/{id}/network"))
+		route.Post("/settings/data/projects/{id}/network", settings.Data("POST /api/projects/{id}/network"))
+		route.Post("/settings/data/projects/{id}/import/dokploy", settings.Data("POST /api/projects/{id}/import/dokploy")).Limits(web.Limits{Body: 8 << 20, Fields: web.NoLimit})
+		route.Get("/settings/data/docker/metrics", settings.Data("GET /api/docker/metrics"))
+		route.Get("/settings/data/docker/migration", settings.Data("GET /api/docker/migration"))
+		route.Post("/settings/data/docker/migration", settings.Data("POST /api/docker/migration"))
+		route.Put("/settings/data/docker/runtime/{id}", settings.Data("PUT /api/docker/runtime/{id}"))
+		route.Get("/settings/data/docker/nodes", settings.Data("GET /api/docker/nodes"))
+		route.Put("/settings/data/docker/nodes/{id}/availability", settings.Data("PUT /api/docker/nodes/{id}/availability"))
+		route.Post("/settings/data/docker/wireguard/peers", settings.Data("POST /api/docker/wireguard/peers"))
 		route.Get("/settings", settings.Show).Name("settings.show")
 		route.Patch("/settings/general", settings.UpdateGeneral).Name("settings.general.update")
 		route.Patch("/settings/builds", settings.UpdateBuilds).Name("settings.builds.update")
@@ -289,10 +317,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/queue/deployments/{id}", queue.ShowDeployment).Name("queue.deployments.show")
 		route.Get("/deployments/{id}/log/stream", streams.DeploymentLog).Name("deployments.log.stream")
 		route.Get("/ws/host-terminal", streams.HostTerminal).Name("ws.host-terminal")
+		route.Handle("GET /ws/agents/{id}/terminal", http.HandlerFunc(streams.AgentTerminal)).Name("ws.agents.terminal")
 		route.Handle("GET /ws/apps/{id}/terminal", http.HandlerFunc(streams.AppTerminal)).Name("ws.apps.terminal")
 		route.Get("/updates", updates.Show).Name("updates.show")
-		route.Post("/updates/check", updates.Check).Name("updates.check")
-		route.Post("/updates/apply", updates.Apply).Name("updates.apply")
+		route.Post("/updates/check", updates.Check).Timeout(time.Minute).Name("updates.check")
+		route.Post("/updates/apply", updates.Apply).Timeout(11 * time.Minute).Name("updates.apply") // pulls the image
 		route.Get("/host-terminal", hostterminal.Show).Name("host-terminal.show")
 		route.Post("/host-terminal/unlock", hostterminal.Unlock).Middleware(middleware.ThrottlePerMinute(10))
 		route.Get("/onboarding", onboarding.Show).Name("onboarding")

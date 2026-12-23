@@ -2,9 +2,13 @@ import { EnvironmentEditor } from '../apps/Environment';
 import { DatabaseStatus, NewDatabaseSheet, type EngineOption } from '@/components/database-controls';
 import { AppList } from './AppList';
 import { RoutingBoard, type Route, type Group } from './RoutingBoard';
+import { useMutation } from '@tanstack/react-query';
+import { api } from '../settings/api';
+import { VpcLabel } from '@/components/vpc';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { CompactCombo } from '@/components/combobox';
 import { Button, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
@@ -16,6 +20,8 @@ const projectTabs = ['apps', 'databases', 'routing', 'environment', 'settings'] 
 type ProjectTab = (typeof projectTabs)[number];
 
 type Project = {
+    private_network: boolean;
+    network_phase: '' | 'prepare' | 'switch';
     id: string;
     name: string;
     description: string;
@@ -25,6 +31,7 @@ type Project = {
 };
 
 export type AppItem = {
+    vpc: string | null;
     git_repository: string;
     git_branch: string;
     runtime_state: string;
@@ -38,6 +45,7 @@ export type AppItem = {
 };
 
 type DatabaseItem = {
+    vpc: string | null;
     id: string;
     name: string;
     engine: string;
@@ -49,6 +57,7 @@ type DatabaseItem = {
 type Props = {
     tab: ProjectTab;
     project: Project;
+    projects: { id: string; name: string; app_count: number }[];
     apps: AppItem[];
     has_passkey: boolean;
     databases: DatabaseItem[];
@@ -63,6 +72,7 @@ type Props = {
 export default function ProjectShow({
     tab,
     project,
+    projects,
     apps,
     has_passkey,
     databases,
@@ -91,12 +101,23 @@ export default function ProjectShow({
             <Head title={project.name} />
             <PageHeader
                 crumbs={
-                    <nav className="flex items-center gap-1.5 text-xs text-muted">
-                        <Link href="/projects" className="hover:text-fg">
-                            {t.projects.title}
+                    <nav aria-label={t.shell.projects} className="flex min-w-0 items-center gap-1 text-xs text-muted">
+                        <Link href="/projects" className="shrink-0 hover:text-fg">
+                            {t.shell.projects}
                         </Link>
-                        <span aria-hidden>/</span>
-                        <span className="text-fg">{project.name}</span>
+                        <span aria-hidden className="text-line-strong">
+                            /
+                        </span>
+                        <CompactCombo
+                            label={t.app.project}
+                            options={projects.map((p) => ({
+                                value: p.id,
+                                label: p.name,
+                                note: t.project.appCount(p.app_count),
+                            }))}
+                            value={project.id}
+                            onChange={(id) => router.visit(`/projects/${id}?tab=${tab}`)}
+                        />
                     </nav>
                 }
                 title={project.name}
@@ -175,7 +196,8 @@ export default function ProjectShow({
                                                 <span className="block break-words text-sm">{d.name}</span>
                                                 <span className="text-xs text-muted">
                                                     {d.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} {d.version}
-                                                </span>
+                                                </span>{' '}
+                                                <VpcLabel value={d.vpc} />
                                                 <p className="mt-1 text-xs text-muted">
                                                     {t.databases.databasesList}:{' '}
                                                     <span dir="ltr" className="break-words">
@@ -225,8 +247,143 @@ export default function ProjectShow({
             )}
             {tab === 'settings' && (
                 <Panel title={t.project.settingsTitle}>
+                    {project.network_phase && (
+                        <ProjectNetwork
+                            key={`${project.id}-${project.network_phase}-${project.private_network}`}
+                            project={project}
+                            apps={apps}
+                        />
+                    )}
                     <ProjectSettings key={project.updated_at} project={project} />
                 </Panel>
+            )}
+        </div>
+    );
+}
+
+type NetworkCheck = Pick<Project, 'private_network'> & {
+    phase: Project['network_phase'];
+    containers: number;
+    services: number;
+    redeploy: string[];
+    isolated_bridge: boolean;
+};
+
+function ProjectNetwork({ project, apps }: { project: Project; apps: AppItem[] }) {
+    const can = useCan();
+    const t = useT();
+    const url = `/projects/${project.id}/network`;
+    const review = useMutation({ mutationFn: () => api<NetworkCheck>(url) });
+    const plan = review.data;
+    const moving = !!project.network_phase;
+    const target = project.network_phase === 'switch' ? project.private_network : !project.private_network;
+    const change = useMutation({
+        mutationFn: (reverse: boolean) =>
+            api(url, {
+                method: 'POST',
+                body: { phase: plan?.phase, private_network: plan?.private_network, confirm: true, reverse },
+            }),
+        onSuccess: () => router.reload(),
+    });
+    const busy = change.isPending || review.isPending;
+    const label = target ? t.project.enableVpc : t.project.disableVpc;
+    return (
+        <div className="space-y-3 border-b border-line p-5 text-sm">
+            <strong className={moving ? 'text-warn' : 'text-fg'}>
+                {moving
+                    ? t.project.migrating + ' · ' + label
+                    : project.private_network
+                      ? t.project.privateNetwork
+                      : t.project.sharedNetwork}
+            </strong>
+            <p className="max-w-2xl text-xs text-muted">
+                {moving ? t.project.overlap : project.private_network ? t.project.privateHint : t.project.sharedHint}
+            </p>
+            {can.serverOwner && (
+                <>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => {
+                            change.reset();
+                            review.mutate();
+                        }}
+                    >
+                        {review.isPending
+                            ? t.common.working
+                            : moving
+                              ? t.project.checkNetwork
+                              : t.project.checkNetwork + ' · ' + label}
+                    </Button>
+                    {plan && (
+                        <div className="space-y-3 border border-line bg-bg p-4">
+                            <p>
+                                {t.project.containers} {plan.containers} · Swarm {plan.services}
+                            </p>
+                            <p className="max-w-2xl text-xs text-muted">
+                                {target ? t.project.privateHint : t.project.sharedHint}
+                            </p>
+                            {plan.isolated_bridge && target && (
+                                <p className="text-xs text-warn">{t.project.orbWarning}</p>
+                            )}
+                            {plan.services > 0 && <p className="text-xs text-muted">{t.project.rolloutHint}</p>}
+                            {plan.redeploy.length > 0 ? (
+                                <>
+                                    <p>{t.project.redeployNext}</p>
+                                    <ul className="space-y-1">
+                                        {plan.redeploy.map((id) => (
+                                            <li key={id}>
+                                                <Link
+                                                    className="text-accent hover:underline"
+                                                    href={`/projects/${project.id}/apps/${id}`}
+                                                >
+                                                    {apps.find((a) => a.id === id)?.name ?? id} ↗
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </>
+                            ) : (
+                                plan.containers + plan.services > 0 && (
+                                    <p className="text-xs text-warn">
+                                        {plan.phase === 'switch' ? t.project.cutoverHint : t.project.prepareHint}
+                                    </p>
+                                )
+                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {!plan.redeploy.length && (
+                                    <ConfirmButton
+                                        key={review.submittedAt}
+                                        variant="ghost"
+                                        disabled={busy}
+                                        pending={change.isPending && !change.variables}
+                                        label={
+                                            plan.phase === 'switch'
+                                                ? t.project.finish
+                                                : plan.phase === 'prepare'
+                                                  ? t.project.advance
+                                                  : label
+                                        }
+                                        confirm={t.project.confirmChange}
+                                        onConfirm={() => change.mutate(false)}
+                                    />
+                                )}
+                                {moving && (
+                                    <ConfirmButton
+                                        variant="ghost"
+                                        disabled={busy}
+                                        pending={change.isPending && change.variables}
+                                        label={t.project.reverse}
+                                        confirm={t.project.confirmChange}
+                                        onConfirm={() => change.mutate(true)}
+                                    />
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    {(review.error || change.error) && <ErrorNote>{(review.error ?? change.error)?.message}</ErrorNote>}
+                </>
             )}
         </div>
     );

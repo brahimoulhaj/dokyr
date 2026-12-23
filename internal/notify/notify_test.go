@@ -163,8 +163,8 @@ func TestDispatch(t *testing.T) {
 	}
 	var good, failing received
 	okSrv, badSrv := good.server(t, 200), failing.server(t, 500)
-	n := New(ctx, st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	st.SetEventHook(n.Handle)
+	n := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	st.SetEventHook(func(e store.Event) { n.Handle(ctx, e) })
 	ch, _ := st.CreateNotificationChannel(ctx, "ops", "webhook", map[string]string{"url": okSrv.URL})
 	broken, _ := st.CreateNotificationChannel(ctx, "broken", "slack", map[string]string{"webhook_url": badSrv.URL})
 	for _, r := range []store.AlertRule{
@@ -183,7 +183,6 @@ func TestDispatch(t *testing.T) {
 		if err := st.AddEvent(ctx, store.Event{Actor: "system", Action: action, TargetType: targetType, TargetID: target, TargetName: target, Detail: "boom"}); err != nil {
 			t.Fatal(err)
 		}
-		n.Wait()
 	}
 	record("deployment.rolled_back", "app", "app1")
 	if good.count() != 1 {
@@ -232,11 +231,10 @@ func TestDispatch(t *testing.T) {
 	disk := func(p float64) hostmetrics.Snapshot {
 		return hostmetrics.Snapshot{Hostname: "vps", Disk: &hostmetrics.Disk{Memory: hostmetrics.Memory{Total: 100 << 30, Available: uint64((100 - p)) << 30, Percent: p}, Path: "/data"}}
 	}
-	fired := false
+	var firing Firing
 	for _, p := range []float64{80, 91, 95, 88, 84, 92} {
-		fired = n.checkDisk(ctx, disk(p), fired)
+		n.Check(ctx, disk(p), &firing)
 	}
-	n.Wait()
 	events, _ := st.ListEvents(ctx, 50)
 	high := 0
 	for _, e := range events {
@@ -261,8 +259,8 @@ func TestUsageRules(t *testing.T) {
 	}
 	var got received
 	srv := got.server(t, 200)
-	n := New(ctx, st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	st.SetEventHook(n.Handle)
+	n := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	st.SetEventHook(func(e store.Event) { n.Handle(ctx, e) })
 	ch, _ := st.CreateNotificationChannel(ctx, "ops", "webhook", map[string]string{"url": srv.URL})
 	p, _ := st.CreateProject(ctx, "shop", "")
 	app, _ := st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", Image: "nginx", Port: 80})
@@ -290,7 +288,7 @@ func TestUsageRules(t *testing.T) {
 		return out
 	}
 	fired := map[string]bool{}
-	check := func(at int) { n.checkUsage(ctx, base.Add(time.Duration(at)*time.Second), fired); n.Wait() }
+	check := func(at int) { n.checkUsage(ctx, base.Add(time.Duration(at)*time.Second), fired) }
 
 	// Only 2 minutes of high CPU: a 5-minute rule waits; one low sample in the window holds it back.
 	sample(app.ID, 0, 120, 1.5, 100)

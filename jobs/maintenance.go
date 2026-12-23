@@ -29,13 +29,3 @@ func (RunBackupSchedules) Handle(ctx context.Context) error {
 	_, err := services.Store(ctx).ListS3Connections(ctx)
 	return err
 }
-
-// CheckUpdates checks for newer panel releases via the configured updater service.
-type CheckUpdates struct{}
-
-func (CheckUpdates) Handle(ctx context.Context) error {
-	if u := services.From(ctx).Updater; u != nil {
-		u.Check(ctx)
-	}
-	return nil
-}

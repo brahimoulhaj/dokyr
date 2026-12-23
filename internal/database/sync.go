@@ -127,13 +127,17 @@ func accessLevel(connect, full, write, read bool) string {
 }
 
 func (s *Service) readServerCatalog(ctx context.Context, d store.DBInstance, c map[string]string) (serverCatalog, error) {
-	out, ok := s.ex.(executor.CommandOutputExecutor)
+	host, hostErr := s.host(ctx, d)
+	if hostErr != nil {
+		return serverCatalog{}, hostErr
+	}
+	out, ok := host.(executor.CommandOutputExecutor)
 	if !ok {
 		return serverCatalog{}, errors.New("this panel cannot read the server's catalog")
 	}
 	cat := serverCatalog{access: map[[2]string]string{}}
 	query := func(db, sql string) ([][]string, error) {
-		text, err := out.ExecOutput(ctx, ContainerName(d.ID), queryCommand(d, c, db, sql))
+		text, err := out.ExecOutput(ctx, runtimeName(d), queryCommand(d, c, db, sql))
 		if err != nil {
 			return nil, err
 		}

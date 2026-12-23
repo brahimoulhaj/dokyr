@@ -9,7 +9,7 @@ import { useCan } from '@/lib/can';
 import { PowerDNSLogs } from './powerdns';
 import { ServiceOperationCard, useServiceOperation } from './service-operation';
 import { Popover } from '@base-ui/react/popover';
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { chime } from '@yusufceng1z/ding';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -19,6 +19,7 @@ import { Button } from '@/components/ui';
 import { deploymentVersion, duration } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { postJSON } from '@/lib/passkeys';
+import { agentOperationTitle, useAgentOperations } from '@/lib/agents';
 
 type Ended = { d: QueueDeployment; done: QueueDeployment };
 const endedMs: Partial<Record<QueueDeployment['status'], number>> = {
@@ -98,12 +99,14 @@ export function DeployToasts({
         </>
     );
     const databaseCards = useDatabaseCards(databaseJobs);
+    const agents = useAgentOperations();
     const active = deployments ?? [];
     const cards = [
         ...active.map((d) => ({ d, done: null })),
         ...ended.filter(({ d }) => !active.some((item) => item.id === d.id)),
     ].sort((a, b) => a.d.created_at.localeCompare(b.d.created_at));
-    if (cards.length === 0 && !databaseCards.length && !op && !currentMail) return logs || null;
+    if (cards.length === 0 && !databaseCards.length && !agents.operations.length && !op && !currentMail)
+        return logs || null;
 
     let place = 0;
     return (
@@ -125,6 +128,15 @@ export function DeployToasts({
                     />
                 ))}
                 {databaseCards}
+                {agents.operations.map((o) => (
+                    <ServiceOperationCard
+                        key={o.id}
+                        op={o}
+                        title={agentOperationTitle(o)}
+                        onView={() => router.visit(`/agents/${o.agent_id}`)}
+                        onDismiss={agents.dismiss}
+                    />
+                ))}
                 {currentMail && (
                     <ServiceOperationCard
                         op={currentMail}

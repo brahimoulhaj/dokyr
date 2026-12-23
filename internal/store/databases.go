@@ -13,33 +13,37 @@ import (
 // DBInstance contains no credentials. Passwords are read separately and encrypted
 // with the same panel key as app environments.
 type DBInstance struct {
-	ID           string    `json:"id"`
-	ProjectID    string    `json:"project_id"`
-	Name         string    `json:"name"`
-	Engine       string    `json:"engine"`
-	Version      string    `json:"version"`
-	DatabaseName string    `json:"database_name"`
-	Username     string    `json:"username"`
-	CPULimit     float64   `json:"cpu_limit"`
-	MemoryMB     int64     `json:"memory_mb"`
-	DesiredState string    `json:"desired_state"`
-	Status       string    `json:"status"`
-	Error        string    `json:"error"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	SwarmService  bool      `json:"swarm_service"`
+	RequireVolume bool      `json:"-"`
+	VPC           *string   `json:"vpc"`
+	WorkerID      string    `json:"worker_id,omitempty"`
+	ID            string    `json:"id"`
+	ProjectID     string    `json:"project_id"`
+	Name          string    `json:"name"`
+	Engine        string    `json:"engine"`
+	Version       string    `json:"version"`
+	DatabaseName  string    `json:"database_name"`
+	Username      string    `json:"username"`
+	CPULimit      float64   `json:"cpu_limit"`
+	MemoryMB      int64     `json:"memory_mb"`
+	DesiredState  string    `json:"desired_state"`
+	Status        string    `json:"status"`
+	Error         string    `json:"error"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// PublicPort is the host port of the public gate; 0 means internal only.
 	PublicPort  int    `json:"public_port"`
 	PublicAllow string `json:"public_allow"` // comma-separated IPs/CIDRs; empty = anyone
 }
 
 const dbInstanceCols = `id, project_id, name, engine, version, database_name, username,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow`
+ cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc,swarm_service,require_volume`
 
 func scanDBInstance(row scanner) (DBInstance, error) {
 	var d DBInstance
 	var created, updated string
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Engine, &d.Version, &d.DatabaseName, &d.Username,
-		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow)
+		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC, &d.SwarmService, &d.RequireVolume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -57,9 +61,9 @@ func (s *Store) CreateDBInstance(ctx context.Context, in DBInstance, credentials
 	}
 	did, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO db_instances
- (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
-		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts)
+ (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at, worker_id,vpc)
+ VALUES (?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
+		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts, in.WorkerID, in.VPC)
 	if err != nil {
 		return DBInstance{}, conflict(err)
 	}
@@ -69,6 +73,8 @@ func (s *Store) CreateDBInstance(ctx context.Context, in DBInstance, credentials
 func (s *Store) GetDBInstance(ctx context.Context, did string) (DBInstance, error) {
 	return scanDBInstance(s.db.QueryRowContext(ctx, `SELECT `+dbInstanceCols+` FROM db_instances WHERE id = ?`, did))
 }
+
+var ErrDBNetworkMove = errors.New("stop the database before moving it between project networks")
 
 var ErrDBInstanceBusy = errors.New("store: database operation in progress")
 
@@ -85,7 +91,7 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		return DBInstance{}, err
 	}
 	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)`, projectID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ? AND org_id=(SELECT org_id FROM projects WHERE id=?))`, projectID, d.ProjectID).Scan(&exists); err != nil {
 		return DBInstance{}, err
 	}
 	if !exists {
@@ -98,6 +104,21 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		return DBInstance{}, ErrDBInstanceBusy
 	}
 	if d.ProjectID != projectID {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?, ?) AND network_phase <> '')`, d.ProjectID, projectID).Scan(&exists); err != nil {
+			return DBInstance{}, err
+		}
+		if exists {
+			return DBInstance{}, ErrDBInstanceBusy
+		}
+		if d.VPC == nil && (d.Status != "stopped" || d.DesiredState != StateStopped) {
+			var private bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?,?) AND private_network=1)", d.ProjectID, projectID).Scan(&private); err != nil {
+				return DBInstance{}, err
+			}
+			if private {
+				return DBInstance{}, ErrDBNetworkMove
+			}
+		}
 		if err := affected(tx.ExecContext(ctx, `UPDATE db_instances SET project_id = ?, updated_at = ? WHERE id = ?`, projectID, now(), did)); err != nil {
 			return DBInstance{}, err
 		}
