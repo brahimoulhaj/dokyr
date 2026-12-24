@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.58.0',
+    date: '2026-12-24',
+    changes: {
+      en: [
+        'The new Migrations page lists the services of a Dokploy on the same server and imports them one at a time, stopped. Owners and admins find it under System; the Dokploy API key is never stored.',
+        'Copy a PostgreSQL database from Dokploy straight into Databases. Dokploy’s own is only read and keeps running. Data written after the copy starts is not included, so stop the apps that use it before the final copy.',
+        'An app Dokyr cannot accept no longer stops the whole Dokploy import. It is left out with the reason, and so are Compose stacks.',
+      ],
+      fr: [
+        'La nouvelle page Migrations liste les services d’un Dokploy installé sur le même serveur et les importe un par un, à l’arrêt. Le propriétaire et les administrateurs la trouvent sous Système ; la clé API de Dokploy n’est jamais enregistrée.',
+        'Copiez une base PostgreSQL de Dokploy directement dans Bases de données. Celle de Dokploy est seulement lue et continue de tourner. Les données écrites après le début de la copie n’y figurent pas : arrêtez les applications qui l’utilisent avant la copie finale.',
+        'Une application que Dokyr ne peut pas accepter n’arrête plus tout l’import depuis Dokploy. Elle est laissée de côté avec la raison, comme les stacks Compose.',
+      ],
+      ar: [
+        'تعرض صفحة الترحيل الجديدة خدمات Dokploy المثبّت على الخادم نفسه وتستوردها واحدة تلو الأخرى وهي متوقفة. يجدها المالك والمسؤولون ضمن قسم النظام، ولا يُحفظ مفتاح API الخاص بـ Dokploy أبدًا.',
+        'انسخ قاعدة بيانات PostgreSQL من Dokploy مباشرة إلى قواعد البيانات. تُقرأ قاعدة Dokploy فقط وتستمر في العمل. لا تشمل النسخة ما يُكتب بعد بدء النسخ، لذا أوقف التطبيقات التي تستخدمها قبل النسخة النهائية.',
+        'لم يعد تطبيق لا يستطيع Dokyr قبوله يوقف الاستيراد من Dokploy بأكمله، بل يُستبعد مع ذكر السبب، وكذلك حزم Compose.',
+      ],
+      es: [
+        'La nueva página Migraciones lista los servicios de un Dokploy en el mismo servidor y los importa uno por uno, detenidos. El propietario y los administradores la encuentran en Sistema; la clave API de Dokploy nunca se guarda.',
+        'Copia una base PostgreSQL de Dokploy directamente en Bases de datos. La de Dokploy solo se lee y sigue funcionando. Lo que se escriba tras empezar la copia no se incluye, así que detén las apps que la usan antes de la copia final.',
+        'Una app que Dokyr no puede aceptar ya no detiene toda la importación desde Dokploy. Se deja fuera con el motivo, igual que los stacks de Compose.',
+      ],
+    },
+  },
+  {
     version: '0.57.0',
     date: '2026-12-22',
     changes: {
