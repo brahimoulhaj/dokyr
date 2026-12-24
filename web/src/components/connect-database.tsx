@@ -2,14 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { api, appQuery, templatesQuery, type App, type Template } from '../lib/api'
-import { databaseCatalogQuery, databasesQuery } from '../lib/databases'
+import { databaseCatalogQuery, databasesQuery, engineLabel, versionLabel } from '../lib/databases'
 import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
 import { DatabaseSelect, NewDatabase } from '../routes/databases'
 import { Sheet, SheetActions } from './sheet'
 import { Button, Empty, ErrorNote, QueryState } from './ui'
-
-const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mariadb: 'MariaDB' }
 
 /**
  * Shown on an app made from a template that needs a database, while the variables the
@@ -27,7 +25,7 @@ export function DatabasePrompt({ app }: { app: App }) {
   if (!template?.database) return null
   const empty = (template.database_variables ?? []).some((k) => app.environment[k] === '')
   if (!empty && !open) return null
-  const engine = engineNames[template.database.engine] ?? template.database.engine
+  const engine = engineLabel(template.database.engine)
 
   return (
     <>
@@ -86,7 +84,7 @@ function ConnectForm({ app, template, engine, preferred, onNew, onDone }: { app:
       {instance && (
         <>
           <DatabaseSelect label={t.connectDb.instance} value={instance.id} onChange={(v) => setPicked({ instance: v, database: '', user: '' })}>
-            {instances.map((d) => <option key={d.id} value={d.id}>{d.name} · {engine} {d.version}{d.status !== 'running' ? ` · ${t.connectDb.starting}` : ''}</option>)}
+            {instances.map((d) => <option key={d.id} value={d.id}>{d.name} · {engine} {versionLabel(d.version)}{d.status !== 'running' ? ` · ${t.connectDb.starting}` : ''}</option>)}
           </DatabaseSelect>
           <div className="grid grid-cols-2 gap-4">
             <DatabaseSelect label={t.connectDb.database} value={database?.id ?? ''} onChange={(v) => setPicked({ ...picked, instance: instance.id, database: v })}>

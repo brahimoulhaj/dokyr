@@ -82,6 +82,9 @@ func (s *Service) ensureAdminer(ctx context.Context) (string, string, error) {
 }
 
 func (s *Service) Adminer(ctx context.Context, d store.DBInstance) (string, string, error) {
+	if err := sqlOnly(d); err != nil {
+		return "", "", err
+	}
 	address, key, err := s.ensureAdminer(ctx)
 	if err != nil {
 		return "", "", err

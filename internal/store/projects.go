@@ -481,22 +481,89 @@ func (s *Store) ListApps(ctx context.Context, projectID string) ([]App, error) {
 	return out, rows.Err()
 }
 
-// ImportedApps maps the import source of a project's imported apps to their IDs.
-func (s *Store) ImportedApps(ctx context.Context, projectID string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT import_source, id FROM apps WHERE project_id = ? AND import_source <> ''`, projectID)
+// ImportedApp is an app that was imported from another platform.
+type ImportedApp struct{ ID, Name, ProjectID string }
+
+// ImportedApps lists the imported apps by their import source, in every project of the
+// organisation: an app may have been imported into, or moved to, another one. Of several
+// with one source, the one in projectID is taken.
+func (s *Store) ImportedApps(ctx context.Context, projectID string) (map[string]ImportedApp, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT import_source, id, name, project_id FROM apps
+		WHERE import_source <> '' AND project_id IN (SELECT id FROM projects WHERE org_id = (SELECT org_id FROM projects WHERE id = ?))
+		ORDER BY project_id = ?, id DESC`, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	out := map[string]ImportedApp{}
 	for rows.Next() {
-		var source, appID string
-		if err := rows.Scan(&source, &appID); err != nil {
+		var source string
+		var a ImportedApp
+		if err := rows.Scan(&source, &a.ID, &a.Name, &a.ProjectID); err != nil {
 			return nil, err
 		}
-		out[source] = appID
+		out[source] = a
 	}
 	return out, rows.Err()
+}
+
+// ErrAppBusy refuses to move an app during a deployment or a change of project network.
+var ErrAppBusy = errors.New("store: app has a deployment in progress")
+
+// movedConfig is the fingerprint of a deployment made for another project: it matches no
+// settings, so the app asks to be deployed again.
+const movedConfig = "moved"
+
+// MoveApp puts the app in another project of its organisation. Routes, deployments and
+// volumes belong to the app and follow it. A running container is left alone: it joins the
+// new project's network, and gets its variables, with the next deployment.
+func (s *Store) MoveApp(ctx context.Context, appID, projectID string) (App, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return App{}, err
+	}
+	defer tx.Rollback()
+	a, err := s.scanApp(tx.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE id = ?`, appID))
+	if err != nil {
+		return App{}, err
+	}
+	if a.ProjectID == projectID {
+		return a, nil
+	}
+	var known, busy, private bool
+	if err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM projects WHERE id = ?2 AND org_id = (SELECT org_id FROM projects WHERE id = ?1)),
+		EXISTS(SELECT 1 FROM projects WHERE id IN (?1, ?2) AND network_phase <> '') OR EXISTS(SELECT 1 FROM deployments WHERE app_id = ?3 AND status IN ('queued', 'running')),
+		EXISTS(SELECT 1 FROM projects WHERE id IN (?1, ?2) AND private_network = 1)`, a.ProjectID, projectID, appID).Scan(&known, &busy, &private); err != nil {
+		return App{}, err
+	}
+	switch {
+	case !known:
+		return App{}, ErrNotFound
+	case busy:
+		return App{}, ErrAppBusy
+	}
+	config := a.DeployedConfig
+	if a.CurrentDeploymentID != "" && (a.VPC == nil && private || referencesProject(a.Environment)) {
+		config = movedConfig
+	}
+	if err := affected(tx.ExecContext(ctx, `UPDATE apps SET project_id = ?, deployed_config = ?, updated_at = ? WHERE id = ?`, projectID, config, now(), appID)); err != nil {
+		return App{}, conflict(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return App{}, err
+	}
+	return s.GetApp(ctx, appID)
+}
+
+// referencesProject tells whether a variable takes its value from the app's project.
+func referencesProject(env map[string]string) bool {
+	for _, v := range env {
+		if strings.Contains(v, "${project.") || strings.Contains(v, "${app.") || strings.Contains(v, "${db.") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) UpdateApp(ctx context.Context, appID string, in AppInput) (App, error) {

@@ -188,7 +188,6 @@ type DbInstance struct {
 	ID            string
 	ProjectID     string
 	Name          string
-	Engine        string
 	Version       string
 	DatabaseName  string
 	Username      string
@@ -206,6 +205,7 @@ type DbInstance struct {
 	Vpc           sql.NullString
 	SwarmService  int64
 	RequireVolume int64
+	Engine        string
 }
 
 type DbOperation struct {

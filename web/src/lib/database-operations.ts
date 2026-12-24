@@ -64,7 +64,10 @@ export function useDatabaseOperations() {
         chime(op.status === 'succeeded' ? 'success' : 'error', 0.5)
         qc.invalidateQueries({ queryKey: ['databases'] })
         qc.invalidateQueries({ queryKey: ['database-catalog', op.instance_id] })
-        if (op.action === 'create') qc.invalidateQueries({ queryKey: ['dokploy'] }) // the Migrations page shows how a copy ended
+        if (op.action === 'create') { // the Migrations page and an app's own sheet show how a copy ended
+          qc.invalidateQueries({ queryKey: ['dokploy'] })
+          qc.invalidateQueries({ queryKey: ['managed-copy'] })
+        }
         qc.invalidateQueries({ queryKey: databaseOperationsQuery.queryKey })
         // A deleted instance's backups move to "Backups of deleted instances".
         if (op.action === 'delete') qc.invalidateQueries({ queryKey: ['database-backups', 'orphaned'] })

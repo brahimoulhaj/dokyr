@@ -1,11 +1,23 @@
 import { api } from './api'
-import type { DatabaseAccepted } from './databases'
+import type { DatabaseCopied, DatabaseCopyInput, DatabaseCopyOffer } from './databases'
 
-/** Where Dokploy is and how to read it. Held by the page alone, never stored. */
+/** Where Dokploy is and how to read it. */
 export type DokployConnection = { url: string; api_key: string; insecure_tls: boolean }
+/** The connection, and the project its services go into unless another is chosen. */
+export type DokployTarget = { projectId: string; from: DokployConnection }
+
+// Kept in this tab's memory alone, so the API key is asked once and never stored: a reload
+// or signing out forgets it, and another account signed in here does not get it.
+let kept: { userId: string; target: DokployTarget } | null = null
+export const keptDokploy = (userId: string) => (kept?.userId === userId ? kept.target : null)
+export const keepDokploy = (userId: string, target: DokployTarget) => { kept = { userId, target } }
+export const forgetDokploy = () => { kept = null }
+
 export type DokployNote = { app: string; kind: 'linked' | 'check' | 'skipped'; text: string }
 export type DokployService = {
   id?: string
+  /** The panel's project of an imported service. */
+  project_id?: string
   project_name: string
   kind: 'application' | 'postgres' | 'mysql' | 'mariadb' | 'mongo' | 'redis'
   name: string
@@ -22,10 +34,9 @@ export type DokployService = {
   redirects: { status: string }[]
   routes: { status: 'created' | 'exists' | 'skipped' }[]
   /** How it can become a managed database; null when it cannot. */
-  copy: { name: string; version: string; versions: string[]; database_name: string; username: string; copies: { id: string; name: string; status: 'queued' | 'running' | 'succeeded' | 'failed' }[] } | null
+  copy: DatabaseCopyOffer | null
 }
 export type DokployResult = { projects: { id: string; name: string }[]; apps: DokployService[]; notes: DokployNote[] }
-export type DokployCopy = { source: string; name: string; version: string; database_name: string; username: string; cpu_limit: number; memory_mb: number }
 
 const path = (projectId: string) => `/projects/${projectId}/import/dokploy`
 
@@ -36,5 +47,5 @@ export const listDokploy = (projectId: string, from: DokployConnection) =>
 export const importDokploy = (projectId: string, from: DokployConnection, source: string, routes = false) =>
   api<DokployResult>(path(projectId), { method: 'POST', body: { ...from, sources: [source], routes } })
 
-export const copyDokployDatabase = (projectId: string, from: DokployConnection, copy: DokployCopy) =>
-  api<DatabaseAccepted & { notes: string[] }>(`${path(projectId)}/database`, { method: 'POST', body: { ...from, ...copy } })
+export const copyDokployDatabase = (projectId: string, from: DokployConnection, copy: DatabaseCopyInput & { source: string }) =>
+  api<DatabaseCopied>(`${path(projectId)}/database`, { method: 'POST', body: { ...from, ...copy } })

@@ -59,7 +59,7 @@ func input(p store.Project, engine, version string) store.DBInstance {
 }
 
 func TestProvisionLifecycleAndRecovery(t *testing.T) {
-	for _, tc := range []struct{ engine, version, target string }{{"postgres", "18", "/var/lib/postgresql"}, {"postgres", "17", "/var/lib/postgresql/data"}, {"mariadb", "11.8", "/var/lib/mysql"}} {
+	for _, tc := range []struct{ engine, version, target string }{{"postgres", "18", "/var/lib/postgresql"}, {"postgres", "17", "/var/lib/postgresql/data"}, {"mariadb", "11.8", "/var/lib/mysql"}, {"postgres", "18-pgvector", "/var/lib/postgresql"}, {"postgres", "17-pgvector", "/var/lib/postgresql/data"}, {"redis", "8", "/data"}} {
 		t.Run(tc.engine+tc.version, func(t *testing.T) {
 			svc, h, p := testService(t)
 			ctx := context.Background()

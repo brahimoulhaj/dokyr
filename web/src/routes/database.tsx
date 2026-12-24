@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import { api, projectsQuery } from '../lib/api'
-import { databaseOperationsQuery, databaseQuery, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation } from '../lib/databases'
+import { databaseOperationsQuery, databaseQuery, engineLabel, versionLabel, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
@@ -22,8 +22,12 @@ export type DatabaseTab = typeof databaseTabs[number]
 export function DatabasePage() {
   const can = useCan()
   const { databaseId } = useParams({ from: '/app/databases/$databaseId' })
-  const { tab = 'overview' } = useSearch({ from: '/app/databases/$databaseId' })
+  const search = useSearch({ from: '/app/databases/$databaseId' })
   const db = useQuery(databaseQuery(databaseId))
+  // Redis has no databases and users to manage, and no backups, Adminer or public port.
+  const sql = db.data?.engine !== 'redis'
+  const tabs = databaseTabs.filter((key) => sql || (key !== 'access' && key !== 'backups'))
+  const tab = tabs.find((key) => key === search.tab) ?? 'overview'
   const projects = useQuery(projectsQuery)
   const operations = useQuery(databaseOperationsQuery)
   const t = useT()
@@ -38,34 +42,34 @@ export function DatabasePage() {
   const active = d && ['running', 'restarting', 'paused'].includes(d.runtime)
   return <div className="space-y-6">
     <PageHeader title={<>{d?.name ?? t.databases.title}{d && <DatabaseStatus value={d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status} />}</>} crumbs={<Link to="/databases" className="hover:text-fg">{t.databases.title}</Link>}
-      subtitle={d && `${d.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} ${d.version}`}
+      subtitle={d && `${engineLabel(d.engine)} ${versionLabel(d.version)}`}
       actions={d && <>
         <div className="flex items-center gap-2">
           <Button variant="ghost" disabled={busy || ready} onClick={() => action.mutate('start')}>{t.databases.start}</Button>
           <ConfirmButton variant="ghost" label={t.databases.stop} confirm={t.databases.confirmStop} disabled={busy || (!active && d.desired_state === 'stopped')} pending={action.isPending} onConfirm={() => action.mutate('stop')} />
           <ConfirmButton variant="ghost" label={t.databases.restart} confirm={t.databases.confirmRestart} disabled={busy || !active} pending={action.isPending} onConfirm={() => action.mutate('restart')} />
         </div>
-        <div className="border-s border-line ps-3">
+        {sql && <div className="border-s border-line ps-3">
           <Button variant="ghost" className="whitespace-nowrap" disabled={busy || !ready} onClick={() => window.open(`/api/databases/${d.id}/adminer/`, '_blank', 'noopener,noreferrer')}>{t.databases.openAdminer}<span aria-hidden="true">↗</span></Button>
-        </div>
+        </div>}
       </>} />
     <QueryState loading={db.isPending} error={db.error} what={t.databases.title} />
     {action.error && <ErrorNote>{action.error.message}</ErrorNote>}
     {d?.error && <ErrorNote>{d.error}</ErrorNote>}
     {d && <>
       <nav aria-label={t.databases.title} className="flex gap-4 overflow-x-auto border-b border-line">
-        {databaseTabs.map((key) => <Link key={key} to="/databases/$databaseId" params={{ databaseId }} search={{ tab: key }} aria-current={tab === key ? 'page' : undefined}
+        {tabs.map((key) => <Link key={key} to="/databases/$databaseId" params={{ databaseId }} search={{ tab: key }} aria-current={tab === key ? 'page' : undefined}
           className={cx('border-b-2 px-1 py-2 text-sm whitespace-nowrap', tab === key ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-fg')}>{key === 'backups' ? t.databases.backupsTab : t.databases[key]}</Link>)}
       </nav>
       {tab === 'overview' && <>
         <Panel title={t.databases.overview}><dl className="grid gap-x-6 gap-y-4 p-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
           <Detail label={t.databases.project}><Link to="/projects/$projectId" params={{ projectId: d.project_id }} className="text-accent hover:underline">{projects.data?.find((p) => p.id === d.project_id)?.name ?? d.project_id}</Link></Detail>
-          <Detail label={t.databases.database}>{d.database_name}</Detail><Detail label={t.databases.username}>{d.username}</Detail>
+          {sql && <><Detail label={t.databases.database}>{d.database_name}</Detail><Detail label={t.databases.username}>{d.username}</Detail></>}
           <Detail label={t.databases.host}>{d.host}</Detail><Detail label={t.databases.runtime}><DatabaseStatus value={d.runtime} /></Detail>
           <Detail label={t.databases.cpu}>{d.cpu_limit || t.databases.unlimited}</Detail><Detail label={t.databases.memory}>{d.memory_mb || t.databases.unlimited}</Detail>
           <Detail label={t.databases.volume}>{d.volume} <DatabaseHost worker={d.worker_id} /></Detail>
         </dl></Panel>
-        <p className="text-xs text-muted">{t.databases.privateHint}</p>
+        <p className="text-xs text-muted">{t.databases.privateHint}{!sql && ` ${t.databases.redisHint}`}</p>
       </>}
       {tab === 'backups' && <DatabaseBackups d={d} busy={!!busy} />}
       {tab === 'connection' && <Connection key={d.id} d={d} />}
@@ -75,7 +79,7 @@ export function DatabasePage() {
       {tab === 'settings' && <div className="space-y-5">
         <DatabasePlacement key={JSON.stringify([d.id, d.vpc, d.swarm_service])} d={d} busy={busy} />
         <DatabaseProject key={`${d.id}:${d.project_id}`} d={d} busy={busy} />
-        <DatabasePublicAccess d={d} busy={busy} />
+        {sql && <DatabasePublicAccess d={d} busy={busy} />}
         {can.remove && <RemoveDatabase d={d} busy={busy} />}
       </div>}
     </>}

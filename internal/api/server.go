@@ -363,6 +363,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/apps/{id}", s.requireAuth(s.handleGetApp))
 	mux.HandleFunc("GET /api/apps/problems", s.requireAuth(s.handleAppProblems))
+	mux.HandleFunc("PUT /api/apps/{id}/project", s.requireAuth(s.handleMoveApp))
+	mux.HandleFunc("GET /api/apps/{id}/managed-copy", s.requireAuth(sessionOnly(s.handleAppDatabaseCopy)))
+	mux.HandleFunc("POST /api/apps/{id}/managed-copy", s.requireAuth(sessionOnly(s.handleAppDatabaseCopy)))
 	mux.HandleFunc("PUT /api/apps/{id}/vpc", s.requireAuth(s.handleAppVPC))
 	mux.HandleFunc("PATCH /api/apps/{id}", s.requireAuth(s.handleUpdateApp))
 	mux.HandleFunc("DELETE /api/apps/{id}", s.requireAuth(s.handleDeleteApp))

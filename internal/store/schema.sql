@@ -151,7 +151,6 @@ CREATE TABLE db_instances (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
     name TEXT NOT NULL COLLATE NOCASE,
-    engine TEXT NOT NULL CHECK(engine IN ('postgres', 'mariadb')),
     version TEXT NOT NULL,
     database_name TEXT NOT NULL,
     username TEXT NOT NULL,
@@ -162,7 +161,7 @@ CREATE TABLE db_instances (
     status TEXT NOT NULL DEFAULT 'provisioning',
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0, engine TEXT NOT NULL DEFAULT 'postgres' CHECK (engine IN ('postgres', 'mariadb', 'redis')),
     UNIQUE(project_id, name)
 );
 

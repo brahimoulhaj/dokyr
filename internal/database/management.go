@@ -30,11 +30,23 @@ func validSQLName(name string) bool {
 	return true
 }
 
+// sqlOnly refuses what a Redis instance does not have: databases and users of its own,
+// dumps, Adminer and a public port.
+func sqlOnly(d store.DBInstance) error {
+	if d.Engine == "redis" {
+		return fmt.Errorf("%w: not available for Redis", ErrInvalid)
+	}
+	return nil
+}
+
 // Catalog lists resources created through the panel. Existing instances are seeded
 // with their original application database/user; administrator accounts stay hidden.
 func (s *Service) Catalog(ctx context.Context, id string) (store.DatabaseCatalog, error) {
 	d, err := s.st.GetDBInstance(ctx, id)
 	if err != nil {
+		return store.DatabaseCatalog{}, err
+	}
+	if err := sqlOnly(d); err != nil {
 		return store.DatabaseCatalog{}, err
 	}
 	db, err := s.st.AddManagedDatabase(ctx, id, d.DatabaseName)
@@ -223,6 +235,11 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		if d.Engine == "postgres" {
 			if err := run(p["name"], "REVOKE ALL ON DATABASE "+pgIdentifier(p["name"])+" FROM PUBLIC;\nREVOKE CREATE ON SCHEMA public FROM PUBLIC;\n"); err != nil {
 				return errors.New("Database created, but its initial access could not be configured")
+			}
+			if _, vector := postgresVersion(d.Version); vector {
+				if err := run(p["name"], createVector); err != nil {
+					return errors.New("Database created, but the vector extension could not be added to it")
+				}
 			}
 		}
 		_, err = s.st.AddManagedDatabase(ctx, d.ID, p["name"])

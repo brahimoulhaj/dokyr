@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"panel/internal/database"
 	"panel/internal/deploy"
 	"panel/internal/executor"
 	"panel/internal/gitsource"
@@ -114,6 +115,7 @@ type appJSON struct {
 	Ports               []store.AppPort             `json:"ports"`          // published on the server, past the proxy
 	Aliases             []string                    `json:"aliases"`        // extra names on the project network
 	Template            string                      `json:"template"`       // id of the template the app was created from; "" = none
+	Database            string                      `json:"database"`       // the engine of a database it runs that can move to the managed ones; "" = none
 	NeedsRedeploy       bool                        `json:"needs_redeploy"` // settings changed since the running deployment; only on GET /api/apps/{id}
 	Strategy            string                      `json:"strategy"`       // rolling or recreate, from the mounts
 	PushDeploy          bool                        `json:"push_deploy"`    // image apps on the built-in registry: deploy when the tag is pushed
@@ -124,7 +126,12 @@ type appJSON struct {
 }
 
 func toAppJSON(a store.App) appJSON {
+	engine := ""
+	if image, ok := database.ReadImage(a.Image); ok && a.SourceType == store.SourceImage {
+		engine = image.Engine
+	}
 	return appJSON{
+		Database:   engine,
 		PendingVPC: a.PendingVPC, VPC: a.VPC,
 		Mounts:      a.Mounts,
 		Processes:   a.Processes,
@@ -787,6 +794,35 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "app.update", "app", a.ID, a.Name, "")
 	writeJSON(w, http.StatusOK, toAppJSON(a))
+}
+
+// handleMoveApp puts the app in another project of its organisation. It keeps running as it
+// is; needs_redeploy says when it must be deployed again to work in the new project.
+func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ProjectID string `json:"project_id"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.ProjectID == "" {
+		invalid(w, "select a project")
+		return
+	}
+	a, err := s.store.MoveApp(r.Context(), r.PathValue("id"), in.ProjectID)
+	if errors.Is(err, store.ErrAppBusy) {
+		writeError(w, http.StatusConflict, "busy", "wait for the app's deployment to finish before moving it")
+		return
+	}
+	if s.storeError(w, "move app", err, "an app with this name already exists in that project") {
+		return
+	}
+	s.audit(r, "app.project.update", "app", a.ID, a.Name, "project="+a.ProjectID)
+	out := toAppJSON(a)
+	if s.deployer != nil {
+		out.NeedsRedeploy = s.deployer.NeedsRedeploy(r.Context(), a)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) cleanupAppNetwork(ctx context.Context, a store.App) {

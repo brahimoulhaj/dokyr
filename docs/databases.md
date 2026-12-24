@@ -4,12 +4,29 @@ Back to the [docs index](README.md).
 
 ## Instances
 
-Databases → New instance creates a PostgreSQL or MariaDB instance in a project, with
+Databases → New instance creates a PostgreSQL, MariaDB or Redis instance in a project, with
 an initial database and application user, separate generated administrator credentials,
 a persistent Docker volume, and optional CPU/memory caps. Credentials are encrypted with
 the panel key. Instances have no published host ports; applications on the same Docker
 network connect internally. PostgreSQL's application user is not a superuser; MariaDB's
 application user has privileges on its initial database only.
+
+### pgvector
+
+PostgreSQL 16, 17 and 18 are also offered **with pgvector** (versions `18-pgvector`,
+`17-pgvector` and `16-pgvector`, from the `pgvector/pgvector` image). The `vector` extension is
+created in the initial database and in every database added later, since only a superuser may
+create it. Everything else, backups included, works as for plain PostgreSQL. An existing
+instance does not change version: copy its data into a new one.
+
+### Redis
+
+Redis 8 and 7 keep their data in the volume, in an append-only file. An instance has one
+generated password, for the user `default`, and its reference is
+`redis://default:<password>@<host>:6379/0`. It has no databases or users to manage, and
+**backups, Adminer and a public port are not available for Redis**: back up its volume from
+the server if you need its data. Without a memory limit in Redis itself, one that outgrows
+the instance's memory cap is stopped by the system and started again.
 
 ## Adminer
 
@@ -38,16 +55,28 @@ Busy or stopped instances keep their due slot for retry. The next slot and its
 backup job are saved atomically. A failed backup is shown on the policy and is
 retried at the next scheduled slot.
 
-## Copying from Dokploy
+## Copying a database into Databases
 
 `POST /api/projects/{id}/import/dokploy/database` creates an instance and fills it from a
-PostgreSQL that Dokploy runs on the same server (admins, browser session only). It takes
+PostgreSQL or Redis that Dokploy runs on the same server (admins, browser session only). It takes
 `url`, `api_key`, `insecure_tls`, the `source` a dry-run import returned, `name`, `version`,
 `database_name`, `username`, `cpu_limit` and `memory_mb`, and answers `202` with the instance
 and its `create` operation. The source is dumped in full before anything loads, and the load
 is one transaction, so a failed copy leaves an empty database. An interrupted copy is not
 resumed: delete the instance and copy again. The source's password is removed from the
 operation when the copy starts. See [Migrate from Dokploy](migrate-from-dokploy.md).
+
+An app that runs the official `postgres`, `pgvector/pgvector` or `redis` image has a **Move to
+Databases** button, which makes the same copy from the app: into its project, and on its
+network. The app must be running on the panel's server. Its login is read from its container
+(`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `REDIS_PASSWORD`). The app is only read, and
+nothing is deleted. When the copy has succeeded, give your apps `${db.<name>.URL}`, deploy
+them, then stop and delete the old app. What was written to it after the copy started is not
+in the new database, so stop the apps that use it first.
+
+`GET /api/apps/{id}/managed-copy` tells how the app would be copied, and `POST` with `name`,
+`version`, `database_name`, `username`, `cpu_limit` and `memory_mb` starts it (browser session
+only).
 
 ## Retention
 

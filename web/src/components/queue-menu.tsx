@@ -8,7 +8,7 @@ import { deploymentVersion, duration, timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { cx } from './ui'
 import { databaseOperationActive } from '../lib/database-operations'
-import type { DatabaseOperation } from '../lib/databases'
+import { engineLabel, versionLabel, type DatabaseOperation } from '../lib/databases'
 import { agentOperationTitle, type AgentOperation } from '../lib/agents'
 import { poll } from '../lib/live'
 
@@ -165,7 +165,7 @@ function DatabaseQueueItem({ op, position, onOpen }: { op: DatabaseOperation; po
   const content = <>
     <span className="flex w-5 shrink-0 justify-center" aria-hidden>{op.status === 'running' ? <span className="size-2 animate-pulse rounded-full bg-warn motion-reduce:animate-none" /> : <span className="font-pixel text-xs text-muted">{position}</span>}</span>
     <span className="min-w-0 flex-1"><span className="block truncate text-sm">{t.databases.operationRunning[op.action](op.instance_name)}</span>
-      <span className="block truncate text-xs text-muted">{op.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} {op.version} · {duration(op.started_at ?? op.created_at, null)}</span>
+      <span className="block truncate text-xs text-muted">{engineLabel(op.engine)} {versionLabel(op.version)} · {duration(op.started_at ?? op.created_at, null)}</span>
     </span><span aria-hidden className="text-xs text-muted rtl:-scale-x-100">›</span>
   </>
   const className = 'flex items-center gap-3 px-4 py-2.5 hover:bg-raised focus-visible:bg-raised focus-visible:outline-none'

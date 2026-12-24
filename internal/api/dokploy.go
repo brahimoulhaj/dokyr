@@ -21,6 +21,7 @@ const maxDokployImport = 8 << 20
 
 type dokployAppJSON struct {
 	ID            string             `json:"id,omitempty"`
+	ProjectID     string             `json:"project_id,omitempty"` // of this panel, once imported
 	ProjectName   string             `json:"project_name"`
 	Kind          string             `json:"kind"` // application, postgres, mysql, mariadb, mongo, redis
 	Name          string             `json:"name"`
@@ -34,7 +35,7 @@ type dokployAppJSON struct {
 	Port          int                `json:"port"`
 	Web           bool               `json:"web"`
 	Source        string             `json:"source"`    // names this service in sources, and in a copy
-	Copy          *dokployCopyJSON   `json:"copy"`      // null when it cannot become a managed database
+	Copy          *databaseCopyJSON  `json:"copy"`      // null when it cannot become a managed database
 	Service       string             `json:"service"`   // Dokploy's Swarm service / appName, to stop at cutover
 	Variables     []string           `json:"variables"` // names only
 	Volumes       []string           `json:"volumes"`   // Docker volumes or bind sources reused
@@ -170,16 +171,14 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	have := dokploy.Existing{Imported: map[string]string{}}
-	nameOf := map[string]string{}
 	for _, a := range existing {
 		have.Names = append(have.Names, a.Name)
-		nameOf[a.ID] = a.Name
 	}
-	for source, appID := range imported {
-		have.Imported[source] = nameOf[appID]
+	for source, a := range imported {
+		have.Imported[source] = a.Name
 	}
 
-	databases, copied, err := s.copiedDatabases(ctx, p.ID)
+	databases, copied, err := s.copiedDatabases(ctx)
 	if err != nil {
 		s.internal(w, "list copied databases", err)
 		return
@@ -230,7 +229,6 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			Port:          app.Input.Port,
 			Web:           app.Web,
 			Source:        app.Source,
-			Copy:          s.dokployCopy(app, databases, copied),
 			Service:       app.Service,
 			Variables:     []string{},
 			Volumes:       []string{},
@@ -239,6 +237,9 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			Domains:       []string{},
 			Routes:        []dokployRouteJ{},
 			Redirects:     []dokployRedirectJ{},
+		}
+		if app.Database != nil && (app.Kind == "postgres" || app.Kind == "redis") {
+			item.Copy = s.databaseCopy(app.Input.Image, app.Input.Name, app.Database.DatabaseName, app.Database.DatabaseUser, p.ID, app.Source, databases, copied)
 		}
 		for _, reg := range registries {
 			if reg.ID == app.Input.RegistryID {
@@ -258,8 +259,8 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			item.Domains = append(item.Domains, rt.Hostname)
 		}
 		// By source, never by name: another app may have the same name.
-		if appID, ok := imported[app.Source]; ok {
-			item.ID, item.Status = appID, "exists"
+		if a, ok := imported[app.Source]; ok {
+			item.ID, item.ProjectID, item.Status = a.ID, a.ProjectID, "exists"
 		} else {
 			if msg := appProblem(app.Input); msg != "" {
 				out.Notes = append(out.Notes, dokploy.Note{App: app.Input.Name, Kind: "skipped", Text: "app not imported: " + msg})
@@ -296,7 +297,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			detail += " " + a.Git.Repository
 		}
 		s.audit(r, "app.create", "app", a.ID, a.Name, detail)
-		out.Apps[i].ID, out.Apps[i].Status = a.ID, "created"
+		out.Apps[i].ID, out.Apps[i].ProjectID, out.Apps[i].Status = a.ID, a.ProjectID, "created"
 	}
 
 	if in.Routes {

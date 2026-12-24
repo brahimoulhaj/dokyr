@@ -137,7 +137,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
   const local: Entry[] = [
     { id: 'new-app', label: c.newApp, icon: Plus, group: c.actions, keywords: 'create new app application', run: chooseProject },
     { id: 'new-project', label: c.newProject, icon: Plus, group: c.actions, keywords: 'create new project', run: () => create({ kind: 'project' }) },
-    { id: 'new-database', label: c.newDatabase, icon: Plus, group: c.actions, keywords: 'create new database postgres mariadb', run: () => create({ kind: 'database' }) },
+    { id: 'new-database', label: c.newDatabase, icon: Plus, group: c.actions, keywords: 'create new database postgres pgvector mariadb redis', run: () => create({ kind: 'database' }) },
     { id: 'new-registry', label: c.registry, icon: Plus, group: c.actions, keywords: 'add connect registry', run: () => create({ kind: 'registry' }) },
     ...(onOpenTerminal ? [{ id: 'host-terminal', label: t.shell.hostTerminal, icon: TerminalWindow, group: c.actions, keywords: 'open terminal shell console ssh host server root command line', run: () => { setOpen(false); onOpenTerminal() } }] : []),
     { id: 'choose-theme', label: t.shell.chooseTheme, detail: theme.name, icon: Palette, group: c.preferences, keywords: 'theme switch appearance dark light', run: () => chooseMode('theme') },

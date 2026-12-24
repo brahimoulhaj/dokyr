@@ -1,6 +1,7 @@
 package database
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -18,13 +19,58 @@ import (
 	"panel/internal/store"
 )
 
-// CopySource is a PostgreSQL database that another platform runs on this server as a
-// Swarm service.
+// CopySource is a database that runs on this server outside the managed ones: a Swarm
+// service of another platform, or an app of the panel.
 type CopySource struct {
-	Service  string
+	Service  string // the Swarm service
+	App      string // or the app's ID
 	Database string
 	Username string
 	Password string
+}
+
+func (c CopySource) named() bool { return c.Service != "" || c.App != "" }
+
+// container finds where the source runs, executor.ErrNotFound when it does not.
+func (s *Service) container(ctx context.Context, host foreignHost, src CopySource) (string, error) {
+	if src.App == "" {
+		return host.ServiceContainer(ctx, src.Service)
+	}
+	if s.AppContainer == nil {
+		return "", executor.ErrNotFound
+	}
+	return s.AppContainer(ctx, src.App)
+}
+
+// AppSource reads from the app's running container how the server in it was set up, with
+// the names the official images give those variables.
+func (s *Service) AppSource(ctx context.Context, appID, engine string) (CopySource, error) {
+	src := CopySource{App: appID}
+	host, ok := s.ex.(foreignHost)
+	if !ok {
+		return src, fmt.Errorf("%w: copying a database is unavailable on this server", ErrInvalid)
+	}
+	cid, err := s.container(ctx, host, src)
+	if err != nil {
+		return src, fmt.Errorf("%w: start the app first; its database is copied while it runs", ErrInvalid)
+	}
+	out, err := host.ExecOutput(ctx, cid, executor.Command{Args: []string{"printenv"}})
+	if err != nil {
+		return src, fmt.Errorf("%w: the app's container could not be read; it must run on this server", ErrInvalid)
+	}
+	env := map[string]string{}
+	for _, line := range lines(out) {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			env[k] = v
+		}
+	}
+	if engine == "redis" {
+		src.Password = env["REDIS_PASSWORD"]
+		return src, nil
+	}
+	src.Username, src.Password = cmp.Or(env["POSTGRES_USER"], "postgres"), env["POSTGRES_PASSWORD"]
+	src.Database = cmp.Or(env["POSTGRES_DB"], src.Username)
+	return src, nil
 }
 
 // foreignHost finds and reads containers the panel does not manage.
@@ -53,49 +99,36 @@ func (c CopySource) dump() executor.Command {
 	return executor.Command{Args: []string{"pg_dump", "-h", "127.0.0.1", "-U", c.Username, "--no-owner", "--no-acl", "--no-tablespaces", "--no-publications", "--no-subscriptions", "--dbname", c.Database}, Env: c.env()}
 }
 
-// CopyPostgres creates an instance and fills it with a dump of src, which is only read.
-// Without a version it takes the oldest supported one that is not older than the source.
-// The notes say what the copy leaves out.
-func (s *Service) CopyPostgres(ctx context.Context, src CopySource, in store.DBInstance) (d store.DBInstance, op store.DBOperation, notes []string, err error) {
+// Copy creates an instance of in.Engine and fills it from src, which is only read. Without
+// a version it takes the oldest supported one that is not older than the source. The notes
+// say what the copy leaves out.
+func (s *Service) Copy(ctx context.Context, src CopySource, in store.DBInstance) (d store.DBInstance, op store.DBOperation, notes []string, err error) {
 	host, ok := s.ex.(foreignHost)
 	if !ok {
 		return d, op, nil, fmt.Errorf("%w: copying a database is unavailable on this server", ErrInvalid)
 	}
-	if !sourceName.MatchString(src.Service) || !sourceName.MatchString(src.Database) || !sourceName.MatchString(src.Username) {
+	if in.Engine != "postgres" && in.Engine != "redis" {
+		return d, op, nil, fmt.Errorf("%w: only PostgreSQL and Redis can be copied", ErrInvalid)
+	}
+	if src.App == "" && !sourceName.MatchString(src.Service) || in.Engine == "postgres" && (!sourceName.MatchString(src.Database) || !sourceName.MatchString(src.Username)) {
 		return d, op, nil, fmt.Errorf("%w: the source's service, database or user name cannot be used for a copy", ErrInvalid)
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cid, err := host.ServiceContainer(check, src.Service)
-	if errors.Is(err, executor.ErrNotFound) {
+	cid, err := s.container(check, host, src)
+	if errors.Is(err, executor.ErrNotFound) || src.App != "" && err != nil {
 		return d, op, nil, fmt.Errorf("%w: the source database is not running on this server; start it and try again", ErrInvalid)
 	}
 	if err != nil {
 		return d, op, nil, err
 	}
-	out, err := host.ExecOutput(check, cid, src.query("SELECT current_setting('server_version_num')::int / 10000"))
+	if in.Engine == "redis" {
+		in, err = checkRedisSource(check, host, cid, src, in)
+	} else {
+		in, notes, err = checkPostgresSource(check, host, cid, src, in)
+	}
 	if err != nil {
-		return d, op, nil, fmt.Errorf("%w: the source database did not accept its user and password", ErrInvalid)
-	}
-	major, err := strconv.Atoi(strings.TrimSpace(out))
-	if err != nil || major < 10 {
-		return d, op, nil, fmt.Errorf("%w: the source must be PostgreSQL 10 or newer", ErrInvalid)
-	}
-	in.Engine = "postgres"
-	if in.Version == "" {
-		in.Version = copyVersion(major)
-	}
-	if target, err := strconv.Atoi(in.Version); err != nil || target < major {
-		return d, op, nil, fmt.Errorf("%w: the source runs PostgreSQL %d; choose the same version or a newer one", ErrInvalid, major)
-	}
-	if err = Validate(in); err != nil {
 		return d, op, nil, err
-	}
-	if out, err = host.ExecOutput(check, cid, src.query("SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database()) ORDER BY 1")); err != nil {
-		return d, op, nil, fmt.Errorf("%w: the source's databases could not be listed", ErrInvalid)
-	}
-	if others := lines(out); len(others) > 0 {
-		notes = append(notes, fmt.Sprintf("Only the database %s is copied. The source also has: %s.", src.Database, strings.Join(others, ", ")))
 	}
 
 	root, err := password()
@@ -112,8 +145,12 @@ func (s *Service) CopyPostgres(ctx context.Context, src CopySource, in store.DBI
 	if !s.acquire(d.ID) {
 		return d, op, nil, ErrBusy
 	}
-	op, err = s.st.CreateDBOperationPayload(ctx, d, "create", "copy of "+src.Service, map[string]string{
-		"copy_service": src.Service, "copy_database": src.Database, "copy_username": src.Username, "copy_password": src.Password,
+	detail := "copy of " + src.Service
+	if src.App != "" {
+		detail = "copy of an app"
+	}
+	op, err = s.st.CreateDBOperationPayload(ctx, d, "create", detail, map[string]string{
+		"copy_service": src.Service, "copy_app": src.App, "copy_database": src.Database, "copy_username": src.Username, "copy_password": src.Password,
 	})
 	if err != nil {
 		s.release(d.ID)
@@ -123,20 +160,40 @@ func (s *Service) CopyPostgres(ctx context.Context, src CopySource, in store.DBI
 	return d, op, notes, nil
 }
 
-// copyVersion is the oldest supported PostgreSQL that can hold a dump of major, "" if none.
-func copyVersion(major int) string {
-	best := ""
-	for _, e := range Engines() {
-		if e.ID != "postgres" {
-			continue
-		}
-		for _, v := range e.Versions { // newest first
-			if n, _ := strconv.Atoi(v); n >= major {
-				best = v
-			}
-		}
+// checkPostgresSource completes and validates the instance to create for a source.
+func checkPostgresSource(ctx context.Context, host foreignHost, cid string, src CopySource, in store.DBInstance) (_ store.DBInstance, notes []string, err error) {
+	out, err := host.ExecOutput(ctx, cid, src.query("SELECT current_setting('server_version_num')::int / 10000"))
+	if err != nil {
+		return in, nil, fmt.Errorf("%w: the source database did not accept its user and password", ErrInvalid)
 	}
-	return best
+	major, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || major < 10 {
+		return in, nil, fmt.Errorf("%w: the source must be PostgreSQL 10 or newer", ErrInvalid)
+	}
+	if out, err = host.ExecOutput(ctx, cid, src.query("SELECT extname FROM pg_extension WHERE extname = 'vector'")); err != nil {
+		return in, nil, fmt.Errorf("%w: the source's extensions could not be listed", ErrInvalid)
+	}
+	uses := len(lines(out)) > 0
+	if in.Version == "" {
+		in.Version = closest("postgres", major, uses)
+	}
+	target, vector := postgresVersion(in.Version)
+	if uses && !vector {
+		return in, nil, fmt.Errorf("%w: the source uses pgvector; choose a version with pgvector", ErrInvalid)
+	}
+	if target < major {
+		return in, nil, fmt.Errorf("%w: the source runs PostgreSQL %d; choose the same version or a newer one", ErrInvalid, major)
+	}
+	if err = Validate(in); err != nil {
+		return in, nil, err
+	}
+	if out, err = host.ExecOutput(ctx, cid, src.query("SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database()) ORDER BY 1")); err != nil {
+		return in, nil, fmt.Errorf("%w: the source's databases could not be listed", ErrInvalid)
+	}
+	if others := lines(out); len(others) > 0 {
+		notes = append(notes, fmt.Sprintf("Only the database %s is copied. The source also has: %s.", src.Database, strings.Join(others, ", ")))
+	}
+	return in, notes, nil
 }
 
 // copyInto runs after the new instance is provisioned and running. Everything loads in one
@@ -150,9 +207,12 @@ func (s *Service) copyInto(ctx context.Context, d store.DBInstance, src CopySour
 	if err != nil {
 		return errors.New("Copy failed: database credentials could not be read")
 	}
-	cid, err := host.ServiceContainer(ctx, src.Service)
+	cid, err := s.container(ctx, host, src)
 	if err != nil {
 		return errors.New("Copy failed: the source database is no longer running")
+	}
+	if d.Engine == "redis" {
+		return s.copyRedis(ctx, host, cid, d, credentials["password"], src)
 	}
 	wanted, err := host.ExecOutput(ctx, cid, src.query("SELECT extname FROM pg_extension ORDER BY 1"))
 	if err != nil {
@@ -188,13 +248,21 @@ func (s *Service) copyInto(ctx context.Context, d store.DBInstance, src CopySour
 // hands what it made to the application user, who may then change its own tables.
 func copyLoadCommand(d store.DBInstance, credentials map[string]string) executor.Command {
 	cmd := adminCommand(d, credentials, d.DatabaseName, "")
-	cmd.Args = append(cmd.Args, "--quiet", "--single-transaction",
+	cmd.Args = append(cmd.Args, "--quiet", "--single-transaction")
+	_, vector := postgresVersion(d.Version)
+	if vector {
+		cmd.Args = append(cmd.Args, "-c", dropVector)
+	}
+	cmd.Args = append(cmd.Args,
 		"-c", "CREATE ROLE "+copyRole+" SUPERUSER NOLOGIN",
 		"-c", "SET SESSION AUTHORIZATION "+copyRole,
 		"-f", "-",
 		"-c", "RESET SESSION AUTHORIZATION",
 		"-c", "REASSIGN OWNED BY "+copyRole+" TO "+pgIdentifier(d.Username),
 		"-c", "DROP ROLE "+copyRole)
+	if vector {
+		cmd.Args = append(cmd.Args, "-c", createVector)
+	}
 	return cmd
 }
 

@@ -425,7 +425,7 @@ func newDatabasesCreateCmd(s streams) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVarP(&projectRef, "project", "p", "", "the project to create the instance in (name or id)")
-	f.StringVar(&engine, "engine", "", "postgres or mariadb")
+	f.StringVar(&engine, "engine", "", "postgres, mariadb or redis")
 	f.StringVar(&version, "version", "", "the engine's version (default: the newest the panel offers)")
 	f.StringVar(&dbName, "database", "", "the first database (default: from the instance's name)")
 	f.StringVar(&user, "user", "", "the first user (default: app)")
@@ -473,7 +473,7 @@ func runDatabasesCreate(ctx context.Context, s streams, instance, projectRef, en
 	}
 	if instance == "" || engine == "" {
 		if !s.interactive {
-			return fmt.Errorf("usage: %s databases create NAME --project P --engine postgres|mariadb", brand.Slug)
+			return fmt.Errorf("usage: %s databases create NAME --project P --engine postgres|mariadb|redis", brand.Slug)
 		}
 		var fields []huh.Field
 		if instance == "" {

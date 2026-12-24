@@ -331,6 +331,11 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 				spool.Close()
 				return errors.New("Restore failed: a database record could not be saved")
 			}
+		} else if _, vector := postgresVersion(d.Version); vector && d.Engine == "postgres" {
+			if e = run(db.Name, dropVector); e != nil {
+				spool.Close()
+				return errors.New("Restore failed: the initial database could not be prepared")
+			}
 		}
 		e = s.loadSpool(ctx, d, credentials, db.Name, spool)
 		spool.Close()

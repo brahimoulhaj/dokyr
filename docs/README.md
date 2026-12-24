@@ -17,7 +17,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 - [Sign-in methods](sign-in.md): passkeys, GitHub sign-in, active sessions.
 - [Cron jobs](cron-jobs.md): scheduled commands on the host.
 - [Deploy on push](deploy-on-push.md): the deploy webhook, the GitHub App's webhook, watch paths.
-- [Databases](databases.md): PostgreSQL/MariaDB instances, Adminer, backups, retention, `${db.*}` references, API.
+- [Databases](databases.md): PostgreSQL (with pgvector), MariaDB and Redis instances, Adminer, backups, retention, `${db.*}` references, API.
 - [Monitoring](monitoring.md): host and Docker metrics, app problems on the dashboard.
 - [Backups and restore](backups.md): what to back up, the panel backup, volume backups, restoring on the same or a new server.
 - [Migrate from Dokploy](migrate-from-dokploy.md): staged same-VPS switch from Dokploy (API import, in-place volumes, Traefik-to-Caddy cutover).

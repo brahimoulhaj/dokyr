@@ -5,14 +5,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, templatesQuery, type App, type Template } from '../lib/api'
+import { engineLabel } from '../lib/databases'
 import { useT } from '../lib/i18n'
 import { FormActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout'
 import { SourceToggle, type OtherSource, type SourceForm } from './source'
 import { Button, cx, Empty, ErrorNote, Field, QueryState } from './ui'
 import { fold } from './list-controls'
 import { TemplateIcon } from './template-icon'
-
-const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mariadb: 'MariaDB' }
 
 /**
  * The new app form with a template as the source: pick one, name it, and the app is created
@@ -72,7 +71,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
     { label: t.source.source, value: template && `${t.templates.template} · ${template.name}` },
     { label: t.source.image, value: template?.image, ltr: true },
     { label: t.project.containerPort, value: template && String(template.port), ltr: true },
-    { label: t.databases.title, value: template && (template.database ? provision ? (name || template.id) + "-db" : t.connectDb.afterCreate(engineNames[template.database.engine] ?? template.database.engine) : t.newApp.none) },
+    { label: t.databases.title, value: template && (template.database ? provision ? (name || template.id) + "-db" : t.connectDb.afterCreate(engineLabel(template.database.engine)) : t.newApp.none) },
     { label: t.app.settingsSections.volumes, value: template && (template.volumes.length ? <NameList names={template.volumes.map((v) => v.target)} /> : t.newApp.none) },
     { label: t.app.environment, value: template && (template.variables.length ? <NameList names={template.variables} /> : t.newApp.none) },
     // Only for a template of several apps: the others, as they will be named.
@@ -134,7 +133,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{x.name}</span>
                         <span className="block truncate text-xs text-muted">
-                          {[categoryLabel(x.category), x.database && (engineNames[x.database.engine] ?? x.database.engine), x.services?.length && t.templates.apps(1 + x.services.length)].filter(Boolean).join(' · ')}
+                          {[categoryLabel(x.category), x.database && (engineLabel(x.database.engine)), x.services?.length && t.templates.apps(1 + x.services.length)].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                     </span>
@@ -150,7 +149,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
       {template?.database && servers.data?.enabled && <div className="space-y-3 border border-line p-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={withDatabase} onChange={e => setWithDatabase(e.target.checked)} />
-          {t.connectDb.newTitle(engineNames[template.database.engine] ?? template.database.engine)} · {name || template.id}-db
+          {t.connectDb.newTitle(engineLabel(template.database.engine))} · {name || template.id}-db
         </label>
         {provision && <ServerPicker database value={worker} onChange={setWorker} />}
       </div>}

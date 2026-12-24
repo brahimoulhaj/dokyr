@@ -48,6 +48,7 @@ func copySnapshot() map[string]any {
 		"postgres": []map[string]any{
 			{"postgresId": "pg-1", "name": "Shop DB", "appName": "shop-db-srv", "dockerImage": "postgres:16-alpine", "databaseName": "shop", "databaseUser": "postgres", "databasePassword": "s3cret"},
 			{"postgresId": "pg-2", "name": "vectors", "appName": "vec-srv", "dockerImage": "pgvector/pgvector:pg16", "databaseName": "v", "databaseUser": "v", "databasePassword": "s3cret"},
+			{"postgresId": "pg-3", "name": "maps", "appName": "maps-srv", "dockerImage": "postgis/postgis:16-3.4", "databaseName": "m", "databaseUser": "m", "databasePassword": "s3cret"},
 		},
 		"compose": []map[string]any{{"composeId": "c-1", "name": "monitoring", "appName": "monitoring-x"}},
 	})
@@ -114,6 +115,10 @@ func TestDokployCopyDatabase(t *testing.T) {
 			a := raw.(map[string]any)
 			if a["kind"] == "postgres" && a["name"] == "shop-db" {
 				found = a
+			} else if a["name"] == "vectors" {
+				if c := a["copy"].(map[string]any); c["suggested"] != "16-pgvector" || len(c["versions"].([]any)) != 3 {
+					t.Errorf("pgvector offer = %v", c)
+				}
 			} else if a["copy"] != nil {
 				t.Errorf("%v offers a copy", a["name"])
 			}
@@ -145,13 +150,107 @@ func TestDokployCopyDatabase(t *testing.T) {
 	}
 
 	for source, want := range map[string]string{
-		"dokploy:postgres:id:pg-2":     "import it as an app",
+		"dokploy:postgres:id:pg-3":     "import it as an app",
 		"dokploy:postgres:id:gone":     "no longer in Dokploy",
-		"dokploy:application:id:a-web": "only a PostgreSQL database",
+		"dokploy:application:id:a-web": "only a PostgreSQL or Redis database",
 	} {
 		in["source"], in["name"] = source, "other"
 		if out := e.must(422, "POST", endpoint+"/database", in); !strings.Contains(out["error"].(map[string]any)["message"].(string), want) {
 			t.Errorf("%s = %v, want %q", source, out, want)
 		}
+	}
+}
+
+// An app imported into one project is known from the others, and can move between them.
+func TestMoveApp(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	project := func(name string) string {
+		return e.must(201, "POST", "/api/projects", map[string]any{"name": name})["id"].(string)
+	}
+	shop, blog := project("Shop"), project("Blog")
+	source := map[string]any{"snapshot": copySnapshot(), "sources": []string{"dokploy:application:id:a-web"}}
+	first := func(project string) map[string]any {
+		t.Helper()
+		return e.must(200, "POST", "/api/projects/"+project+"/import/dokploy", source)["apps"].([]any)[0].(map[string]any)
+	}
+	created := first(shop)
+	id := created["id"].(string)
+	if created["status"] != "created" || created["project_id"] != shop {
+		t.Fatalf("import = %v", created)
+	}
+	if again := first(blog); again["status"] != "exists" || again["id"] != id || again["project_id"] != shop {
+		t.Fatalf("import into another project = %v", again)
+	}
+
+	move := "/api/apps/" + id + "/project"
+	e.must(422, "PUT", move, map[string]any{})
+	e.must(422, "PUT", move, map[string]any{"project_id": "missing"})
+	e.must(202, "POST", "/api/apps/"+id+"/deploy", nil)
+	e.deployer.Wait()
+	if a := e.must(200, "PUT", move, map[string]any{"project_id": blog}); a["project_id"] != blog || a["needs_redeploy"] != true {
+		t.Fatalf("move = %v", a)
+	}
+	e.must(202, "POST", "/api/apps/"+id+"/deploy", nil)
+	e.deployer.Wait()
+	if a := e.must(200, "GET", "/api/apps/"+id, nil); a["needs_redeploy"] != false || a["runtime_state"] != "running" {
+		t.Fatalf("deployed in its new project = %v", a)
+	}
+	if n := len(e.list("/api/projects/" + shop + "/apps")); n != 0 {
+		t.Errorf("%d apps are left in the old project", n)
+	}
+	e.must(201, "POST", "/api/projects/"+shop+"/apps", map[string]any{"name": "web", "image": "nginx:1", "port": 80})
+	e.must(409, "PUT", move, map[string]any{"project_id": shop})
+}
+
+func TestCopyAppDatabase(t *testing.T) {
+	e := newEnv(t)
+	box, err := secret.LoadOrCreate(filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := e.srv.store.UseSecrets(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	svc := database.New(ctx, e.srv.store, dokployDBHost{databaseTestHost{executortest.New()}})
+	svc.Poll = time.Millisecond
+	svc.AppContainer = e.deployer.RunningContainer
+	t.Cleanup(func() { cancel(); svc.Wait() })
+	e.srv.SetDatabases(svc)
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	app := func(name, image string) (string, map[string]any) {
+		a := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": name, "image": image, "port": 5432, "environment": map[string]string{"POSTGRES_DB": "shop"}})
+		return "/api/apps/" + a["id"].(string), a
+	}
+	web, a := app("web", "nginx:1")
+	if a["database"] != "" {
+		t.Errorf("nginx is a database: %v", a["database"])
+	}
+	e.must(422, "GET", web+"/managed-copy", nil)
+
+	pg, a := app("postgres", "pgvector/pgvector:pg16")
+	if a["database"] != "postgres" {
+		t.Errorf("database = %v", a["database"])
+	}
+	e.must(422, "GET", pg+"/managed-copy", nil) // not running
+	e.must(202, "POST", pg+"/deploy", nil)
+	e.deployer.Wait()
+	offer := e.must(200, "GET", pg+"/managed-copy", nil)
+	if offer["name"] != "main" && offer["name"] != "postgres" || offer["suggested"] != "16-pgvector" || offer["engine"] != "postgres" || offer["username"] != "app" {
+		t.Fatalf("offer = %v", offer)
+	}
+	d := e.must(202, "POST", pg+"/managed-copy", map[string]any{"name": offer["name"], "version": offer["suggested"], "database_name": offer["database_name"], "username": offer["username"]})
+	svc.Wait()
+	if d["engine"] != "postgres" || d["version"] != "16-pgvector" || d["project_id"] != pid {
+		t.Fatalf("copy = %v", d)
+	}
+	offer = e.must(200, "GET", pg+"/managed-copy", nil)
+	if copies := offer["copies"].([]any); len(copies) != 1 || copies[0].(map[string]any)["status"] != "succeeded" || copies[0].(map[string]any)["id"] != d["id"] {
+		t.Fatalf("offer after the copy = %v", offer)
+	}
+	if a := e.must(200, "GET", pg, nil); a["runtime_state"] != "running" {
+		t.Errorf("the app after the copy = %v", a["runtime_state"])
 	}
 }

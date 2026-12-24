@@ -96,7 +96,11 @@ func (s *Service) SaveBackupPolicy(ctx context.Context, p store.BackupPolicy) (s
 		return p, ErrBusy
 	}
 	defer s.release(p.InstanceID)
-	if _, e := s.st.GetDBInstance(ctx, p.InstanceID); e != nil {
+	d, e := s.st.GetDBInstance(ctx, p.InstanceID)
+	if e != nil {
+		return p, e
+	}
+	if e := sqlOnly(d); e != nil {
 		return p, e
 	}
 	names, e := s.st.DBInstanceDatabaseNames(ctx, p.InstanceID)

@@ -9,7 +9,7 @@ import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, projectsQuery, type Project } from '../lib/api'
 import { timeAgo } from '../lib/format'
-import { databasesQuery, enginesQuery, type DatabaseAccepted, type DatabaseInstance } from '../lib/databases'
+import { databasesQuery, engineLabel, enginesQuery, versionLabel, type DatabaseAccepted, type DatabaseInstance } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 
@@ -38,7 +38,6 @@ export function DatabasesPage() {
   </div>
 }
 
-const engineLabel = (e: string) => (e === 'postgres' ? 'PostgreSQL' : 'MariaDB')
 const shownStatus = (d: DatabaseInstance) => (d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status)
 const needsAttention = (d: DatabaseInstance) => ['failed', 'unavailable', 'missing', 'exited'].includes(shownStatus(d)) || d.last_backup_status === 'failed'
 
@@ -68,7 +67,7 @@ function DatabaseList({ list, projects }: { list: DatabaseInstance[]; projects: 
   return <Panel>
     <ListToolbar>
       <SearchBox label={tl.searchDatabases} value={q} onChange={setQ} />
-      <ToolbarSelect label={tl.engine} value={engine} onChange={setEngine} options={[{ value: 'all', label: tl.allEngines }, { value: 'postgres', label: 'PostgreSQL' }, { value: 'mariadb', label: 'MariaDB' }]} />
+      <ToolbarSelect label={tl.engine} value={engine} onChange={setEngine} options={[{ value: 'all', label: tl.allEngines }, ...['postgres', 'mariadb', 'redis'].map((v) => ({ value: v, label: engineLabel(v) }))]} />
       {projectIds.length > 1 && <ToolbarSelect label={tl.project} value={project} onChange={setProject}
         options={[{ value: 'all', label: tl.allProjects }, ...projectIds.map((id) => ({ value: id, label: projectName(id) }))]} />}
       <ToolbarSelect label={tl.filter} value={status} onChange={setStatus} options={['all', 'running', 'stopped', 'attention'].map((v) => ({ value: v, label: tl.dbStatus[v] }))} />
@@ -96,14 +95,14 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <DatabaseStatus value={shownStatus(d)} />
-        <span className="text-muted">{engineLabel(d.engine)} {d.version} <VpcLabel value={d.vpc} /> <DatabaseHost worker={d.worker_id} /></span>
+        <span className="text-muted">{engineLabel(d.engine)} {versionLabel(d.version)} <VpcLabel value={d.vpc} /> <DatabaseHost worker={d.worker_id} /></span>
         {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
       </span>
       <span className="min-w-0 text-xs text-muted">
-        <span className="block text-fg">{tl.dbCounts(d.database_count ?? 1, d.user_count ?? 1)}</span>
+        {d.engine !== 'redis' && <span className="block text-fg">{tl.dbCounts(d.database_count ?? 1, d.user_count ?? 1)}</span>}
         <span className="block">{tl.limits(cpu, mem)}</span>
       </span>
-      <span className="min-w-0 text-xs">
+      {d.engine !== 'redis' && <span className="min-w-0 text-xs">
         <span className="block text-muted">{tl.lastBackup}{(d.backup_policies ?? 0) > 0 && ` · ${tl.scheduled}`}</span>
         {d.last_backup_at
           ? <span className="flex items-center gap-1.5">
@@ -112,14 +111,14 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
               {failed && <span className="text-muted">{timeAgo(d.last_backup_at)}</span>}
             </span>
           : <span className="text-muted">{tl.noBackups}</span>}
-      </span>
+      </span>}
     </Link>
   </li>
 }
 
-export function DatabaseSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
-  return <label className="block space-y-1.5 text-xs text-muted"><span>{label}</span>
-    <select required className="h-9 w-full border border-line bg-bg px-3 text-sm text-fg" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>
+export function DatabaseSelect({ label, value, onChange, children, required = true }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode; required?: boolean }) {
+  return <label className="block space-y-1.5 text-xs text-muted"><span className="block">{label}</span>
+    <select required={required} className="h-9 w-full border border-line bg-bg px-3 text-sm text-fg" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>
   </label>
 }
 
@@ -164,10 +163,12 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
       <Field name="instance-name" label={t.common.name} hint={t.databases.nameHint} required autoFocus maxLength={48} pattern="[a-z][a-z0-9-]*" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="grid grid-cols-2 gap-4">
         <DatabaseSelect label={t.databases.engine} value={engine} onChange={(v) => { setEngine(v); setVersion('') }}>{engines.data?.filter((e) => !fixedEngine || e.id === fixedEngine).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</DatabaseSelect>
-        <DatabaseSelect label={t.databases.version} value={version || versions[0] || ''} onChange={setVersion}>{versions.map((v) => <option key={v} value={v}>{v}</option>)}</DatabaseSelect>
+        <DatabaseSelect label={t.databases.version} value={version || versions[0] || ''} onChange={setVersion}>{versions.map((v) => <option key={v} value={v}>{versionLabel(v)}</option>)}</DatabaseSelect>
       </div>
+      {engine === 'redis' ? <p className="text-xs leading-relaxed text-muted">{t.databases.redisHint}</p> : <>
       <Field name="database-name" label={t.databases.database} hint={t.databases.sqlHint} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={database} onChange={(e) => setDatabase(e.target.value)} />
       <Field name="database-user" label={t.databases.username} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
+      </>}
       <div className="grid grid-cols-2 gap-4">
         <Field name="cpu" label={t.databases.cpu} type="number" min={0} max={1024} step="0.1" required value={cpu} onChange={(e) => setCPU(e.target.value)} />
         <Field name="memory" label={t.databases.memory} type="number" min={0} max={1048576} required value={memory} onChange={(e) => setMemory(e.target.value)} />

@@ -207,6 +207,8 @@ export type App = {
   template: string
   /** Settings changed since the running deployment: a redeploy applies them. Only on the app's own request. */
   needs_redeploy?: boolean
+  /** The engine of a database this app runs that can be copied into Databases; '' = none. */
+  database: string
   /** Image apps only; empty for a Git app. */
   image: string
   /** Git connection used to fetch a private repository; empty = public. */

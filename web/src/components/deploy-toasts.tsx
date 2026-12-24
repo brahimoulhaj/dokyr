@@ -14,7 +14,7 @@ import { useT } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
 import { takeUpdated } from '../lib/toasts'
 import { Button } from './ui'
-import type { DatabaseOperation } from '../lib/databases'
+import { engineLabel, versionLabel, type DatabaseOperation } from '../lib/databases'
 import { agentOperationTitle, type AgentOperation } from '../lib/agents'
 import { databaseOperationActive } from '../lib/database-operations'
 import { poll } from '../lib/live'
@@ -260,7 +260,7 @@ function DatabaseOperationCard({ op, onView, onDismiss }: { op: DatabaseOperatio
   const pending = databaseOperationActive(op)
   const title = pending ? t.databases.operationRunning[op.action](op.instance_name)
     : op.status === 'succeeded' ? t.databases.operationSucceeded[op.action](op.instance_name) : `${t.databases.operationFailed} · ${op.instance_name}`
-  const sub = op.status === 'failed' ? op.error : [op.detail, `${op.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} ${op.version}`, duration(op.started_at ?? op.created_at, op.finished_at)].filter(Boolean).join(' · ')
+  const sub = op.status === 'failed' ? op.error : [op.detail, `${engineLabel(op.engine)} ${versionLabel(op.version)}`, duration(op.started_at ?? op.created_at, op.finished_at)].filter(Boolean).join(' · ')
   return <li className="pointer-events-auto flex animate-[stack-in_220ms_cubic-bezier(.2,.8,.3,1)] items-center gap-3 bg-fg py-2.5 ps-4 pe-2.5 text-bg shadow-lg shadow-black/40 motion-reduce:animate-none">
     <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">{pending
       ? <span className="size-4 animate-spin rounded-full border-2 border-bg/25 border-t-bg motion-reduce:animate-none" />
