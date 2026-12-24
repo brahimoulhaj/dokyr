@@ -19,6 +19,7 @@ import (
 // FetchOptions configures how Fetch talks to a Dokploy server.
 type FetchOptions struct {
 	ProjectIDs  []string     // optional filter by projectId or project name
+	Sources     []string     // optional filter by App.Source, see Snapshot.Only
 	InsecureTLS bool         // allow self-signed TLS certificates on local/private Dokploy
 	HTTPClient  *http.Client // optional custom client (used in tests)
 	// AllowAddr, when set, refuses each address a connection is about to be made to. It
@@ -73,6 +74,8 @@ func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snap
 	if err := c.get(ctx, "/api/project.all", nil, &projects); err != nil {
 		return Snapshot{}, fmt.Errorf("fetch Dokploy projects: %w", err)
 	}
+
+	projects = Snapshot{Projects: projects}.Only(opts.Sources).Projects
 
 	filter := map[string]bool{}
 	for _, id := range opts.ProjectIDs {

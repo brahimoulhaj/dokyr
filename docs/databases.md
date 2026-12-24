@@ -38,6 +38,17 @@ Busy or stopped instances keep their due slot for retry. The next slot and its
 backup job are saved atomically. A failed backup is shown on the policy and is
 retried at the next scheduled slot.
 
+## Copying from Dokploy
+
+`POST /api/projects/{id}/import/dokploy/database` creates an instance and fills it from a
+PostgreSQL that Dokploy runs on the same server (admins, browser session only). It takes
+`url`, `api_key`, `insecure_tls`, the `source` a dry-run import returned, `name`, `version`,
+`database_name`, `username`, `cpu_limit` and `memory_mb`, and answers `202` with the instance
+and its `create` operation. The source is dumped in full before anything loads, and the load
+is one transaction, so a failed copy leaves an empty database. An interrupted copy is not
+resumed: delete the instance and copy again. The source's password is removed from the
+operation when the copy starts. See [Migrate from Dokploy](migrate-from-dokploy.md).
+
 ## Retention
 
 Retention keeps the latest 1–365 successful backups belonging to that policy.

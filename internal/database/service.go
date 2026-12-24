@@ -78,8 +78,7 @@ func Validate(d store.DBInstance) error {
 		return fmt.Errorf("%w: database and user must start with a letter and contain up to 48 lowercase letters, digits or underscores", ErrInvalid)
 	}
 	for _, name := range []string{d.DatabaseName, d.Username} {
-		switch name {
-		case "postgres", "root", "mysql", "sys", "information_schema", "performance_schema", "template0", "template1", "public":
+		if reservedName(name) {
 			return fmt.Errorf("%w: reserved database or user name %s", ErrInvalid, name)
 		}
 	}
@@ -88,6 +87,14 @@ func Validate(d store.DBInstance) error {
 	}
 	_, err := engineDriver(d.Engine, d.Version)
 	return err
+}
+
+func reservedName(name string) bool {
+	switch name {
+	case "postgres", "root", "mysql", "sys", "information_schema", "performance_schema", "template0", "template1", "public":
+		return true
+	}
+	return false
 }
 
 func password() (string, error) {
@@ -436,8 +443,11 @@ func (s *Service) Recover(ctx context.Context) error {
 	for _, op := range ops {
 		if op.Action == "create" && op.Status == "running" {
 			// A restore into a new instance never replays over partially loaded data.
-			if p, err := s.st.DBOperationPayload(ctx, op.ID); err == nil && p["phase"] == "restoring" {
+			if p, err := s.st.DBOperationPayload(ctx, op.ID); err == nil && p["phase"] != "" {
 				reason := "Restore was interrupted. This instance may contain partial data; delete it and restore the backup again."
+				if p["phase"] == "copying" {
+					reason = "The copy was interrupted. The source is unchanged; delete this instance and copy again."
+				}
 				if err := s.st.FinishDBOperation(ctx, op.ID, reason); err != nil {
 					return err
 				}
@@ -646,30 +656,41 @@ func (s *Service) operationTimeout(op store.DBOperation) time.Duration {
 	case "backup", "restore":
 		return 6 * time.Hour
 	case "create":
-		if p, err := s.st.DBOperationPayload(s.ctx, op.ID); err == nil && p["restore_backup_id"] != "" {
+		if p, err := s.st.DBOperationPayload(s.ctx, op.ID); err == nil && (p["restore_backup_id"] != "" || p["copy_service"] != "") {
 			return 6 * time.Hour
 		}
 	}
 	return 10 * time.Minute
 }
 
-// restoreAfterCreate loads a whole-instance backup once a new instance is running.
+// restoreAfterCreate loads a whole-instance backup, or a copy of another platform's
+// database, once a new instance is running.
 // The phase is recorded first, so a restart fails the job instead of replaying it.
 func (s *Service) restoreAfterCreate(ctx context.Context, op store.DBOperation) error {
 	p, err := s.st.DBOperationPayload(ctx, op.ID)
 	if err != nil {
 		return errors.New("operation input could not be decrypted")
 	}
-	if p["restore_backup_id"] == "" {
+	source := CopySource{Service: p["copy_service"], Database: p["copy_database"], Username: p["copy_username"], Password: p["copy_password"]}
+	switch {
+	case source.Service != "":
+		// Never replayed, so the source's password is not needed again.
+		delete(p, "copy_password")
+		p["phase"] = "copying"
+	case p["restore_backup_id"] != "":
+		p["phase"] = "restoring"
+	default:
 		return nil
 	}
-	p["phase"] = "restoring"
 	if err := s.st.SetDBOperationPayload(ctx, op.ID, p); err != nil {
 		return errors.New("restore progress could not be saved")
 	}
 	d, err := s.st.GetDBInstance(ctx, op.InstanceID)
 	if err != nil {
 		return errors.New("the database record could not be read")
+	}
+	if source.Service != "" {
+		return s.copyInto(ctx, d, source)
 	}
 	return s.restoreInstance(ctx, d, p)
 }

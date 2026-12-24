@@ -48,6 +48,7 @@ import * as cli from './cli'
 import * as mcp from './mcp'
 import * as orgs from './orgs'
 import * as mail from './mail'
+import * as migrations from './migrations'
 
 type Code = 'en' | 'fr' | 'ar' | 'es'
 
@@ -64,6 +65,7 @@ const pick = (l: Code) => ({
   mcp: mcp[l] as typeof mcp.en,
   orgs: orgs[l] as typeof orgs.en,
   mail: mail[l] as typeof mail.en,
+  migrations: migrations[l] as typeof migrations.en,
   lists: lists[l] as typeof lists.en,
   command: command[l] as typeof command.en,
   servers: servers[l] as typeof servers.en,

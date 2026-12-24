@@ -287,6 +287,61 @@ func TestDokployImportMatchesBySource(t *testing.T) {
 	}
 }
 
+// An app Dokyr cannot hold is skipped with a note; the others are still imported.
+func TestDokployImportSkipsInvalidApps(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	endpoint := "/api/projects/" + pid + "/import/dokploy"
+
+	web := map[string]any{
+		"applicationId": "a-web", "name": "web", "appName": "web-srv", "sourceType": "git",
+		"customGitUrl": "https://bob:s3cret@git.example.test/acme/web.git", "customGitBranch": "main",
+		"domains": []map[string]any{{"host": "web.example.test", "https": true}},
+	}
+	snapshot := dokploySnapshot(
+		map[string]any{"projectId": "p-1", "name": "One", "applications": []map[string]any{web}},
+		dokployProject("p-2", "a-api", "api", "api.example.test"),
+	)
+
+	for _, dryRun := range []bool{true, false} {
+		out := e.must(200, "POST", endpoint, map[string]any{"snapshot": snapshot, "dry_run": dryRun, "routes": !dryRun})
+		apps := out["apps"].([]any)
+		if len(apps) != 1 || apps[0].(map[string]any)["name"] != "api" {
+			t.Fatalf("dry_run %v: apps = %v", dryRun, apps)
+		}
+		if !dryRun {
+			routes := apps[0].(map[string]any)["routes"].([]any)
+			if len(routes) != 1 || routes[0].(map[string]any)["hostname"] != "api.example.test" {
+				t.Fatalf("routes = %v", routes)
+			}
+		}
+		skipped := false
+		for _, raw := range out["notes"].([]any) {
+			n := raw.(map[string]any)
+			if strings.Contains(n["text"].(string), "s3cret") {
+				t.Fatalf("note shows the repository's password: %v", n)
+			}
+			skipped = skipped || n["app"] == "web" && n["kind"] == "skipped" && strings.Contains(n["text"].(string), "git_repository")
+		}
+		if !skipped {
+			t.Fatalf("dry_run %v: no note for the skipped app: %v", dryRun, out["notes"])
+		}
+	}
+
+	// Once corrected in Dokploy, the next import adds it.
+	web["customGitUrl"] = "https://git.example.test/acme/web.git"
+	status := map[string]any{}
+	for _, raw := range e.must(200, "POST", endpoint, map[string]any{"snapshot": snapshot})["apps"].([]any) {
+		a := raw.(map[string]any)
+		status[a["name"].(string)] = a["status"]
+	}
+	if status["web"] != "created" || status["api"] != "exists" {
+		t.Fatalf("after the correction: %v", status)
+	}
+}
+
 // However a hostname is written, a path of another team's hostname is not for the taking.
 func TestDokployImportOtherTeamsHostname(t *testing.T) {
 	e := newEnv(t)
