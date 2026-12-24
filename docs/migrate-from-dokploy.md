@@ -27,9 +27,19 @@ them, and a volume must never be used by Dokploy and Dokyr at the same time.
 | Mounts | Named Docker volumes, bind mounts and inline file mounts |
 | Domains & redirects | Routes (hostname, path, `strip_prefix`, HTTPS/HTTP) and host-level redirects (`www.example.com` → `example.com`) applied at cutover |
 
+Compose stacks are not imported. They are listed in `notes`; create each as a new app with
+its Compose file as the source.
+
 Anything Dokyr cannot represent directly (such as path-level regex redirects or private
 Git/registry credentials that Dokploy does not expose via API) is returned in the `notes`
 array.
+
+An app Dokyr cannot accept is left out, with a `skipped` note that says why; the others are
+still imported. The usual reason is its Git address: Dokyr takes `https://` addresses without
+a login or token in them, and SSH ones (`git@host:org/app.git`). Correct it in Dokploy and
+import again. A variable whose name has a dot or a dash is left out the same way, without its
+app. Settle every `skipped` note before the cutover: once Dokploy's Traefik stops, a skipped
+app's domains no longer answer.
 
 ## Before you start
 
@@ -81,6 +91,44 @@ docker network connect dokploy-network dokyr
 Recreating the panel's container, as an update or the cutover does, drops this
 connection: run the command again then.
 
+### Import from the panel, one service at a time
+
+Owners and admins can do the import on the **Migrations** page instead of with the commands
+of steps 1 and 2 below. Choose the project, enter `http://dokploy:3000` and the Dokploy API
+key, and the page lists every service with its notes. The key stays in the page, is sent
+with each request and is never stored. Open the panel over HTTPS or the SSH tunnel for this:
+over plain HTTP the key crosses the network unencrypted.
+
+- **Import** creates that one service, stopped, as the commands below do for all of them.
+- **Add domains** adds an imported app's domains. Use it at step 4 of the cutover.
+- **Copy to Databases** is for PostgreSQL. See below.
+
+### Copy a PostgreSQL database into a managed one
+
+An imported database is an app that runs on Dokploy's own volume. A copy is a new
+[managed database](databases.md) instead, with backups, users and Adminer, filled with a
+dump of Dokploy's. Dokploy's database is only read and keeps running.
+
+- The source must run on the same server, from the official `postgres` image. For another
+  image (`pgvector`, PostGIS), import the database as an app.
+- The new version is the source's or a newer one. PostgreSQL 15 and older go to 16 or newer.
+- One database is copied, the one Dokploy created. The page names any other on the server.
+- Roles, their grants, publications and subscriptions are not copied: everything belongs to
+  the new database's user. A database whose row-level security policies name other roles
+  fails to load, and stays in Dokploy as it was.
+- The dump may be at most 20 GiB, and is held compressed in the panel's temporary storage
+  while it loads.
+
+**What is written to Dokploy's database after the copy starts is not in the copy.** Make one
+early to test with. At the cutover, stop the apps that write to the database, copy again
+under another name, and use that one. Leave the source running until its copy has succeeded:
+scale it to zero only after that.
+
+The copy has its own host, user and password, so change the app's connection to
+`${db.<name>.URL}` before you deploy it. Do not import the same database as an app too. The
+commands below import everything, so use the page for the other services if you copy one. A
+rollback to Dokploy loses what was written to the copy since the cutover.
+
 ### 1. Dry-run preview
 
 Run the importer with `"dry_run": true` first. Nothing is created; review `apps` and
@@ -100,6 +148,7 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
 To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-name>"]`.
 Pass the same list in every later import call too, the one for the routes included: a call
 without it imports the missing projects.
+To import single services, pass their `source` values from the dry run as `"sources": [...]`.
 If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`. A public
 `http://` address needs it too, since it sends the API key unencrypted. Only an owner or
 admin can use a `url` inside the server's own network, such as `http://dokploy:3000`.

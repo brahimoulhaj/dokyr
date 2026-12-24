@@ -33,6 +33,8 @@ type dokployAppJSON struct {
 	Registry      string             `json:"registry,omitempty"`
 	Port          int                `json:"port"`
 	Web           bool               `json:"web"`
+	Source        string             `json:"source"`    // names this service in sources, and in a copy
+	Copy          *dokployCopyJSON   `json:"copy"`      // null when it cannot become a managed database
 	Service       string             `json:"service"`   // Dokploy's Swarm service / appName, to stop at cutover
 	Variables     []string           `json:"variables"` // names only
 	Volumes       []string           `json:"volumes"`   // Docker volumes or bind sources reused
@@ -61,6 +63,72 @@ type dokployResultJSON struct {
 	Notes    []dokploy.Note           `json:"notes"`
 }
 
+// dokploySource is where a request reads Dokploy from: a live server, or a snapshot of one.
+// The API key is used for the request only, and never stored.
+type dokploySource struct {
+	URL         string            `json:"url"`
+	APIKey      string            `json:"api_key"`
+	InsecureTLS bool              `json:"insecure_tls"`
+	Snapshot    *dokploy.Snapshot `json:"snapshot"`
+}
+
+// readDokployJSON is readJSON with room for a snapshot.
+func readDokployJSON(w http.ResponseWriter, r *http.Request, in any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDokployImport))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(in); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "the import payload must be at most 8 MiB")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "bad_request", "request body must be valid JSON")
+		return false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "bad_request", "request body must hold a single JSON object")
+		return false
+	}
+	return true
+}
+
+// dokploySnapshot reads the projects and services asked for, or answers the request with
+// why it cannot and reports false. sources are values of App.Source; none means all.
+func (s *Server) dokploySnapshot(w http.ResponseWriter, r *http.Request, in dokploySource, projectIDs, sources []string) (dokploy.Snapshot, bool) {
+	ctx := r.Context()
+	if in.Snapshot != nil {
+		return in.Snapshot.Only(sources), true
+	}
+	if strings.TrimSpace(in.URL) == "" || strings.TrimSpace(in.APIKey) == "" {
+		invalid(w, "provide either url and api_key for a live Dokploy server, or snapshot")
+		return dokploy.Snapshot{}, false
+	}
+	// The panel would make the request from inside the server's own network.
+	if u, err := url.Parse(strings.TrimSpace(in.URL)); err == nil && u.Host != "" && !s.mayReach(w, r, u.Host) {
+		return dokploy.Snapshot{}, false
+	}
+	if !in.InsecureTLS && s.sendsKeyInClear(ctx, in.URL) {
+		invalid(w, "a public http:// address would send the API key unencrypted; use https://, or set insecure_tls to accept that")
+		return dokploy.Snapshot{}, false
+	}
+	opts := dokploy.FetchOptions{ProjectIDs: projectIDs, Sources: sources, InsecureTLS: in.InsecureTLS, HTTPClient: s.dokployHTTP}
+	if !isAdmin(userFrom(ctx)) {
+		// The name may resolve to another address now than it did for mayReach.
+		opts.AllowAddr = func(a netip.Addr) error {
+			if internalAddr(a) {
+				return errors.New("refusing to connect to an address inside the server's own network")
+			}
+			return nil
+		}
+	}
+	snap, err := dokploy.Fetch(ctx, in.URL, in.APIKey, opts)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "dokploy_error", err.Error())
+		return dokploy.Snapshot{}, false
+	}
+	return snap, true
+}
+
 // handleImportDokploy pulls projects, applications, databases, mounts, ports, domains and
 // redirects from a Dokploy server (via url + api_key) or an exported JSON snapshot and
 // imports them into the target Dokyr project as stopped apps so an in-place same-VPS
@@ -70,27 +138,13 @@ type dokployResultJSON struct {
 // are created and applied to Caddy (run this step at cutover once Traefik releases 80/443).
 func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		URL         string            `json:"url"`
-		APIKey      string            `json:"api_key"`
-		InsecureTLS bool              `json:"insecure_tls"`
-		ProjectIDs  []string          `json:"project_ids"`
-		Snapshot    *dokploy.Snapshot `json:"snapshot"`
-		DryRun      bool              `json:"dry_run"`
-		Routes      bool              `json:"routes"`
+		dokploySource
+		ProjectIDs []string `json:"project_ids"`
+		Sources    []string `json:"sources"` // only these services, by the source a dry run gave them
+		DryRun     bool     `json:"dry_run"`
+		Routes     bool     `json:"routes"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDokployImport))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "the import payload must be at most 8 MiB")
-			return
-		}
-		writeError(w, http.StatusBadRequest, "bad_request", "request body must be valid JSON")
-		return
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "bad_request", "request body must hold a single JSON object")
+	if !readDokployJSON(w, r, &in) {
 		return
 	}
 
@@ -100,37 +154,9 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var snap dokploy.Snapshot
-	if in.Snapshot != nil {
-		snap = *in.Snapshot
-	} else {
-		if strings.TrimSpace(in.URL) == "" || strings.TrimSpace(in.APIKey) == "" {
-			invalid(w, "provide either url and api_key for a live Dokploy server, or snapshot")
-			return
-		}
-		// The panel would make the request from inside the server's own network.
-		if u, err := url.Parse(strings.TrimSpace(in.URL)); err == nil && u.Host != "" && !s.mayReach(w, r, u.Host) {
-			return
-		}
-		if !in.InsecureTLS && s.sendsKeyInClear(ctx, in.URL) {
-			invalid(w, "a public http:// address would send the API key unencrypted; use https://, or set insecure_tls to accept that")
-			return
-		}
-		opts := dokploy.FetchOptions{ProjectIDs: in.ProjectIDs, InsecureTLS: in.InsecureTLS, HTTPClient: s.dokployHTTP}
-		if !isAdmin(userFrom(ctx)) {
-			// The name may resolve to another address now than it did for mayReach.
-			opts.AllowAddr = func(a netip.Addr) error {
-				if internalAddr(a) {
-					return errors.New("refusing to connect to an address inside the server's own network")
-				}
-				return nil
-			}
-		}
-		snap, err = dokploy.Fetch(ctx, in.URL, in.APIKey, opts)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "dokploy_error", err.Error())
-			return
-		}
+	snap, ok := s.dokploySnapshot(w, r, in.dokploySource, in.ProjectIDs, in.Sources)
+	if !ok {
+		return
 	}
 
 	existing, err := s.store.ListApps(ctx, p.ID)
@@ -151,6 +177,12 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 	}
 	for source, appID := range imported {
 		have.Imported[source] = nameOf[appID]
+	}
+
+	databases, copied, err := s.copiedDatabases(ctx, p.ID)
+	if err != nil {
+		s.internal(w, "list copied databases", err)
+		return
 	}
 
 	result, err := dokploy.Convert(snap, in.ProjectIDs, have)
@@ -183,6 +215,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		Apps:     []dokployAppJSON{},
 		Notes:    append([]dokploy.Note{}, result.Notes...),
 	}
+	apps := make([]dokploy.App, 0, len(result.Apps)) // those out.Apps lists, in its order
 	for _, app := range result.Apps {
 		item := dokployAppJSON{
 			ProjectName:   app.ProjectName,
@@ -196,6 +229,8 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			Builder:       app.Input.Git.Builder,
 			Port:          app.Input.Port,
 			Web:           app.Web,
+			Source:        app.Source,
+			Copy:          s.dokployCopy(app, databases, copied),
 			Service:       app.Service,
 			Variables:     []string{},
 			Volumes:       []string{},
@@ -227,14 +262,15 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			item.ID, item.Status = appID, "exists"
 		} else {
 			if msg := appProblem(app.Input); msg != "" {
-				invalid(w, "app "+app.Input.Name+": "+msg)
-				return
+				out.Notes = append(out.Notes, dokploy.Note{App: app.Input.Name, Kind: "skipped", Text: "app not imported: " + msg})
+				continue
 			}
 			if !s.mayChangeApp(w, r, store.AppInput{}, app.Input) {
 				return
 			}
 		}
 		out.Apps = append(out.Apps, item)
+		apps = append(apps, app)
 	}
 
 	if in.DryRun {
@@ -242,7 +278,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for i, app := range result.Apps {
+	for i, app := range apps {
 		if out.Apps[i].Status == "exists" {
 			continue
 		}
@@ -264,7 +300,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if in.Routes {
-		for i, app := range result.Apps {
+		for i, app := range apps {
 			for _, rt := range app.Routes {
 				status, msg := s.dokployRoute(r, out.Apps[i].ID, rt)
 				out.Apps[i].Routes = append(out.Apps[i].Routes, dokployRouteJ{Hostname: rt.Hostname, Path: rt.Path, Status: status})
@@ -284,7 +320,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			out.Notes = append(out.Notes, dokploy.Note{Kind: "check", Text: "the routes are saved, but the proxy could not be updated; they apply when it is back"})
 		} else if p, ok := s.proxy.(interface{ Unserved() []string }); ok {
 			unserved := p.Unserved()
-			for i, app := range result.Apps {
+			for i, app := range apps {
 				for _, rt := range out.Apps[i].Routes {
 					if host, _ := splitAddress(rt.Hostname); rt.Status != "skipped" && slices.Contains(unserved, host) {
 						out.Notes = append(out.Notes, dokploy.Note{App: app.Input.Name, Kind: "check", Text: host + ": the route is saved but not served, because something else in the panel uses this hostname"})

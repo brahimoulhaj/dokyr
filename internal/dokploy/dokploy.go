@@ -56,6 +56,7 @@ type Project struct {
 	MariaDB      []Database    `json:"mariadb,omitempty"`
 	Mongo        []Database    `json:"mongo,omitempty"`
 	Redis        []Database    `json:"redis,omitempty"`
+	Compose      []Compose     `json:"compose,omitempty"`
 }
 
 // Environment is one Dokploy environment inside a project.
@@ -70,6 +71,14 @@ type Environment struct {
 	MariaDB       []Database    `json:"mariadb,omitempty"`
 	Mongo         []Database    `json:"mongo,omitempty"`
 	Redis         []Database    `json:"redis,omitempty"`
+	Compose       []Compose     `json:"compose,omitempty"`
+}
+
+// Compose is a Dokploy Compose stack. Stacks are only reported: they are not converted.
+type Compose struct {
+	ComposeID string `json:"composeId"`
+	Name      string `json:"name"`
+	AppName   string `json:"appName"`
 }
 
 // Application is a Dokploy application from GET /api/application.one.
@@ -239,8 +248,9 @@ type App struct {
 	Kind        string `json:"kind"` // application, postgres, mysql, mariadb, mongo, redis
 	Input       store.AppInput
 	Web         bool
-	Service     string // Dokploy's Swarm service / container appName, to stop at cutover
-	Source      string // which Dokploy resource this is, the same on every import (see sourceOf)
+	Service     string    // Dokploy's Swarm service / container appName, to stop at cutover
+	Source      string    // which Dokploy resource this is, the same on every import (see sourceOf)
+	Database    *Database // the Dokploy database it was made from; nil for an application
 	Routes      []Route
 	Redirects   []HostRedirect
 }
@@ -255,7 +265,7 @@ type Result struct {
 var (
 	appNameRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 	aliasRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	envKeyRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+	envKeyRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	nonSlugRe   = regexp.MustCompile(`[^a-z0-9-]+`)
 	multiDashRe = regexp.MustCompile(`-+`)
 	dokployRef  = regexp.MustCompile(`\$\{\{\s*(project|environment)\.([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}`)
@@ -337,9 +347,10 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 		}
 		projEnv := parseDotEnv(proj.Env)
 		envs := proj.Environments
-		if len(envs) == 0 && (len(proj.Applications) > 0 || len(proj.Postgres) > 0 || len(proj.MySQL) > 0 || len(proj.MariaDB) > 0 || len(proj.Mongo) > 0 || len(proj.Redis) > 0) {
+		if len(envs) == 0 && (len(proj.Applications) > 0 || len(proj.Postgres) > 0 || len(proj.MySQL) > 0 || len(proj.MariaDB) > 0 || len(proj.Mongo) > 0 || len(proj.Redis) > 0 || len(proj.Compose) > 0) {
 			envs = []Environment{{
 				Name:         "production",
+				Compose:      proj.Compose,
 				Applications: proj.Applications,
 				Postgres:     proj.Postgres,
 				MySQL:        proj.MySQL,
@@ -350,6 +361,9 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 		}
 		for _, env := range envs {
 			envVars := parseDotEnv(env.Env)
+			for _, c := range env.Compose {
+				note(&res.Notes, firstNonEmpty(c.Name, c.AppName, c.ComposeID), compose.Skipped, "Compose stack in project %s: not imported. Create it as a new app with its Compose file as the source.", proj.Name)
+			}
 			for _, a := range env.Applications {
 				total++
 				if total > MaxApps {
@@ -399,7 +413,7 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 			}
 		}
 	}
-	if len(res.Apps) == 0 {
+	if len(res.Apps) == 0 && len(res.Notes) == 0 {
 		return res, errors.New("no applications or databases found to import")
 	}
 	return res, nil
@@ -734,6 +748,7 @@ func convertDatabase(projectName, source string, db Database, projEnv, envVars m
 		Web:         false,
 		Service:     db.AppName,
 		Source:      source,
+		Database:    &db,
 	}, true
 }
 
@@ -863,7 +878,7 @@ func applyEnv(appName, raw string, projEnv, envVars, dst map[string]string, note
 	sort.Strings(keys)
 	for _, k := range keys {
 		if !envKeyRe.MatchString(k) {
-			note(notes, appName, compose.Skipped, "environment variable %q: not a valid variable name.", k)
+			note(notes, appName, compose.Skipped, "environment variable %q: names may only have letters, digits and underscores, and not start with a digit.", k)
 			continue
 		}
 		val := dokployRef.ReplaceAllStringFunc(parsed[k], func(match string) string {

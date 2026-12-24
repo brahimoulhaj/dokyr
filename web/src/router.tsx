@@ -24,6 +24,7 @@ import { domainViews, MailPage, mailTabs, type DomainView, type MailTab } from '
 import { StoragePage, storageTabs, type StorageTab } from './routes/storage'
 import { BackupsPage, GitPage, TokensPage } from './routes/system-pages'
 import { CronJobsPage } from './routes/cron-jobs'
+import { MigrationsPage } from './routes/migrations'
 import { CliAuthorizePage, holdCliRequest, parseCliRequest, takeCliRequest } from './routes/cli-authorize'
 import { OAuthAuthorizePage, holdOAuthRequest, parseOAuthRequest, takeOAuthRequest } from './routes/oauth-authorize'
 
@@ -240,6 +241,15 @@ const cronRoute = createRoute({
   },
   component: CronJobsPage,
 })
+const migrationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/migrations',
+  // Imported services publish ports and use existing volumes, which maintainers may not set.
+  beforeLoad: async ({ context }) => {
+    if ((await context.queryClient.ensureQueryData(meQuery))?.role === 'maintainer') throw redirect({ to: '/' })
+  },
+  component: MigrationsPage,
+})
 const tokensRoute = createRoute({ getParentRoute: () => appRoute, path: '/tokens', component: TokensPage })
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -267,7 +277,7 @@ const routeTree = rootRoute.addChildren([
   oauthAuthorizeRoute,
   onboardingRoute,
   appRoute.addChildren([overviewRoute, projectsRoute, projectRoute, newAppRoute, appPageRoute, activityRoute, registryRoute, storageRoute, mailRoute, routingRoute, domainsRoute, domainRoute,
-    builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, tokensRoute, databasesRoute, databaseRoute, agentsRoute, agentRoute]),
+    builtinRegistryRoute, settingsRoute, gitRoute, backupsRoute, cronRoute, migrationsRoute, tokensRoute, databasesRoute, databaseRoute, agentsRoute, agentRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

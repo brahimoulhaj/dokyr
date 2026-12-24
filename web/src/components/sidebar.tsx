@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-route
 import { useState, type ReactNode } from 'react'
 // Per-icon imports keep the bundle to the icons used.
 import { ClockCounterClockwise } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise'
+import { ArrowsLeftRight } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight'
 import { Timer } from '@phosphor-icons/react/dist/csr/Timer'
 import { Database } from '@phosphor-icons/react/dist/csr/Database'
 import { Robot } from '@phosphor-icons/react/dist/csr/Robot'
@@ -114,6 +115,7 @@ export function Sidebar() {
       <Group label={ts.groupSystem}>
         {can.admin && <NavItem to="/backups" icon={Vault} label={t.settingsBackup.title} />}
         {can.admin && <NavItem to="/cron" icon={Timer} label={t.cronJobs.title} />}
+        {can.admin && <NavItem to="/migrations" icon={ArrowsLeftRight} label={t.migrations.title} />}
         <NavItem to="/tokens" icon={Key} label={t.settingsTokens.title} />
         <NavItem to="/settings" icon={GearSix} label={t.common.settings} />
         {onSettings && (
@@ -151,7 +153,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/agents' | '/storage' | '/domains' | '/git' | '/backups' | '/tokens' | '/cron'
+type To = '/' | '/mail' | '/projects' | '/activity' | '/registry' | '/settings' | '/databases' | '/agents' | '/storage' | '/domains' | '/git' | '/backups' | '/tokens' | '/cron' | '/migrations'
 
 // Each item's icon is drawn outlined, and solid (fill weight) while its page is open.
 function NavItem({ to, icon: ItemIcon, label, exact, trailing }: { to: To; icon: Icon; label: string; exact?: boolean; trailing?: ReactNode }) {

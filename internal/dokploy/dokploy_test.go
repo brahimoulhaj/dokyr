@@ -337,3 +337,21 @@ func TestConvertSource(t *testing.T) {
 		}
 	}
 }
+
+// Dokyr cannot store these names: only the variable is left out, not its app.
+func TestConvertSkipsUnsupportedVariableNames(t *testing.T) {
+	snap := Snapshot{Projects: []Project{{Name: "Shop", Applications: []Application{{
+		ApplicationID: "a-1", Name: "web", SourceType: "docker", DockerImage: "nginx:1.27",
+		Env: "GOOD_1=a\nspring.profile=b\nMY-KEY=c",
+	}}}}}
+	res, err := Convert(snap, nil, Existing{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env := res.Apps[0].Input.Environment; len(env) != 1 || env["GOOD_1"] != "a" {
+		t.Fatalf("environment = %v", env)
+	}
+	if len(res.Notes) != 2 || res.Notes[0].Kind != compose.Skipped || res.Notes[1].Kind != compose.Skipped {
+		t.Fatalf("notes = %v", res.Notes)
+	}
+}
