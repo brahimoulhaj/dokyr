@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.60.0',
+    date: '2026-12-24',
+    changes: {
+      en: [
+        'Migrations: import several Dokploy services at once. Check them, press Import in the bar at the bottom, and choose the project they all go into. They arrive stopped, and Dokploy keeps running.',
+        'Migrations now hides the services already imported or copied. Clear Only not imported to see them again, for example to add their domains.',
+      ],
+      fr: [
+        'Migrations : importez plusieurs services Dokploy à la fois. Cochez-les, cliquez sur Importer dans la barre du bas et choisissez le projet qui les reçoit tous. Ils arrivent à l’arrêt, et Dokploy continue de tourner.',
+        'Migrations masque maintenant les services déjà importés ou copiés. Décochez Seulement les non importés pour les revoir, par exemple pour ajouter leurs domaines.',
+      ],
+      ar: [
+        'الترحيل: استورد عدة خدمات من Dokploy دفعة واحدة. حددها، واضغط استيراد في الشريط السفلي، واختر المشروع الذي تذهب إليه جميعًا. تصل متوقفة ويستمر Dokploy في العمل.',
+        'تُخفي صفحة الترحيل الآن الخدمات المستوردة أو المنسوخة بالفعل. ألغِ تحديد «غير المستوردة فقط» لعرضها من جديد، لإضافة نطاقاتها مثلًا.',
+      ],
+      es: [
+        'Migraciones: importa varios servicios de Dokploy a la vez. Márcalos, pulsa Importar en la barra inferior y elige el proyecto al que van todos. Llegan detenidos, y Dokploy sigue funcionando.',
+        'Migraciones oculta ahora los servicios ya importados o copiados. Desmarca Solo sin importar para volver a verlos, por ejemplo para añadir sus dominios.',
+      ],
+    },
+  },
+  {
     version: '0.59.0',
     date: '2026-12-24',
     changes: {
