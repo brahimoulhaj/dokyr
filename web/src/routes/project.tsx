@@ -9,8 +9,9 @@ import { appSource, appStatus } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { Sheet } from '../components/sheet'
 import { EnvironmentEditor } from '../components/environment'
-import { projectDatabasesQuery } from '../lib/databases'
-import { DatabaseStatus, NewDatabase } from './databases'
+import { engineLabel, projectDatabasesQuery, versionLabel } from '../lib/databases'
+import { MoveToDatabases } from '../components/database-copy'
+import { DatabaseSelect, DatabaseStatus, NewDatabase } from './databases'
 import { RoutingBoard } from '../components/routing'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
 import { poll } from '../lib/live'
@@ -99,10 +100,10 @@ export function ProjectPage() {
           <QueryState loading={databases.isPending} error={databases.error} what={t.databases.title} />
           {databases.data?.length === 0 && <Empty title={t.databases.empty}>{t.databases.emptyHint}</Empty>}
           {databases.data && databases.data.length > 0 && <ul className="divide-y divide-line">{databases.data.map((d) => <li key={d.id}>
-            <Link to="/databases/$databaseId" params={{ databaseId: d.id }} search={{ tab: 'access' }} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-raised">
+            <Link to="/databases/$databaseId" params={{ databaseId: d.id }} search={{ tab: d.engine === 'redis' ? 'overview' : 'access' }} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-raised">
               <div className="min-w-0"><span className="block break-words text-sm">{d.name}</span>
-                <span className="text-xs text-muted">{d.engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'} {d.version}</span> <VpcLabel value={d.vpc} />
-                <p className="mt-1 text-xs text-muted">{t.databases.databasesList}: <span dir="ltr" className="break-words">{d.database_names.join(', ')}</span></p>
+                <span className="text-xs text-muted">{engineLabel(d.engine)} {versionLabel(d.version)}</span> <VpcLabel value={d.vpc} />
+                {d.engine !== 'redis' && <p className="mt-1 text-xs text-muted">{t.databases.databasesList}: <span dir="ltr" className="break-words">{d.database_names.join(', ')}</span></p>}
               </div>
               <DatabaseStatus value={d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status} />
             </Link>
@@ -125,7 +126,7 @@ export function ProjectPage() {
   )
 }
 
-type BulkAction = 'deploy' | 'start' | 'stop' | 'restart' | 'delete'
+type BulkAction = 'deploy' | 'start' | 'stop' | 'restart' | 'move' | 'delete'
 
 /** The project's apps, with checkboxes to act on several at once. */
 function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; routes: Route[] }) {
@@ -143,8 +144,12 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
     restart: running,
     stop: running,
     start: chosen.filter((a) => a.current_deployment_id && a.desired_state === 'stopped'),
+    move: chosen,
     delete: chosen,
   }
+  const others = (useQuery(projectsQuery).data ?? []).filter((p) => p.id !== projectId)
+  const [destination, setDestination] = useState('')
+  const to = others.find((p) => p.id === destination) ?? others[0]
 
   /** Refreshes what the action touched, whether or not some of it failed. */
   async function refresh(name: BulkAction, list: App[]) {
@@ -152,6 +157,10 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
     for (const a of list) {
       if (name === 'delete') queryClient.removeQueries({ queryKey: appQuery(a.id).queryKey })
       else queryClient.invalidateQueries({ queryKey: appQuery(a.id).queryKey })
+    }
+    if (name === 'move') {
+      queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
+      queryClient.invalidateQueries({ queryKey: routesQuery.queryKey })
     }
     if (name === 'delete') {
       queryClient.invalidateQueries({ queryKey: projectQuery(projectId).queryKey, exact: true })
@@ -169,7 +178,9 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
   const run = useMutation({
     mutationFn: async (name: Exclude<BulkAction, 'delete'>) => {
       const list = targets[name]
-      const results = await Promise.allSettled(list.map((a) => api<unknown>(`/apps/${a.id}/${name}`, { method: 'POST' })))
+      const results = await Promise.allSettled(list.map((a) => name === 'move'
+        ? api<unknown>(`/apps/${a.id}/project`, { method: 'PUT', body: { project_id: to?.id } })
+        : api<unknown>(`/apps/${a.id}/${name}`, { method: 'POST' })))
       const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${list[i].name}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`] : []))
       await refresh(name, list)
       report(name, list.length, failed)
@@ -203,7 +214,8 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
   const act = (name: BulkAction, label: string) => (
     <button
       type="button"
-      disabled={busy || targets[name].length === 0}
+      disabled={busy || targets[name].length === 0 || (name === 'move' && !to)}
+      title={name === 'move' && !to ? t.project.moveNowhere : undefined}
       onClick={() => setAsking(name)}
       className={cx(
         'h-11 shrink-0 px-3.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-35',
@@ -251,6 +263,7 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
               {act('restart', t.app.restart)}
               {act('stop', t.app.stop)}
               {act('start', t.app.start)}
+              {act('move', t.project.bulkMove)}
               {can.remove && act('delete', t.project.bulkDelete)}
             </div>
             <button
@@ -272,8 +285,11 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
           open
           onOpenChange={(open) => { if (!open) setAsking(null) }}
           title={t.project.bulkConfirm[ask].title(targets[ask].length)}
-          message={<>{t.project.bulkConfirm[ask].hint}{names(targets[ask])}</>}
-          confirm={ask === 'deploy' ? (chosen.every((a) => a.current_deployment_id) ? t.app.redeploy : t.app.deploy) : t.app[ask]}
+          message={<>
+            {t.project.bulkConfirm[ask].hint}{names(targets[ask])}
+            {ask === 'move' && to && <span className="mt-4 block"><DatabaseSelect label={t.project.moveTo} value={to.id} onChange={setDestination}>{others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect></span>}
+          </>}
+          confirm={ask === 'deploy' ? (chosen.every((a) => a.current_deployment_id) ? t.app.redeploy : t.app.deploy) : ask === 'move' ? t.project.bulkMoveConfirm : t.app[ask]}
           tone={ask === 'stop' ? 'danger' : 'primary'}
           onConfirm={() => run.mutate(ask)}
         />
@@ -327,6 +343,8 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
         </span>
         <Badge tone={status.tone}>{status.label}</Badge>
       </Link>
+      {/* On a phone there is no room beside the name; the app's own page has it too. */}
+      <span className="hidden shrink-0 sm:block"><MoveToDatabases app={app} className="text-xs" /></span>
       <Link to="/projects/$projectId/apps/$appId" params={{ projectId: app.project_id, appId: app.id }} search={{ tab: 'terminal' }} className="shrink-0 border border-line px-2 py-1.5 text-xs text-muted hover:border-accent hover:text-accent" aria-label={`${t.terminal.title}: ${app.name}`}>
         <span aria-hidden className="me-1 font-mono">&gt;_</span>{t.terminal.title}
       </Link>

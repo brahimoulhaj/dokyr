@@ -73,6 +73,9 @@ func (s *Service) BackupAction(ctx context.Context, id, action string, input map
 	if e != nil {
 		return store.DBOperation{}, e
 	}
+	if e := sqlOnly(d); e != nil {
+		return store.DBOperation{}, e
+	}
 	if d.Status != "running" || d.DesiredState != store.StateRunning || s.Runtime(ctx, id) != "running" {
 		return store.DBOperation{}, fmt.Errorf("%w: start the instance first", ErrInvalid)
 	}

@@ -34,6 +34,7 @@ import {
 } from '../lib/api'
 import { builderLabel, SourceFields, sourceChanged, sourceForm, sourceInput, usesDockerfile } from '../components/source'
 import { DatabasePrompt } from '../components/connect-database'
+import { MoveToDatabases } from '../components/database-copy'
 import { AppMailPanel } from '../components/app-mail'
 import { rich, useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
@@ -156,6 +157,7 @@ export function AppPage() {
                 {t.app.pendingChanges}
               </span>
             )}
+            <MoveToDatabases app={a} />
             {deployed && a.desired_state === 'running' && (
               <>
                 <Button variant="ghost" disabled={busy} onClick={() => action.mutate('restart')}>

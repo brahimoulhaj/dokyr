@@ -2,8 +2,6 @@ package dokploy
 
 import (
 	"slices"
-	"strconv"
-	"strings"
 )
 
 // Only returns the snapshot with just the services named by sources (App.Source); without
@@ -56,22 +54,4 @@ func onlyDatabases(engine string, list []Database, sources []string) []Database 
 		}
 	}
 	return out
-}
-
-// PostgresMajor reads the major version from an image reference of the official PostgreSQL
-// image, 0 when its tag does not say. ok is false for any other image: a build with
-// extensions of its own (pgvector, PostGIS) is not one a managed database can replace.
-func PostgresMajor(image string) (major int, ok bool) {
-	ref, _, _ := strings.Cut(strings.TrimSpace(image), "@")
-	ref = strings.TrimPrefix(strings.TrimPrefix(ref, "docker.io/"), "library/")
-	repo, tag, _ := strings.Cut(ref, ":")
-	if repo != "postgres" {
-		return 0, false
-	}
-	digits := tag
-	if i := strings.IndexFunc(tag, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
-		digits = tag[:i]
-	}
-	major, _ = strconv.Atoi(digits)
-	return major, true
 }

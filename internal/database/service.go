@@ -51,6 +51,8 @@ type Service struct {
 	// GateImage returns the image public-port gates run (the panel's own image);
 	// nil or an error means public ports are unavailable.
 	GateImage func(context.Context) (string, error)
+	// AppContainer names the running container of an app, to copy a database out of it.
+	AppContainer func(ctx context.Context, appID string) (string, error)
 	// PublicHost is the server's address shown to clients and put in certificates.
 	PublicHost string
 	// ReservedPorts are host ports a public database port may not take.
@@ -74,10 +76,16 @@ func Validate(d store.DBInstance) error {
 	if !instanceName.MatchString(d.Name) {
 		return fmt.Errorf("%w: name must start with a letter and contain up to 48 lowercase letters, digits or hyphens", ErrInvalid)
 	}
-	if !sqlName.MatchString(d.DatabaseName) || !sqlName.MatchString(d.Username) {
+	names := []string{d.DatabaseName, d.Username}
+	if d.Engine == "redis" {
+		if d.DatabaseName != redisDatabase || d.Username != redisUser {
+			return fmt.Errorf("%w: Redis takes no database or user name", ErrInvalid)
+		}
+		names = nil
+	} else if !sqlName.MatchString(d.DatabaseName) || !sqlName.MatchString(d.Username) {
 		return fmt.Errorf("%w: database and user must start with a letter and contain up to 48 lowercase letters, digits or underscores", ErrInvalid)
 	}
-	for _, name := range []string{d.DatabaseName, d.Username} {
+	for _, name := range names {
 		if reservedName(name) {
 			return fmt.Errorf("%w: reserved database or user name %s", ErrInvalid, name)
 		}
@@ -111,6 +119,9 @@ func (s *Service) Create(ctx context.Context, in store.DBInstance) (store.DBInst
 }
 
 func (s *Service) CreateWithOperation(ctx context.Context, in store.DBInstance) (store.DBInstance, store.DBOperation, error) {
+	if in.Engine == "redis" {
+		in.DatabaseName, in.Username = redisDatabase, redisUser
+	}
 	if err := Validate(in); err != nil {
 		return store.DBInstance{}, store.DBOperation{}, err
 	}
@@ -656,7 +667,7 @@ func (s *Service) operationTimeout(op store.DBOperation) time.Duration {
 	case "backup", "restore":
 		return 6 * time.Hour
 	case "create":
-		if p, err := s.st.DBOperationPayload(s.ctx, op.ID); err == nil && (p["restore_backup_id"] != "" || p["copy_service"] != "") {
+		if p, err := s.st.DBOperationPayload(s.ctx, op.ID); err == nil && (p["restore_backup_id"] != "" || p["copy_service"] != "" || p["copy_app"] != "") {
 			return 6 * time.Hour
 		}
 	}
@@ -671,9 +682,9 @@ func (s *Service) restoreAfterCreate(ctx context.Context, op store.DBOperation) 
 	if err != nil {
 		return errors.New("operation input could not be decrypted")
 	}
-	source := CopySource{Service: p["copy_service"], Database: p["copy_database"], Username: p["copy_username"], Password: p["copy_password"]}
+	source := CopySource{Service: p["copy_service"], App: p["copy_app"], Database: p["copy_database"], Username: p["copy_username"], Password: p["copy_password"]}
 	switch {
-	case source.Service != "":
+	case source.named():
 		// Never replayed, so the source's password is not needed again.
 		delete(p, "copy_password")
 		p["phase"] = "copying"
@@ -689,7 +700,7 @@ func (s *Service) restoreAfterCreate(ctx context.Context, op store.DBOperation) 
 	if err != nil {
 		return errors.New("the database record could not be read")
 	}
-	if source.Service != "" {
+	if source.named() {
 		return s.copyInto(ctx, d, source)
 	}
 	return s.restoreInstance(ctx, d, p)

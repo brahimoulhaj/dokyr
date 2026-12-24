@@ -19,10 +19,12 @@ import (
 func GateName(id string) string { return ContainerName(id) + "-public" }
 
 func enginePort(engine string) int {
-	if engine == "postgres" {
-		return 5432
+	for _, e := range Engines() {
+		if e.ID == engine {
+			return e.Port
+		}
 	}
-	return 3306
+	return 0
 }
 
 const gateSpecLabel = "dbgate.spec"
@@ -117,6 +119,9 @@ func (s *Service) SetPublicAccess(ctx context.Context, id string, port int, allo
 		return d, err
 	}
 	if port != 0 {
+		if err := sqlOnly(d); err != nil {
+			return d, err
+		}
 		used, err := s.st.UsedPublicPorts(ctx, id)
 		if err != nil {
 			return d, err

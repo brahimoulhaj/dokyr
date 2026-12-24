@@ -33,6 +33,15 @@ The project `private_network` and `network_phase` fields and the
 `/api/projects/{id}/network` migration endpoint concern legacy workloads only.
 See [networking](architecture.md#project-boundaries).
 
+## Moving an app to another project
+
+`PUT /api/apps/{id}/project` with `{"project_id":"…"}` puts the app in another project of the
+same team. Its routes, volumes and deployments follow, and a running container is left as it
+is. The answer's `needs_redeploy` is true when the app takes values from its project
+(`${project.X}`, `${app.X}`, `${db.X}`) or is on the project's private network: both change with
+the next deployment. The API answers 409 when that project already has an app of this name, or
+while the app is being deployed.
+
 ## API version
 
 `GET /api/meta` needs no sign-in and reports, beside the release (`version`), an

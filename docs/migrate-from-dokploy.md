@@ -95,29 +95,34 @@ connection: run the command again then.
 
 Owners and admins can do the import on the **Migrations** page instead of with the commands
 of steps 1 and 2 below. Choose the project, enter `http://dokploy:3000` and the Dokploy API
-key, and the page lists every service with its notes. The key stays in the page, is sent
-with each request and is never stored. Open the panel over HTTPS or the SSH tunnel for this:
+key, and the page lists every service with its notes. The key stays in the memory of the
+browser tab, until you reload it or sign out: it is sent with each request and never stored. Open the panel over HTTPS or the SSH tunnel for this:
 over plain HTTP the key crosses the network unencrypted.
 
-- **Import** creates that one service, stopped, as the commands below do for all of them.
+- **Import** creates that one service, stopped, as the commands below do for all of them. It
+  asks which project it goes into. A service already imported into any project of the team
+  shows as imported; to change its project later, select the app in its project and use
+  **Move to project**.
 - **Add domains** adds an imported app's domains. Use it at step 4 of the cutover.
-- **Copy to Databases** is for PostgreSQL. See below.
+- **Copy to Databases** is for PostgreSQL, pgvector and Redis. See below.
 
-### Copy a PostgreSQL database into a managed one
+### Copy a PostgreSQL or Redis database into a managed one
 
 An imported database is an app that runs on Dokploy's own volume. A copy is a new
-[managed database](databases.md) instead, with backups, users and Adminer, filled with a
-dump of Dokploy's. Dokploy's database is only read and keeps running.
+[managed database](databases.md) instead, with backups, users and Adminer (PostgreSQL only),
+filled with a dump of Dokploy's. Dokploy's database is only read and keeps running.
 
-- The source must run on the same server, from the official `postgres` image. For another
-  image (`pgvector`, PostGIS), import the database as an app.
-- The new version is the source's or a newer one. PostgreSQL 15 and older go to 16 or newer.
+- The source must run on the same server, from the official `postgres`, `pgvector/pgvector` or
+  `redis` image. For another image (PostGIS, Redis Stack), import the database as an app.
+- The new version is the source's or a newer one. PostgreSQL 15 and older go to 16 or newer,
+  Redis 6 to 7 or newer. A database that uses pgvector goes to a version with pgvector.
+- All of Redis is copied, with its expiry times. The points below are about PostgreSQL.
 - One database is copied, the one Dokploy created. The page names any other on the server.
 - Roles, their grants, publications and subscriptions are not copied: everything belongs to
   the new database's user. A database whose row-level security policies name other roles
   fails to load, and stays in Dokploy as it was.
-- The dump may be at most 20 GiB, and is held compressed in the panel's temporary storage
-  while it loads.
+- The dump may be at most 20 GiB, for Redis too, and is held compressed in the panel's
+  temporary storage while it loads.
 
 **What is written to Dokploy's database after the copy starts is not in the copy.** Make one
 early to test with. At the cutover, stop the apps that write to the database, copy again
@@ -128,6 +133,9 @@ The copy has its own host, user and password, so change the app's connection to
 `${db.<name>.URL}` before you deploy it. Do not import the same database as an app too. The
 commands below import everything, so use the page for the other services if you copy one. A
 rollback to Dokploy loses what was written to the copy since the cutover.
+
+If you already imported the database as an app, use **Move to Databases** on that app: it
+makes the same copy from the running app. The app is only read, and stays until you delete it.
 
 ### 1. Dry-run preview
 

@@ -16,8 +16,11 @@ import (
 // Connection exposes only the scoped application user, never the administrator.
 func Connection(d store.DBInstance, creds map[string]string) map[string]string {
 	port, scheme := 5432, "postgresql"
-	if d.Engine == "mariadb" {
+	switch d.Engine {
+	case "mariadb":
 		port, scheme = 3306, "mysql"
+	case "redis":
+		port, scheme = 6379, "redis"
 	}
 	host := ContainerName(d.ID)
 	u := url.URL{Scheme: scheme, User: url.UserPassword(d.Username, creds["password"]), Host: net.JoinHostPort(host, strconv.Itoa(port)), Path: "/" + d.DatabaseName}

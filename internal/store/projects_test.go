@@ -243,3 +243,63 @@ func TestVolumePlacement(t *testing.T) {
 		t.Fatal("worker accepted bind mount")
 	}
 }
+
+func TestMoveApp(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	shop, _ := s.CreateProject(ctx, "Shop", "")
+	blog, _ := s.CreateProject(ctx, "Blog", "")
+	legacy, _ := s.CreateProjectWithNetwork(ctx, "Legacy", "", false)
+	old, _ := s.CreateProjectWithNetwork(ctx, "Old", "", false)
+	a, err := s.CreateApp(ctx, shop.ID, AppInput{Name: "web", Image: "nginx:1", Port: 80, ImportSource: "dokploy:application:id:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRoute(ctx, RouteInput{Hostname: "shop.example.com", Path: "/", AppID: a.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveApp(ctx, a.ID, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing project = %v", err)
+	}
+	// Never deployed: nothing runs on the old network.
+	if a, err = s.MoveApp(ctx, a.ID, blog.ID); err != nil || a.ProjectID != blog.ID || a.DeployedConfig != "" {
+		t.Fatalf("move = %+v, %v", a, err)
+	}
+	if from, _ := s.ImportedApps(ctx, shop.ID); from["dokploy:application:id:1"].ProjectID != blog.ID {
+		t.Errorf("imported apps, asked from the old project = %+v", from)
+	}
+	if ok, _ := s.HostRouted(ctx, "shop.example.com"); !ok {
+		t.Error("the route is gone")
+	}
+	if _, err := s.CreateApp(ctx, shop.ID, AppInput{Name: "web", Image: "nginx:1", Port: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveApp(ctx, a.ID, shop.ID); !errors.Is(err, ErrConflict) {
+		t.Errorf("name taken in the project = %v", err)
+	}
+
+	dep, err := s.CreateDeployment(ctx, a.ID, "manual", "nginx:1", 80, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveApp(ctx, a.ID, legacy.ID); !errors.Is(err, ErrAppBusy) {
+		t.Errorf("while deploying = %v", err)
+	}
+	if err := s.FinishDeployment(ctx, dep.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+	set := func(config string) {
+		t.Helper()
+		if err := errors.Join(s.SetAppCurrentDeployment(ctx, a.ID, dep.ID, StateRunning), s.SetAppDeployedConfig(ctx, a.ID, config)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("config")
+	if a, err = s.MoveApp(ctx, a.ID, legacy.ID); err != nil || a.DeployedConfig != movedConfig {
+		t.Errorf("off a private network = %q, %v", a.DeployedConfig, err)
+	}
+	// Both on the shared network, with no variable of the project: it works as it is.
+	set("config")
+	if a, err = s.MoveApp(ctx, a.ID, old.ID); err != nil || a.DeployedConfig != "config" {
+		t.Errorf("on the shared network = %q, %v", a.DeployedConfig, err)
+	}
+}

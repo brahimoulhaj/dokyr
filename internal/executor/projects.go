@@ -239,6 +239,17 @@ func (d *Docker) RemoveProjectNetworks(ctx context.Context, key string) error {
 		return err
 	}
 	for _, net := range nets {
+		// An app moved to another project stays on this network until its next deployment:
+		// taking the proxy off first would cut it off, and then fail to remove the network.
+		users, err := d.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: make(client.Filters).Add("network", net.id)})
+		if err != nil {
+			return err
+		}
+		for _, c := range users.Items {
+			if kind := Kind(c.Labels[d.labelKind()]); kind == KindApp || kind == KindDatabase {
+				return fmt.Errorf("network %s is still used by a workload", net.name)
+			}
+		}
 		gateways := []string{d.panel, d.proxy, d.prefix + "-adminer"}
 		for suffix := range platformServices {
 			gateways = append(gateways, d.prefix+"-"+suffix)

@@ -190,3 +190,36 @@ func openAt(t *testing.T, version int) *Store {
 	}
 	return s
 }
+
+// The engine column is replaced; the rows that hang on an instance must survive it.
+func TestRedisEngineKeepsInstances(t *testing.T) {
+	s, ctx := openAt(t, 68), context.Background()
+	for _, q := range []string{
+		`INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p1', 'shop', 'now', 'now')`,
+		`INSERT INTO db_instances (id, project_id, name, engine, version, database_name, username, credentials, status, created_at, updated_at) VALUES ('m', 'p1', 'maria', 'mariadb', '11.8', 'app', 'app', '{}', 'running', 'now', 'now'), ('p', 'p1', 'pg', 'postgres', '18', 'app', 'app', '{}', 'running', 'now', 'now')`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AddDatabaseUser(ctx, "m", "app", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"m": "mariadb", "p": "postgres"} {
+		if d, err := s.GetDBInstance(ctx, id); err != nil || d.Engine != want {
+			t.Errorf("%s = %+v, %v", id, d, err)
+		}
+	}
+	if c, err := s.DatabaseCatalog(ctx, "m"); err != nil || len(c.Users) != 1 {
+		t.Errorf("catalog = %+v, %v", c, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE db_instances SET engine = 'mongo' WHERE id = 'p'`); err == nil {
+		t.Error("an unknown engine is accepted")
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE db_instances SET engine = 'redis' WHERE id = 'p'`); err != nil {
+		t.Error(err)
+	}
+}

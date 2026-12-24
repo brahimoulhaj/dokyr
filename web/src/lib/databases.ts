@@ -1,6 +1,11 @@
 import { api } from './api'
 import { poll } from './live'
 
+const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mariadb: 'MariaDB', redis: 'Redis' }
+export const engineLabel = (engine: string) => engineNames[engine] ?? engine
+/** "18-pgvector" is PostgreSQL 18 with the pgvector extension. */
+export const versionLabel = (version: string) => version.replace('-pgvector', ' + pgvector')
+
 export type DatabaseEngine = { id: string; name: string; versions: string[]; port: number }
 export type DatabaseInstance = {
   swarm_service: boolean
@@ -34,6 +39,18 @@ export const databaseCatalogQuery = (id: string) => ({
   refetchInterval: poll(3000),
 })
 export type DatabaseAccepted = DatabaseInstance & { operation: DatabaseOperation }
+/** How a database outside the managed ones can become one of them, and the copies made of it. */
+export type DatabaseCopyOffer = {
+  engine: string; name: string
+  /** The source's major version; '' when its image does not say. */
+  version: string
+  /** The version closest to the source; '' leaves it to the server, which asks the source. */
+  suggested: string
+  versions: string[]; database_name: string; username: string
+  copies: { id: string; name: string; status: 'queued' | 'running' | 'succeeded' | 'failed' }[]
+}
+export type DatabaseCopyInput = { name: string; version: string; database_name: string; username: string; cpu_limit: number; memory_mb: number }
+export type DatabaseCopied = DatabaseAccepted & { notes: string[] }
 export const databaseOperationsQuery = {
   queryKey: ['database-operations', 'active'] as const,
   queryFn: () => api<DatabaseOperation[]>('/database-operations/active'),

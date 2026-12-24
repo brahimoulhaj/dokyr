@@ -408,6 +408,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	databases := database.New(ctx, st, ex)
 	databases.Workers = workers
+	databases.AppContainer = deployer.RunningContainer
 	if !inContainer() {
 		databases.AdminerPort = 18081
 	}

@@ -143,7 +143,7 @@ const en: Strings = {
     items: [
       { t: 'Zero‑downtime deploys', d: 'A health check passes before traffic moves.' },
       { t: 'Automatic HTTPS', d: 'Caddy issues a certificate for every domain.' },
-      { t: 'Databases', d: 'PostgreSQL and MariaDB per project, with Adminer.' },
+      { t: 'Databases', d: 'PostgreSQL with pgvector, MariaDB and Redis per project.' },
       { t: 'Backups to S3', d: 'Scheduled dumps with retention, restored to a new database.' },
       { t: 'Logs and alerts', d: 'Live logs, metrics, and alerts to Slack or email.' },
       { t: 'Registry and storage', d: 'Private images and S3 buckets on the same server.' },
@@ -263,7 +263,7 @@ const fr: Strings = {
     items: [
       { t: 'Déploiements sans coupure', d: 'Un contrôle de santé passe avant de basculer le trafic.' },
       { t: 'HTTPS automatique', d: 'Caddy émet un certificat pour chaque domaine.' },
-      { t: 'Bases de données', d: 'PostgreSQL et MariaDB par projet, avec Adminer.' },
+      { t: 'Bases de données', d: 'PostgreSQL avec pgvector, MariaDB et Redis par projet.' },
       { t: 'Sauvegardes sur S3', d: 'Dumps planifiés avec rétention, restaurés dans une nouvelle base.' },
       { t: 'Journaux et alertes', d: 'Journaux en direct, métriques, alertes vers Slack ou e-mail.' },
       { t: 'Registre et stockage', d: 'Images privées et buckets S3 sur le même serveur.' },
@@ -383,7 +383,7 @@ const es: Strings = {
     items: [
       { t: 'Despliegues sin cortes', d: 'Un chequeo de salud pasa antes de mover el tráfico.' },
       { t: 'HTTPS automático', d: 'Caddy emite un certificado para cada dominio.' },
-      { t: 'Bases de datos', d: 'PostgreSQL y MariaDB por proyecto, con Adminer.' },
+      { t: 'Bases de datos', d: 'PostgreSQL con pgvector, MariaDB y Redis por proyecto.' },
       { t: 'Copias en S3', d: 'Volcados programados con retención, restaurados en una base nueva.' },
       { t: 'Registros y alertas', d: 'Registros en vivo, métricas y alertas a Slack o correo.' },
       { t: 'Registro y almacenamiento', d: 'Imágenes privadas y buckets S3 en el mismo servidor.' },
@@ -503,7 +503,7 @@ const ar: Strings = {
     items: [
       { t: 'نشر بلا انقطاع', d: 'يجتاز فحص الصحة قبل تحويل الحركة.' },
       { t: 'HTTPS تلقائي', d: 'يصدر Caddy شهادة لكل نطاق.' },
-      { t: 'قواعد البيانات', d: 'PostgreSQL و MariaDB لكل مشروع، مع Adminer.' },
+      { t: 'قواعد البيانات', d: 'PostgreSQL مع pgvector وMariaDB وRedis لكل مشروع.' },
       { t: 'نسخ احتياطي إلى S3', d: 'نسخ مجدولة مع مدة احتفاظ، تُستعاد في قاعدة جديدة.' },
       { t: 'السجلات والتنبيهات', d: 'سجلات مباشرة ومقاييس وتنبيهات إلى Slack أو البريد.' },
       { t: 'السجل والتخزين', d: 'صور خاصة وحاويات S3 على الخادم نفسه.' },

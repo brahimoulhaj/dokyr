@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, projectsQuery, s3ConnectionsQuery } from '../lib/api'
-import { databasesQuery, type DatabaseAccepted, type DatabaseOperation } from '../lib/databases'
+import { databasesQuery, engineLabel, type DatabaseAccepted, type DatabaseOperation } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 import { DatabaseSelect } from '../routes/databases'
@@ -20,7 +20,6 @@ type OrphanBackup = {
 }
 export const orphanBackupsQuery = { queryKey: ['database-backups', 'orphaned'], queryFn: () => api<OrphanBackup[]>('/database-backups/orphaned') }
 
-const engineLabel = (engine: string) => engine === 'postgres' ? 'PostgreSQL' : 'MariaDB'
 
 /** Backups whose instance was deleted: restore them elsewhere or delete them. Hidden when there are none. */
 export function DeletedInstanceBackups() {
