@@ -43,9 +43,9 @@ const path = (projectId: string) => `/projects/${projectId}/import/dokploy`
 export const listDokploy = (projectId: string, from: DokployConnection) =>
   api<DokployResult>(path(projectId), { method: 'POST', body: { ...from, dry_run: true } })
 
-/** Imports one service, stopped. With routes, its domains are added as well. */
-export const importDokploy = (projectId: string, from: DokployConnection, source: string, routes = false) =>
-  api<DokployResult>(path(projectId), { method: 'POST', body: { ...from, sources: [source], routes } })
+/** Imports the services with these sources, stopped. With routes, their domains are added as well. */
+export const importDokploy = (projectId: string, from: DokployConnection, sources: string[], routes = false) =>
+  api<DokployResult>(path(projectId), { method: 'POST', body: { ...from, sources, routes } })
 
 export const copyDokployDatabase = (projectId: string, from: DokployConnection, copy: DatabaseCopyInput & { source: string }) =>
   api<DatabaseCopied>(`${path(projectId)}/database`, { method: 'POST', body: { ...from, ...copy } })

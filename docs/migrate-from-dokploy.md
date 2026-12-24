@@ -91,7 +91,7 @@ docker network connect dokploy-network dokyr
 Recreating the panel's container, as an update or the cutover does, drops this
 connection: run the command again then.
 
-### Import from the panel, one service at a time
+### Import from the panel, service by service
 
 Owners and admins can do the import on the **Migrations** page instead of with the commands
 of steps 1 and 2 below. Choose the project, enter `http://dokploy:3000` and the Dokploy API
@@ -103,7 +103,11 @@ over plain HTTP the key crosses the network unencrypted.
   asks which project it goes into. A service already imported into any project of the team
   shows as imported; to change its project later, select the app in its project and use
   **Move to project**.
-- **Add domains** adds an imported app's domains. Use it at step 4 of the cutover.
+- **Several at once:** check the services, then **Import** in the bar at the bottom. They all go
+  into the one project you choose. A selection is kept while you search.
+- **Only not imported** hides what is already imported or copied. Clear it to see those again.
+- **Add domains** adds an imported app's domains. Use it at step 4 of the cutover, with **Only
+  not imported** cleared.
 - **Copy to Databases** is for PostgreSQL, pgvector and Redis. See below.
 
 ### Copy a PostgreSQL or Redis database into a managed one
