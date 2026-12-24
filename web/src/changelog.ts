@@ -15,6 +15,36 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.59.0',
+    date: '2026-12-24',
+    changes: {
+      en: [
+        'Move apps to another project: select them in their project, then Move to project. Domains, volumes and deployments follow, and running apps keep running. Redeploy those that say “Changes not deployed”.',
+        'Databases now offers Redis 8 and 7, and PostgreSQL 16 to 18 with pgvector. Backups, Adminer and a public port are not available for Redis.',
+        'An app that runs PostgreSQL, pgvector or Redis has a Move to Databases button: it copies the data into a new managed database. The app is only read, and stays until you delete it.',
+        'Migrations: choose the project with each import, copy pgvector and Redis databases too, and enter the Dokploy API key only once. The key stays in the browser tab’s memory until you reload it or sign out.',
+      ],
+      fr: [
+        'Déplacez des applications vers un autre projet : sélectionnez-les dans leur projet, puis Changer de projet. Domaines, volumes et déploiements suivent, et les applications en marche continuent de tourner. Redéployez celles qui indiquent « Modifications non déployées ».',
+        'Bases de données propose maintenant Redis 8 et 7, et PostgreSQL 16 à 18 avec pgvector. Les sauvegardes, Adminer et le port public ne sont pas disponibles pour Redis.',
+        'Une application qui fait tourner PostgreSQL, pgvector ou Redis a un bouton Passer dans Bases de données : il copie les données dans une nouvelle base gérée. L’application est seulement lue, et reste là jusqu’à ce que vous la supprimiez.',
+        'Migrations : choisissez le projet à chaque import, copiez aussi les bases pgvector et Redis, et ne saisissez la clé API de Dokploy qu’une fois. Elle reste en mémoire dans l’onglet jusqu’au rechargement ou à la déconnexion.',
+      ],
+      ar: [
+        'انقل التطبيقات إلى مشروع آخر: حددها في مشروعها ثم اختر نقل إلى مشروع. تنتقل معها النطاقات ووحدات التخزين وعمليات النشر، وتستمر التطبيقات العاملة. أعد نشر التي تعرض «تغييرات غير منشورة».',
+        'تتيح قواعد البيانات الآن Redis 8 و7، وPostgreSQL من 16 إلى 18 مع pgvector. لا تتوفر لـ Redis النسخ الاحتياطية ولا Adminer ولا منفذ عام.',
+        'للتطبيق الذي يشغّل PostgreSQL أو pgvector أو Redis زر نقل إلى قواعد البيانات: ينسخ البيانات إلى قاعدة مُدارة جديدة. يُقرأ التطبيق فقط ويبقى حتى تحذفه.',
+        'الترحيل: اختر المشروع مع كل استيراد، وانسخ قواعد pgvector وRedis أيضًا، وأدخل مفتاح API الخاص بـ Dokploy مرة واحدة فقط. يبقى المفتاح في ذاكرة علامة التبويب حتى إعادة تحميلها أو تسجيل الخروج.',
+      ],
+      es: [
+        'Mueve apps a otro proyecto: selecciónalas en su proyecto y elige Mover a proyecto. Dominios, volúmenes y despliegues las acompañan, y las apps en marcha siguen funcionando. Vuelve a desplegar las que indiquen «Cambios sin desplegar».',
+        'Bases de datos ofrece ahora Redis 8 y 7, y PostgreSQL 16 a 18 con pgvector. Las copias de seguridad, Adminer y el puerto público no están disponibles para Redis.',
+        'Una app que ejecuta PostgreSQL, pgvector o Redis tiene un botón Pasar a Bases de datos: copia los datos a una nueva base gestionada. La app solo se lee, y se queda hasta que la elimines.',
+        'Migraciones: elige el proyecto en cada importación, copia también bases pgvector y Redis, e introduce la clave API de Dokploy una sola vez. La clave queda en la memoria de la pestaña hasta que la recargues o cierres sesión.',
+      ],
+    },
+  },
+  {
     version: '0.58.0',
     date: '2026-12-24',
     changes: {
