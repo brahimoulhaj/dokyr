@@ -161,6 +161,7 @@ To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-n
 Pass the same list in every later import call too, the one for the routes included: a call
 without it imports the missing projects.
 To import single services, pass their `source` values from the dry run as `"sources": [...]`.
+Leave `sources` out to import them all; an empty list is refused.
 If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`. A public
 `http://` address needs it too, since it sends the API key unencrypted. Only an owner or
 admin can use a `url` inside the server's own network, such as `http://dokploy:3000`.

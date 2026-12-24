@@ -103,23 +103,31 @@ function Services({ target }: { target: DokployTarget }) {
   // The selection outlives a search, so services can be found and checked one after another.
   const chosen = services.filter((s) => picked.has(s.source) && isPickable(s))
   const pickable = rows.filter(isPickable)
-  const pick = (sources: string[], on: boolean) => setPicked((old) => {
-    const next = new Set(old)
-    for (const source of sources) if (on) next.add(source); else next.delete(source)
-    return next
-  })
+  const pick = (sources: string[], on: boolean) => {
+    // A dialog that closed because nothing was left in it must not come back with this.
+    setAsking(false)
+    setPicked((old) => {
+      const next = new Set(old)
+      for (const source of sources) if (on) next.add(source); else next.delete(source)
+      return next
+    })
+  }
   // One request for them all, so the server gives services of the same name different ones.
   const run = useMutation({
     mutationFn: async () => {
+      // The list may have been read again while the dialog was open.
+      if (chosen.length === 0) return
       const id = toast.loading(t.bulkImporting(chosen.length))
       try {
         const result = await importDokploy(projectId, target.from, chosen.map((s) => s.source))
-        const arrived = new Set(result.apps.map((a) => a.source))
-        const failed = chosen.filter((s) => !arrived.has(s.source))
+        const apps = new Map(result.apps.map((a) => [a.source, a]))
+        // Someone may have imported it elsewhere since the list was read; it stays there.
+        const elsewhere = (s: DokployService) => { const a = apps.get(s.source); return a !== undefined && a.project_id !== projectId }
+        const failed = chosen.filter((s) => !apps.has(s.source) || elsewhere(s))
         // Those that failed stay selected.
         setPicked(new Set(failed.map((s) => s.source)))
         if (failed.length === 0) return void toast.success(t.bulkDone(chosen.length), { id })
-        toast.error(t.bulkFailed(failed.length, chosen.length), { id, description: failed.map((s) => `${s.name}: ${result.notes.find((n) => n.app === s.name && n.kind === 'skipped')?.text ?? t.notImported}`).join('\n') })
+        toast.error(t.bulkFailed(failed.length, chosen.length), { id, description: failed.map((s) => `${s.name}: ${elsewhere(s) ? t.elsewhere : result.notes.find((n) => n.app === s.name && n.kind === 'skipped')?.text ?? t.notImported}`).join('\n') })
       } catch (e) {
         toast.error(t.importFailed, { id, description: e instanceof Error ? e.message : String(e) })
       }
@@ -172,9 +180,9 @@ function Services({ target }: { target: DokployTarget }) {
       </Panel>
     )}
     <BulkBar label={t.bulkActions} count={chosen.length} busy={run.isPending} onClear={() => setPicked(new Set())}>
-      <BulkButton disabled={run.isPending} onClick={() => setAsking(true)}>{t.importApp}</BulkButton>
+      <BulkButton disabled={run.isPending || list.isFetching} onClick={() => setAsking(true)}>{t.importApp}</BulkButton>
     </BulkBar>
-    <ConfirmModal open={asking} onOpenChange={setAsking} tone="primary" title={t.bulkConfirm(chosen.length)} confirm={t.importApp} onConfirm={() => run.mutate()}
+    <ConfirmModal open={asking && chosen.length > 0} onOpenChange={setAsking} tone="primary" title={t.bulkConfirm(chosen.length)} confirm={t.importApp} onConfirm={() => run.mutate()}
       message={<>
         {chosen.some((s) => s.volumes.length > 0) ? t.bulkMessage : t.bulkMessagePlain}
         <BulkNames names={chosen.map((s) => s.name)} />

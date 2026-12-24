@@ -122,6 +122,8 @@ func TestDokployImportSeveralServices(t *testing.T) {
 	if got[api]["name"] == "api" {
 		t.Error("the imported api took the name of an app that was there")
 	}
+	// An empty selection must not fall back to every service.
+	e.must(422, "POST", "/api/projects/"+blog+"/import/dokploy", map[string]any{"snapshot": copySnapshot(), "sources": []string{}})
 	if n, m := len(e.list("/api/projects/"+shop+"/apps")), len(e.list("/api/projects/"+blog+"/apps")); n != 1 || m != 3 {
 		t.Errorf("%d and %d apps, want 1 and 3", n, m)
 	}

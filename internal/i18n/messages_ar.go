@@ -463,6 +463,7 @@ func init() {
 		"the config must be at most 4 MiB":                                                                                              "يجب ألا يتجاوز حجم الإعدادات 4 ميبيبايت",
 		"the import payload must be at most 8 MiB":                                                                                      "يجب ألا يتجاوز حجم البيانات المستوردة 8 ميبيبايت",
 		"provide either url and api_key for a live Dokploy server, or snapshot":                                                         "أدخل url وapi_key لخادم Dokploy يعمل، أو أدخل snapshot",
+		"sources is empty; name at least one service, or leave it out to import them all":                                               "قائمة sources فارغة؛ حدد خدمة واحدة على الأقل، أو احذفها لاستيراد كل الخدمات",
 		"wait for the app's deployment to finish before moving it":                                                                      "انتظر انتهاء نشر التطبيق قبل نقله",
 		"an app with this name already exists in that project":                                                                          "يوجد تطبيق بهذا الاسم في ذلك المشروع",
 		"this app does not run the official PostgreSQL, pgvector or Redis image":                                                        "لا يستخدم هذا التطبيق الصورة الرسمية لـ PostgreSQL أو pgvector أو Redis",
