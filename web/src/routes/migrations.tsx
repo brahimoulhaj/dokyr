@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { ConfirmDialog } from '../components/confirm-dialog'
+import { toast } from '@yusufceng1z/ding-react'
+import { BulkBar, BulkButton, BulkNames, SelectAll } from '../components/bulk-bar'
+import { ConfirmDialog, ConfirmModal } from '../components/confirm-dialog'
 import { DatabaseCopies, DatabaseCopyForm } from '../components/database-copy'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
 import { Sheet } from '../components/sheet'
-import { Badge, Button, CheckOption, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
+import { Badge, Button, CheckOption, Empty, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import { meQuery, projectsQuery } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { copyDokployDatabase, importDokploy, keepDokploy, keptDokploy, listDokploy, type DokployNote, type DokployService, type DokployTarget } from '../lib/migrations'
@@ -60,6 +62,11 @@ function Connect({ initial, onConnect }: { initial: DokployTarget | null; onConn
   )
 }
 
+/** Nothing is left to do for it: it is imported, or its data is in a managed database. */
+const isDone = (s: DokployService) => s.status === 'exists' || s.copy?.copies.some((c) => c.status === 'succeeded') === true
+/** Bulk import leaves out a database that was copied, or is being copied: it would run twice. */
+const isPickable = (s: DokployService) => s.status !== 'exists' && !s.copy?.copies.some((c) => c.status !== 'failed')
+
 /** The project a service goes into. */
 function ProjectSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const projects = useQuery(projectsQuery)
@@ -67,12 +74,16 @@ function ProjectSelect({ value, onChange }: { value: string; onChange: (id: stri
 }
 
 function Services({ target }: { target: DokployTarget }) {
-  const t = useT().migrations
+  const all = useT()
+  const t = all.migrations
   const qc = useQueryClient()
   // Chosen with each service; the last choice is offered for the next one.
   const [projectId, setProjectId] = useState(target.projectId)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('all')
+  const [onlyNew, setOnlyNew] = useState(true)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [asking, setAsking] = useState(false)
   const [copying, setCopying] = useState<DokployService | null>(null)
   // The key of the cache names the server, not the API key.
   const list = useQuery({
@@ -83,11 +94,49 @@ function Services({ target }: { target: DokployTarget }) {
     refetchOnWindowFocus: false,
   })
   const services = useMemo(() => list.data?.apps ?? [], [list.data])
-  const rows = useMemo(() => {
+  const matching = useMemo(() => {
     const needle = fold(q.trim())
     return services.filter((s) => (kind === 'all' || s.kind === kind) && (!needle || fold([s.name, s.service, s.project_name, ...s.domains].join(' ')).includes(needle)))
   }, [services, q, kind])
-  const pages = usePages(rows, [q, kind])
+  const rows = useMemo(() => (onlyNew ? matching.filter((s) => !isDone(s)) : matching), [matching, onlyNew])
+  const pages = usePages(rows, [q, kind, onlyNew])
+  // The selection outlives a search, so services can be found and checked one after another.
+  const chosen = services.filter((s) => picked.has(s.source) && isPickable(s))
+  const pickable = rows.filter(isPickable)
+  const pick = (sources: string[], on: boolean) => {
+    // A dialog that closed because nothing was left in it must not come back with this.
+    setAsking(false)
+    setPicked((old) => {
+      const next = new Set(old)
+      for (const source of sources) if (on) next.add(source); else next.delete(source)
+      return next
+    })
+  }
+  // One request for them all, so the server gives services of the same name different ones.
+  const run = useMutation({
+    mutationFn: async () => {
+      // The list may have been read again while the dialog was open.
+      if (chosen.length === 0) return
+      const id = toast.loading(t.bulkImporting(chosen.length))
+      try {
+        const result = await importDokploy(projectId, target.from, chosen.map((s) => s.source))
+        const apps = new Map(result.apps.map((a) => [a.source, a]))
+        // Someone may have imported it elsewhere since the list was read; it stays there.
+        const elsewhere = (s: DokployService) => { const a = apps.get(s.source); return a !== undefined && a.project_id !== projectId }
+        const failed = chosen.filter((s) => !apps.has(s.source) || elsewhere(s))
+        // Those that failed stay selected.
+        setPicked(new Set(failed.map((s) => s.source)))
+        if (failed.length === 0) return void toast.success(t.bulkDone(chosen.length), { id })
+        toast.error(t.bulkFailed(failed.length, chosen.length), { id, description: failed.map((s) => `${s.name}: ${elsewhere(s) ? t.elsewhere : result.notes.find((n) => n.app === s.name && n.kind === 'skipped')?.text ?? t.notImported}`).join('\n') })
+      } catch (e) {
+        toast.error(t.importFailed, { id, description: e instanceof Error ? e.message : String(e) })
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['dokploy'] })
+      qc.invalidateQueries({ queryKey: projectsQuery.queryKey })
+    },
+  })
   const kinds = [...new Set(services.map((s) => s.kind))]
   const names = new Set(services.map((s) => s.name))
   const others = list.data?.notes.filter((n) => !names.has(n.app)) ?? []
@@ -102,10 +151,23 @@ function Services({ target }: { target: DokployTarget }) {
           <SearchBox label={t.search} value={q} onChange={setQ} />
           {kinds.length > 1 && <ToolbarSelect label={t.type} value={kind} onChange={setKind}
             options={[{ value: 'all', label: t.allTypes }, ...kinds.map((k) => ({ value: k, label: k === 'application' ? t.application : kindNames[k] }))]} />}
+          <label className="flex h-8 cursor-pointer items-center gap-2 px-1 text-xs text-muted">
+            <input type="checkbox" className="accent-[var(--color-accent)]" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
+            {t.onlyNew}
+          </label>
         </ListToolbar>
-        {rows.length === 0 ? <Empty title={t.noMatch} /> : (
+        {pickable.length > 0 && (
+          <div className="border-b border-line px-4 py-2.5">
+            <SelectAll checked={pickable.every((s) => picked.has(s.source))} some={pickable.some((s) => picked.has(s.source))} disabled={run.isPending}
+              label={chosen.length > 0 ? all.project.selected(chosen.length) : `${all.project.selectAll} (${pickable.length})`} onChange={(on) => pick(pickable.map((s) => s.source), on)} />
+          </div>
+        )}
+        {rows.length === 0 ? (matching.length > 0
+          ? <Empty title={t.allDone}><button type="button" className="text-accent hover:underline" onClick={() => setOnlyNew(false)}>{t.showImported(matching.length)}</button></Empty>
+          : <Empty title={t.noMatch} />) : (
           <ul className="divide-y divide-line">
-            {pages.shown.map((s) => <ServiceRow key={s.source} s={s} target={target} projectId={projectId} onProject={setProjectId} notes={list.data.notes.filter((n) => n.app === s.name)} onCopy={() => setCopying(s)} />)}
+            {pages.shown.map((s) => <ServiceRow key={s.source} s={s} target={target} projectId={projectId} onProject={setProjectId}
+              picked={picked.has(s.source)} onPick={(on) => pick([s.source], on)} busy={run.isPending} notes={list.data.notes.filter((n) => n.app === s.name)} onCopy={() => setCopying(s)} />)}
           </ul>
         )}
         <Pager {...pages} />
@@ -117,6 +179,15 @@ function Services({ target }: { target: DokployTarget }) {
         <ul className="divide-y divide-line">{others.map((n) => <li key={n.app + n.text} className="px-4 py-3"><span className="text-sm" dir="ltr">{n.app}</span><Notes notes={[n]} /></li>)}</ul>
       </Panel>
     )}
+    <BulkBar label={t.bulkActions} count={chosen.length} busy={run.isPending} onClear={() => setPicked(new Set())}>
+      <BulkButton disabled={run.isPending || list.isFetching} onClick={() => setAsking(true)}>{t.importApp}</BulkButton>
+    </BulkBar>
+    <ConfirmModal open={asking && chosen.length > 0} onOpenChange={setAsking} tone="primary" title={t.bulkConfirm(chosen.length)} confirm={t.importApp} onConfirm={() => run.mutate()}
+      message={<>
+        {chosen.some((s) => s.volumes.length > 0) ? t.bulkMessage : t.bulkMessagePlain}
+        <BulkNames names={chosen.map((s) => s.name)} />
+        <span className="mt-4 block"><ProjectSelect value={projectId} onChange={setProjectId} /></span>
+      </>} />
     <Sheet open={!!copying} onOpenChange={(open) => { if (!open) setCopying(null) }} title={copying ? t.copyTitle(copying.name) : ''}>
       {copying?.copy && <DatabaseCopyForm offer={copying.copy} source={`${copying.service} · ${copying.image ?? ''}`} intro={t.copyIntro} snapshot={t.copySnapshot} next={t.copyConnection}
         project={<ProjectSelect value={projectId} onChange={setProjectId} />}
@@ -140,8 +211,15 @@ function Notes({ notes }: { notes: DokployNote[] }) {
   )
 }
 
-function ServiceRow({ s, target, projectId, onProject, notes, onCopy }: { s: DokployService; target: DokployTarget; projectId: string; onProject: (id: string) => void; notes: DokployNote[]; onCopy: () => void }) {
-  const t = useT().migrations
+function ServiceRow({ s, target, projectId, onProject, picked, onPick, busy, notes, onCopy }: {
+  s: DokployService; target: DokployTarget; projectId: string; onProject: (id: string) => void
+  picked: boolean; onPick: (on: boolean) => void
+  /** A bulk import is running. */
+  busy: boolean
+  notes: DokployNote[]; onCopy: () => void
+}) {
+  const all = useT()
+  const t = all.migrations
   const qc = useQueryClient()
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['dokploy'] })
@@ -149,7 +227,7 @@ function ServiceRow({ s, target, projectId, onProject, notes, onCopy }: { s: Dok
   }
   const run = useMutation({
     mutationFn: () => withToast(async () => {
-      const result = await importDokploy(projectId, target.from, s.source)
+      const result = await importDokploy(projectId, target.from, [s.source])
       if (result.apps.length === 0) throw new Error(result.notes.find((n) => n.kind === 'skipped')?.text ?? t.notImported)
       return result
     }, { loading: t.importing(s.name), success: t.importDone(s.name), error: t.importFailed }),
@@ -157,7 +235,7 @@ function ServiceRow({ s, target, projectId, onProject, notes, onCopy }: { s: Dok
   })
   const domains = useMutation({
     mutationFn: () => withToast(async () => {
-      const result = await importDokploy(s.project_id ?? target.projectId, target.from, s.source, true)
+      const result = await importDokploy(s.project_id ?? target.projectId, target.from, [s.source], true)
       const done = [...(result.apps[0]?.routes ?? []), ...(result.apps[0]?.redirects ?? [])].filter((r) => r.status !== 'skipped').length
       const problems = result.notes.filter((n) => n.kind === 'skipped' && s.domains.some((host) => n.text.startsWith(host)))
       if (problems.length > 0) throw new Error(problems.map((n) => n.text).join(' · '))
@@ -169,30 +247,34 @@ function ServiceRow({ s, target, projectId, onProject, notes, onCopy }: { s: Dok
   const copies = s.copy?.copies ?? []
   const importLabel = s.kind === 'application' ? t.importApp : t.importAsApp
   return (
-    <li className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-start md:justify-between md:gap-6">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm [overflow-wrap:anywhere]" dir="ltr">
-            {imported && s.id ? <Link to="/projects/$projectId/apps/$appId" params={{ projectId: s.project_id ?? target.projectId, appId: s.id }} className="text-accent hover:underline">{s.name}</Link> : s.name}
-          </span>
-          <Badge tone="muted">{s.kind === 'application' ? t.application : kindNames[s.kind]}</Badge>
-          {imported && <Badge>{t.imported}</Badge>}
-          {!imported && copies.length === 0 && <span className="text-xs text-muted">{t.fresh}</span>}
+    <li className={cx('flex gap-3 px-4 py-3', picked && isPickable(s) && 'bg-raised')}>
+      <input type="checkbox" className={cx('mt-1 shrink-0 self-start accent-[var(--color-accent)]', !isPickable(s) && 'invisible')} checked={picked && isPickable(s)}
+        disabled={busy || !isPickable(s)} onChange={(e) => onPick(e.target.checked)} aria-label={all.project.selectApp(s.name)} />
+      <div className="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm [overflow-wrap:anywhere]" dir="ltr">
+              {imported && s.id ? <Link to="/projects/$projectId/apps/$appId" params={{ projectId: s.project_id ?? target.projectId, appId: s.id }} className="text-accent hover:underline">{s.name}</Link> : s.name}
+            </span>
+            <Badge tone="muted">{s.kind === 'application' ? t.application : kindNames[s.kind]}</Badge>
+            {imported && <Badge>{t.imported}</Badge>}
+            {!imported && copies.length === 0 && <span className="text-xs text-muted">{t.fresh}</span>}
+          </div>
+          <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]">
+            {s.project_name} · <span dir="ltr">{s.git_repository ? `${s.git_repository}${s.git_branch ? ` (${s.git_branch})` : ''}` : s.image}</span>
+          </p>
+          {s.domains.length > 0 && <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]"><bdi>{s.domains.join(', ')}</bdi></p>}
+          <DatabaseCopies copies={copies} />
+          {notes.length > 0 && <Notes notes={notes} />}
         </div>
-        <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]">
-          {s.project_name} · <span dir="ltr">{s.git_repository ? `${s.git_repository}${s.git_branch ? ` (${s.git_branch})` : ''}` : s.image}</span>
-        </p>
-        {s.domains.length > 0 && <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]"><bdi>{s.domains.join(', ')}</bdi></p>}
-        <DatabaseCopies copies={copies} />
-        {notes.length > 0 && <Notes notes={notes} />}
-      </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
-        {s.copy && <Button variant={copies.length > 0 ? 'ghost' : 'primary'} onClick={onCopy}>{copies.length > 0 ? t.copyAgain : t.copy}</Button>}
-        {!imported && <ConfirmDialog tone="primary" label={importLabel} title={t.importConfirm(s.name)}
-          message={<>{s.volumes.length > 0 ? t.importMessage : t.importMessagePlain}<span className="mt-4 block"><ProjectSelect value={projectId} onChange={onProject} /></span></>}
-          confirm={importLabel} pending={run.isPending} onConfirm={() => run.mutate()} />}
-        {imported && s.domains.length > 0 && <ConfirmDialog tone="primary" label={t.domains} title={t.domainsConfirm(s.name)} message={t.domainsMessage(s.domains.join(', '))}
-          confirm={t.domains} pending={domains.isPending} onConfirm={() => domains.mutate()} />}
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {s.copy && <Button variant={copies.length > 0 ? 'ghost' : 'primary'} onClick={onCopy}>{copies.length > 0 ? t.copyAgain : t.copy}</Button>}
+          {!imported && <ConfirmDialog tone="primary" label={importLabel} title={t.importConfirm(s.name)}
+            message={<>{s.volumes.length > 0 ? t.importMessage : t.importMessagePlain}<span className="mt-4 block"><ProjectSelect value={projectId} onChange={onProject} /></span></>}
+            confirm={importLabel} disabled={busy} pending={run.isPending} onConfirm={() => run.mutate()} />}
+          {imported && s.domains.length > 0 && <ConfirmDialog tone="primary" label={t.domains} title={t.domainsConfirm(s.name)} message={t.domainsMessage(s.domains.join(', '))}
+            confirm={t.domains} pending={domains.isPending} onConfirm={() => domains.mutate()} />}
+        </div>
       </div>
     </li>
   )

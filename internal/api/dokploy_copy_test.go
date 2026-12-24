@@ -89,6 +89,46 @@ func TestDokployImportOneService(t *testing.T) {
 	e.must(422, "POST", endpoint, map[string]any{"snapshot": copySnapshot(), "sources": []string{"dokploy:application:id:gone"}})
 }
 
+// Several in one request go into the one project, the others stay out, and one that is
+// already in another project is neither moved nor made twice.
+func TestDokployImportSeveralServices(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	project := func(name string) string {
+		return e.must(201, "POST", "/api/projects", map[string]any{"name": name})["id"].(string)
+	}
+	shop, blog := project("Shop"), project("Blog")
+	e.must(201, "POST", "/api/projects/"+blog+"/apps", map[string]any{"name": "api", "image": "nginx:1", "port": 80})
+	run := func(project string, sources ...string) map[string]map[string]any {
+		t.Helper()
+		out := map[string]map[string]any{}
+		for _, raw := range e.must(200, "POST", "/api/projects/"+project+"/import/dokploy", map[string]any{"snapshot": copySnapshot(), "sources": sources})["apps"].([]any) {
+			a := raw.(map[string]any)
+			out[a["source"].(string)] = a
+		}
+		return out
+	}
+	const web, api, maps = "dokploy:application:id:a-web", "dokploy:application:id:a-api", "dokploy:postgres:id:pg-3"
+	run(shop, web)
+	got := run(blog, web, api, maps)
+	if len(got) != 3 || got[web]["status"] != "exists" || got[web]["project_id"] != shop {
+		t.Fatalf("import of three = %v", got)
+	}
+	for _, source := range []string{api, maps} {
+		if got[source]["status"] != "created" || got[source]["project_id"] != blog {
+			t.Errorf("%s = %v", source, got[source])
+		}
+	}
+	if got[api]["name"] == "api" {
+		t.Error("the imported api took the name of an app that was there")
+	}
+	// An empty selection must not fall back to every service.
+	e.must(422, "POST", "/api/projects/"+blog+"/import/dokploy", map[string]any{"snapshot": copySnapshot(), "sources": []string{}})
+	if n, m := len(e.list("/api/projects/"+shop+"/apps")), len(e.list("/api/projects/"+blog+"/apps")); n != 1 || m != 3 {
+		t.Errorf("%d and %d apps, want 1 and 3", n, m)
+	}
+}
+
 func TestDokployCopyDatabase(t *testing.T) {
 	e := newEnv(t)
 	e.srv.authRate.max = 1000

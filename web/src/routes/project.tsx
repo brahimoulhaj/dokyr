@@ -18,7 +18,7 @@ import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
 import { confirmWithPasskey, ownPasskeyQuery } from '../lib/passkeys'
 import { toast } from '@yusufceng1z/ding-react'
-import { X } from '@phosphor-icons/react'
+import { BulkBar, BulkButton, BulkNames, SelectAll } from '../components/bulk-bar'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { PasswordConfirmDialog } from '../components/password-confirm-dialog'
 
@@ -206,79 +206,35 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
     })
   const all = chosen.length === apps.length
   const busy = run.isPending
-  const names = (list: App[]) => (
-    <span dir="ltr" className="mt-3 block max-h-40 overflow-y-auto border-s-2 border-line-strong ps-3 text-fg">
-      {list.map((a) => <span key={a.id} className="block truncate">{a.name}</span>)}
-    </span>
-  )
+  const names = (list: App[]) => <BulkNames names={list.map((a) => a.name)} />
   const act = (name: BulkAction, label: string) => (
-    <button
-      type="button"
-      disabled={busy || targets[name].length === 0 || (name === 'move' && !to)}
-      title={name === 'move' && !to ? t.project.moveNowhere : undefined}
-      onClick={() => setAsking(name)}
-      className={cx(
-        'h-11 shrink-0 px-3.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-35',
-        name === 'delete' ? 'text-danger enabled:hover:bg-danger enabled:hover:text-bg' : 'text-muted enabled:hover:bg-raised enabled:hover:text-fg',
-      )}
-    >
+    <BulkButton danger={name === 'delete'} disabled={busy || targets[name].length === 0 || (name === 'move' && !to)}
+      title={name === 'move' && !to ? t.project.moveNowhere : undefined} onClick={() => setAsking(name)}>
       {label}
-    </button>
+    </BulkButton>
   )
   const ask = asking && asking !== 'delete' ? asking : null
 
   return (
     <>
-      <label className="flex cursor-pointer items-center gap-3 border-b border-line px-4 py-2.5 text-xs text-muted">
-        <input
-          type="checkbox"
-          className="accent-[var(--color-accent)]"
-          checked={all}
-          ref={(el) => {
-            if (el) el.indeterminate = chosen.length > 0 && !all
-          }}
-          onChange={(e) => setPicked(new Set(e.target.checked ? apps.map((a) => a.id) : []))}
-        />
-        {chosen.length > 0 ? t.project.selected(chosen.length) : t.project.selectAll}
-      </label>
+      <div className="border-b border-line px-4 py-2.5">
+        <SelectAll checked={all} some={chosen.length > 0} label={chosen.length > 0 ? t.project.selected(chosen.length) : t.project.selectAll}
+          onChange={(on) => setPicked(new Set(on ? apps.map((a) => a.id) : []))} />
+      </div>
       <ul className="divide-y divide-line">
         {apps.map((a) => (
           <AppRow servers={servers.error ? undefined : servers.data} key={a.id} app={a} routes={routes.filter((r) => r.app_id === a.id)} picked={picked.has(a.id)} onPick={(on) => toggle(a.id, on)} />
         ))}
       </ul>
 
-      {chosen.length > 0 && (
-        <div className="bulk-bar pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-          <div
-            role="toolbar"
-            aria-label={t.project.bulkActions}
-            className="pointer-events-auto flex max-w-full animate-[stack-in_220ms_cubic-bezier(.2,.8,.3,1)] items-stretch border border-line-strong bg-surface shadow-[5px_5px_0_0_rgb(0_0_0/0.3)] motion-reduce:animate-none"
-          >
-            <span className="flex shrink-0 items-center gap-2.5 bg-accent ps-3 pe-3.5 text-accent-fg" aria-live="polite">
-              <span className="font-pixel text-base leading-none tabular-nums">{String(chosen.length).padStart(2, '0')}</span>
-              <span className="font-pixel text-[10px] uppercase leading-none">{busy ? t.common.working : t.project.selectedLabel}</span>
-            </span>
-            <div className="flex min-w-0 items-stretch divide-x divide-line overflow-x-auto">
-              {act('deploy', chosen.every((a) => a.current_deployment_id) ? t.app.redeploy : t.app.deploy)}
-              {act('restart', t.app.restart)}
-              {act('stop', t.app.stop)}
-              {act('start', t.app.start)}
-              {act('move', t.project.bulkMove)}
-              {can.remove && act('delete', t.project.bulkDelete)}
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setPicked(new Set())}
-              aria-label={t.project.clearSelection}
-              title={t.project.clearSelection}
-              className="flex w-11 shrink-0 items-center justify-center border-s border-line-strong text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-35"
-            >
-              <X size={15} aria-hidden />
-            </button>
-          </div>
-        </div>
-      )}
+      <BulkBar label={t.project.bulkActions} count={chosen.length} busy={busy} onClear={() => setPicked(new Set())}>
+        {act('deploy', chosen.every((a) => a.current_deployment_id) ? t.app.redeploy : t.app.deploy)}
+        {act('restart', t.app.restart)}
+        {act('stop', t.app.stop)}
+        {act('start', t.app.start)}
+        {act('move', t.project.bulkMove)}
+        {can.remove && act('delete', t.project.bulkDelete)}
+      </BulkBar>
 
       {ask && (
         <ConfirmModal

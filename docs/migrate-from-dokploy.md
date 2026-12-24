@@ -91,7 +91,7 @@ docker network connect dokploy-network dokyr
 Recreating the panel's container, as an update or the cutover does, drops this
 connection: run the command again then.
 
-### Import from the panel, one service at a time
+### Import from the panel, service by service
 
 Owners and admins can do the import on the **Migrations** page instead of with the commands
 of steps 1 and 2 below. Choose the project, enter `http://dokploy:3000` and the Dokploy API
@@ -103,7 +103,11 @@ over plain HTTP the key crosses the network unencrypted.
   asks which project it goes into. A service already imported into any project of the team
   shows as imported; to change its project later, select the app in its project and use
   **Move to project**.
-- **Add domains** adds an imported app's domains. Use it at step 4 of the cutover.
+- **Several at once:** check the services, then **Import** in the bar at the bottom. They all go
+  into the one project you choose. A selection is kept while you search.
+- **Only not imported** hides what is already imported or copied. Clear it to see those again.
+- **Add domains** adds an imported app's domains. Use it at step 4 of the cutover, with **Only
+  not imported** cleared.
 - **Copy to Databases** is for PostgreSQL, pgvector and Redis. See below.
 
 ### Copy a PostgreSQL or Redis database into a managed one
@@ -157,6 +161,7 @@ To import only specific Dokploy projects, pass `"project_ids": ["<projectId-or-n
 Pass the same list in every later import call too, the one for the routes included: a call
 without it imports the missing projects.
 To import single services, pass their `source` values from the dry run as `"sources": [...]`.
+Leave `sources` out to import them all; an empty list is refused.
 If Dokploy is behind a self-signed HTTPS certificate, add `"insecure_tls": true`. A public
 `http://` address needs it too, since it sends the API key unencrypted. Only an owner or
 admin can use a `url` inside the server's own network, such as `http://dokploy:3000`.

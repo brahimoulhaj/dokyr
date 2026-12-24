@@ -148,6 +148,11 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 	if !readDokployJSON(w, r, &in) {
 		return
 	}
+	// Left out means every service; an empty list is a selection that came out empty.
+	if in.Sources != nil && len(in.Sources) == 0 {
+		invalid(w, "sources is empty; name at least one service, or leave it out to import them all")
+		return
+	}
 
 	ctx := r.Context()
 	p, err := s.store.GetProject(ctx, r.PathValue("id"))

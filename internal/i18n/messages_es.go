@@ -463,6 +463,7 @@ func init() {
 		"the config must be at most 4 MiB":                                                                                              "la configuración debe ocupar como máximo 4 MiB",
 		"the import payload must be at most 8 MiB":                                                                                      "los datos que se importan deben ocupar como máximo 8 MiB",
 		"provide either url and api_key for a live Dokploy server, or snapshot":                                                         "indica url y api_key para un servidor Dokploy en línea, o bien snapshot",
+		"sources is empty; name at least one service, or leave it out to import them all":                                               "sources está vacío; indica al menos un servicio, u omítelo para importarlos todos",
 		"wait for the app's deployment to finish before moving it":                                                                      "espera a que termine el despliegue de la app antes de moverla",
 		"an app with this name already exists in that project":                                                                          "ya existe una app con este nombre en ese proyecto",
 		"this app does not run the official PostgreSQL, pgvector or Redis image":                                                        "esta app no usa la imagen oficial de PostgreSQL, pgvector o Redis",
