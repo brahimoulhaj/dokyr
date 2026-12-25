@@ -18,7 +18,7 @@ func (s Snapshot) Only(sources []string) Snapshot {
 		p.MariaDB = onlyDatabases("mariadb", p.MariaDB, sources)
 		p.Mongo = onlyDatabases("mongo", p.Mongo, sources)
 		p.Redis = onlyDatabases("redis", p.Redis, sources)
-		p.Compose = nil
+		p.Compose = onlyStacks(p.Compose, sources)
 		envs := make([]Environment, 0, len(p.Environments))
 		for _, e := range p.Environments {
 			e.Applications = onlyApplications(e.Applications, sources)
@@ -27,7 +27,7 @@ func (s Snapshot) Only(sources []string) Snapshot {
 			e.MariaDB = onlyDatabases("mariadb", e.MariaDB, sources)
 			e.Mongo = onlyDatabases("mongo", e.Mongo, sources)
 			e.Redis = onlyDatabases("redis", e.Redis, sources)
-			e.Compose = nil
+			e.Compose = onlyStacks(e.Compose, sources)
 			envs = append(envs, e)
 		}
 		p.Environments = envs

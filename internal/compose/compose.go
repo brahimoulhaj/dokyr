@@ -25,6 +25,12 @@ type Result struct {
 	// NoPort names the apps whose service declares no port: a database, a worker. Their
 	// port is a placeholder nothing should connect to until a route needs one.
 	NoPort map[string]bool
+	// Services names, for each of Apps, the service it was made from.
+	Services []string
+	// For a stack, by service: the container_name it has, and whether it is on
+	// Stack.Network, where apps outside the stack reach it.
+	Containers map[string]string
+	Shared     map[string]bool
 }
 
 // Note kinds.
@@ -56,7 +62,10 @@ var (
 
 // Convert reads a Compose file. The error is for a file nothing can be made from: not
 // YAML, no services, a service built from source. Smaller losses are Notes.
-func Convert(file []byte) (Result, error) {
+func Convert(file []byte) (Result, error) { return convert(file, nil) }
+
+// convert reads a Compose file: a pasted one, or that of a stack.
+func convert(file []byte, stack *Stack) (Result, error) {
 	var doc struct {
 		Services yaml.Node            `yaml:"services"`
 		Volumes  map[string]yaml.Node `yaml:"volumes"`
@@ -76,13 +85,27 @@ func Convert(file []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	c := &converter{suffix: suffix, external: map[string]string{}, names: map[string]string{}, noPort: map[string]bool{}}
+	c := &converter{stack: stack, suffix: suffix, external: map[string]string{}, names: map[string]string{}, noPort: map[string]bool{}}
 	for name, v := range doc.Volumes {
 		var def struct {
 			Name     string    `yaml:"name"`
 			External yaml.Node `yaml:"external"`
 		}
-		if v.Decode(&def) == nil && def.External.Kind != 0 && def.External.Value != "false" {
+		if stack != nil {
+			e := &expander{vars: stack.Vars, left: maxNodes, missing: func(string) {}}
+			full, err := e.node(&v)
+			if err != nil {
+				return Result{}, err
+			}
+			v = *full
+		}
+		if v.Decode(&def) != nil {
+			continue
+		}
+		if stack != nil && def.Name != "" {
+			c.external[name] = def.Name
+		}
+		if def.External.Kind != 0 && def.External.Value != "false" {
 			c.external[name] = name
 			if def.Name != "" {
 				c.external[name] = def.Name
@@ -95,12 +118,20 @@ func Convert(file []byte) (Result, error) {
 	// Names first: a service's variables may point at any other service.
 	type service struct {
 		name string
+		node *yaml.Node
 		keys map[string]yaml.Node
 	}
 	var services []service
 	for i := 0; i+1 < len(doc.Services.Content); i += 2 {
 		raw := doc.Services.Content[i].Value
 		name := strings.NewReplacer("_", "-", ".", "-").Replace(strings.ToLower(raw))
+		if stack != nil {
+			if _, dup := c.names[raw]; !dup {
+				c.names[raw] = stack.Name(raw, len(doc.Services.Content) == 2)
+				services = append(services, service{name: raw, node: doc.Services.Content[i+1]})
+			}
+			continue
+		}
 		if !appName.MatchString(name) {
 			return Result{}, fmt.Errorf("service %s: the name must be 1 to 40 letters, digits or dashes", raw)
 		}
@@ -117,21 +148,45 @@ func Convert(file []byte) (Result, error) {
 			return Result{}, fmt.Errorf("service %s is not a mapping", raw)
 		}
 		c.names[raw] = name
-		services = append(services, service{raw, keys})
+		services = append(services, service{name: raw, keys: keys})
 	}
-	var out Result
+	out := Result{Containers: map[string]string{}, Shared: map[string]bool{}}
 	for _, s := range services {
+		if stack != nil {
+			app := c.names[s.name]
+			full, err := c.expand(app, s.node)
+			if err == nil {
+				err = full.Decode(&s.keys)
+			}
+			if err != nil || len(s.keys) == 0 {
+				c.note(app, Skipped, "service %s could not be read.", s.name)
+				continue
+			}
+			c.routers(app, s.node)
+			c.written = written(s.node)
+		}
 		app, err := c.service(s.name, s.keys)
 		if err != nil {
-			return Result{}, err
+			if stack == nil {
+				return Result{}, err
+			}
+			c.note(c.names[s.name], Skipped, "%s", err)
+			continue
 		}
 		out.Apps = append(out.Apps, app)
+		out.Services = append(out.Services, s.name)
+		if stack != nil {
+			out.Containers[s.name] = s.keys["container_name"].Value
+			out.Shared[s.name] = onNetwork(s.keys["networks"], stack.Network)
+		}
 	}
 	out.Notes, out.NoPort = c.notes, c.noPort
 	return out, nil
 }
 
 type converter struct {
+	stack    *Stack            // nil for a pasted file
+	written  string            // the command of the service being converted, as in the file
 	suffix   string            // shared by the volumes of one import, so services keep sharing them
 	external map[string]string // external volumes: used under their own name
 	names    map[string]string // service name → app name
@@ -147,10 +202,17 @@ func (c *converter) service(raw string, keys map[string]yaml.Node) (store.AppInp
 	name := c.names[raw]
 	in := store.AppInput{Name: name, SourceType: store.SourceImage, Environment: map[string]string{}, Mounts: []store.AppMount{}}
 	if _, ok := keys["build"]; ok {
-		if _, hasImage := keys["image"]; !hasImage {
+		_, hasImage := keys["image"]
+		if c.stack != nil {
+			if !hasImage {
+				keys["image"] = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: c.stack.Project + "-" + raw}
+			}
+			c.note(name, Check, "built from source in the stack. It uses the image built last on this server, and is not built again.")
+		} else if !hasImage {
 			return in, fmt.Errorf("service %s is built from source: create it as a Git app, or give it an image", raw)
+		} else {
+			c.note(name, Skipped, "build. The image is pulled instead.")
 		}
-		c.note(name, Skipped, "build. The image is pulled instead.")
 	}
 	var image string
 	if n, ok := keys["image"]; !ok || n.Decode(&image) != nil || strings.TrimSpace(image) == "" {
@@ -159,19 +221,31 @@ func (c *converter) service(raw string, keys map[string]yaml.Node) (store.AppInp
 	in.Image = c.interpolate(name, "image", strings.TrimSpace(image))
 
 	in.Port = c.port(name, keys)
+	if c.stack != nil {
+		c.publish(name, keys, &in)
+		c.envFiles(name, keys, in.Environment)
+	}
 	if err := c.environment(name, keys, in.Environment); err != nil {
 		return in, fmt.Errorf("service %s: %w", raw, err)
 	}
 	if err := c.volumes(name, keys, &in); err != nil {
 		return in, fmt.Errorf("service %s: %w", raw, err)
 	}
-	c.command(name, keys, &in)
+	if c.stack != nil {
+		c.stackCommand(name, keys, c.written, &in)
+	} else {
+		c.command(name, keys, &in)
+	}
 	c.limits(name, keys, &in)
 
 	var skipped []string
 	for key := range keys {
 		switch key {
 		case "image", "build", "ports", "expose", "environment", "volumes", "command", "deploy", "mem_limit", "cpus":
+		case "env_file", "entrypoint":
+			if c.stack == nil {
+				skipped = append(skipped, key)
+			}
 		default:
 			if !silent[key] {
 				skipped = append(skipped, key)
@@ -229,6 +303,13 @@ func (c *converter) environment(name string, keys map[string]yaml.Node, env map[
 	}
 	set := func(key string, value *string) {
 		key = strings.TrimSpace(key)
+		if value == nil && c.stack != nil {
+			// Taken from where the stack was started, and unset when it is not there.
+			if v, ok := c.stack.Vars[key]; ok {
+				env[key] = c.hosts(name, key, v)
+			}
+			return
+		}
 		if value == nil {
 			c.note(name, Skipped, "%s has no value in the file. Set it in the app.", key)
 			return
@@ -263,8 +344,8 @@ func (c *converter) environment(name string, keys map[string]yaml.Node, env map[
 // interpolate applies Compose's ${VAR:-default}: there is no shell here, so a variable is
 // its default, or empty with a note.
 func (c *converter) interpolate(service, where, value string) string {
-	if !strings.Contains(value, "$") {
-		return value
+	if c.stack != nil || !strings.Contains(value, "$") {
+		return value // a stack's variables are filled in already
 	}
 	value = strings.ReplaceAll(value, "$$", "\x00")
 	value = interpolation.ReplaceAllStringFunc(value, func(ref string) string {
@@ -281,6 +362,9 @@ func (c *converter) interpolate(service, where, value string) string {
 // hosts points a variable that names another service (db, db:3306, mysql://user@db/app) at
 // that app's internal hostname: service names mean nothing outside Compose.
 func (c *converter) hosts(service, key, value string) string {
+	if c.stack != nil {
+		return c.stackHosts(service, key, value)
+	}
 	for raw, app := range c.names {
 		re := regexp.MustCompile(`(^|[/@,;=\s])` + regexp.QuoteMeta(raw) + `($|[:/,;\s])`)
 		replaced := value
@@ -336,6 +420,12 @@ func (c *converter) volumes(name string, keys map[string]yaml.Node, in *store.Ap
 		}
 		target = path.Clean(target)
 		m := store.AppMount{Target: target, ReadOnly: readOnly}
+		if c.stack != nil {
+			if c.stackMount(name, source, &m) {
+				in.Mounts = append(in.Mounts, m)
+			}
+			continue
+		}
 		switch {
 		case source == "":
 			m.Type, m.Source = "volume", fmt.Sprintf("%s-%s-%d", name, c.suffix, len(in.Mounts))
@@ -366,18 +456,7 @@ func (c *converter) command(name string, keys map[string]yaml.Node, in *store.Ap
 	if !ok || n.Tag == "!!null" {
 		return
 	}
-	var command string
-	switch n.Kind {
-	case yaml.ScalarNode:
-		command = n.Value
-	case yaml.SequenceNode:
-		words := make([]string, 0, len(n.Content))
-		for _, w := range n.Content {
-			words = append(words, quote(w.Value))
-		}
-		command = strings.Join(words, " ")
-	}
-	command = strings.TrimSpace(command)
+	command := words(n)
 	if command == "" {
 		return
 	}

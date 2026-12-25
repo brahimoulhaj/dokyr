@@ -23,7 +23,7 @@ type dokployAppJSON struct {
 	ID            string             `json:"id,omitempty"`
 	ProjectID     string             `json:"project_id,omitempty"` // of this panel, once imported
 	ProjectName   string             `json:"project_name"`
-	Kind          string             `json:"kind"` // application, postgres, mysql, mariadb, mongo, redis
+	Kind          string             `json:"kind"` // application, compose, postgres, mysql, mariadb, mongo, redis
 	Name          string             `json:"name"`
 	Status        string             `json:"status"` // new (dry run), created, or exists
 	SourceType    string             `json:"source_type"`
@@ -36,7 +36,7 @@ type dokployAppJSON struct {
 	Web           bool               `json:"web"`
 	Source        string             `json:"source"`    // names this service in sources, and in a copy
 	Copy          *databaseCopyJSON  `json:"copy"`      // null when it cannot become a managed database
-	Service       string             `json:"service"`   // Dokploy's Swarm service / appName, to stop at cutover
+	Service       string             `json:"service"`   // what to stop at cutover: Dokploy's Swarm service, or the Compose project
 	Variables     []string           `json:"variables"` // names only
 	Volumes       []string           `json:"volumes"`   // Docker volumes or bind sources reused
 	Ports         []store.AppPort    `json:"ports"`
@@ -130,7 +130,7 @@ func (s *Server) dokploySnapshot(w http.ResponseWriter, r *http.Request, in dokp
 	return snap, true
 }
 
-// handleImportDokploy pulls projects, applications, databases, mounts, ports, domains and
+// handleImportDokploy pulls projects, applications, databases, Compose stacks, mounts, ports, domains and
 // redirects from a Dokploy server (via url + api_key) or an exported JSON snapshot and
 // imports them into the target Dokyr project as stopped apps so an in-place same-VPS
 // switch can reuse Docker volumes and internal service names.

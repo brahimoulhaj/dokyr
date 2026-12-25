@@ -23,12 +23,10 @@ them, and a volume must never be used by Dokploy and Dokyr at the same time.
 | Applications (Docker image) | Image app (`source_type: image`), matching any registry already added in Dokyr |
 | Applications (Git / GitHub / GitLab / Bitbucket) | Git app (`source_type: git`) preserving branch, builder (`dockerfile`, `nixpacks`, `railpack`, `buildpacks`, `static`), build path, Dockerfile path, watch paths |
 | Managed Databases (Postgres, MySQL, MariaDB, MongoDB, Redis) | Image app reusing Dokploy's existing `<appName>-data` Docker volume in place, preserving `appName` as a network alias and `externalPort` as a published port |
+| Compose stacks | One image app for each service, on the stack's existing volumes. See [Compose stacks](#compose-stacks) |
 | Environment variables | Multi-line `.env` parsed; `${{project.*}}` and `${{environment.*}}` references expanded |
 | Mounts | Named Docker volumes, bind mounts and inline file mounts |
 | Domains & redirects | Routes (hostname, path, `strip_prefix`, HTTPS/HTTP) and host-level redirects (`www.example.com` → `example.com`) applied at cutover |
-
-Compose stacks are not imported. They are listed in `notes`; create each as a new app with
-its Compose file as the source.
 
 Anything Dokyr cannot represent directly (such as path-level regex redirects or private
 Git/registry credentials that Dokploy does not expose via API) is returned in the `notes`
@@ -40,6 +38,38 @@ a login or token in them, and SSH ones (`git@host:org/app.git`). Correct it in D
 import again. A variable whose name has a dot or a dash is left out the same way, without its
 app. Settle every `skipped` note before the cutover: once Dokploy's Traefik stops, a skipped
 app's domains no longer answer.
+
+### Compose stacks
+
+Dokyr does not run Compose. Each service of a stack becomes an app named after the stack and
+the service (`wordpress-db`), or after the stack alone when it has one service or the service
+has the stack's name. Dokyr reads the file as Dokploy deploys it. For a stack from a Git
+repository, that is the copy Dokploy made when it last deployed the stack.
+
+What is kept:
+
+- **Volumes**, under the names Docker gave them (`<appName>_<volume>`). Nothing is copied.
+- **Variables**: the stack's own are filled in where the file uses them, also through
+  `env_file: .env`.
+- **Files and folders**: a file added in Dokploy becomes a mounted file. Any other relative path
+  becomes a bind mount of the stack's folder in `/etc/dokploy/compose`, so keep that folder.
+- **Published ports, limits and domains.**
+- **Connections between the services.** The project's network knows a service as
+  `<appName>-<service>`, and variables and start commands are changed to this name. A service
+  outside the stack that used the plain name, such as `redis`, must be changed by hand.
+
+What to check in the notes:
+
+- A service built from source uses the image last built on this server, and is not built
+  again. To keep building it, create a Git app instead.
+- A `command` with arguments only, such as `--requirepass …`, is left out. Write the full start
+  command (`redis-server --requirepass …`) in the app **before you deploy it**.
+- Health checks, replicas, secrets, configs, extra capabilities and domains written as Traefik
+  labels are not converted.
+- The names of services inside mounted files are not changed.
+
+Import all services of a stack into the same project, so that they can reach each other. The
+API key's user needs the right to create services in Dokploy to read a stack from Git.
 
 ## Before you start
 
@@ -183,17 +213,19 @@ curl -sS -X POST "http://127.0.0.1:8080/api/projects/${PROJECT_ID}/import/dokplo
 ```
 
 Keep `dokyr-import.json`: it has the ID of each app in Dokyr, needed for a rollback, and
-its `service`, the Dokploy Docker Swarm service to stop at cutover.
+its `service`, what to stop at cutover: the Docker Swarm service, or for an app of kind
+`compose` the Compose project (`<appName>_<service>` is a service of a Swarm stack).
 
 Dokyr remembers which Dokploy resource each app came from. Importing again finds the same
 app, also when you renamed it, and never takes another app that only has the same name. For
-this, each application and database of an exported `snapshot` needs its Dokploy ID or its
+this, each application, database and Compose stack of an exported `snapshot` needs its Dokploy ID or its
 `appName`; a snapshot without them is refused.
 
 ## Stage 2 — Cutover from Traefik to Caddy
 
 1. **Record how many replicas each Dokploy service runs**, for a rollback. Do this once,
-   before you stop anything. Use the `service` names from the import output:
+   before you stop anything. Use the `service` names from the import output, without the Compose
+   projects:
 
    ```sh
    for s in <service-1> <service-2>; do
@@ -229,6 +261,10 @@ this, each application and database of an exported `snapshot` needs its Dokploy 
    - A port published in `ingress` mode (see `PublishMode` in `dokploy-ports.txt`) stays
      taken with no replica running. Release it with
      `docker service update --publish-rm <TargetPort> <service>`.
+
+   - A Compose stack is not a Swarm service. Stop each Compose project with
+     `docker compose -p <service> stop`, and check that
+     `docker ps -q --filter label=com.docker.compose.project=<service>` prints nothing.
 
    Leave the `dokploy` service itself running: the next import call reads your domains
    from it. Or pass an exported `snapshot` JSON instead.
@@ -331,6 +367,8 @@ proxy are containers of their own: `docker compose down` stops only the panel.
      docker service scale "$service=$replicas" </dev/null
    done
    ```
+
+   Start each Compose project again with `docker compose -p <service> start`.
 
    For a service recorded as `global`, run
    `docker service update --constraint-rm 'node.labels.dokyr-cutover==1' <service>`.

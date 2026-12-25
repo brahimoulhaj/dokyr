@@ -19,7 +19,8 @@ export type DokployService = {
   /** The panel's project of an imported service. */
   project_id?: string
   project_name: string
-  kind: 'application' | 'postgres' | 'mysql' | 'mariadb' | 'mongo' | 'redis'
+  /** `compose`: one service of a Compose stack. */
+  kind: 'application' | 'compose' | 'postgres' | 'mysql' | 'mariadb' | 'mongo' | 'redis'
   name: string
   status: 'new' | 'created' | 'exists'
   image?: string
@@ -27,7 +28,7 @@ export type DokployService = {
   git_branch?: string
   /** Names this service in later requests. */
   source: string
-  /** The service's name in Dokploy's Docker Swarm. */
+  /** What to stop in Dokploy: its Docker Swarm service, or the Compose project. */
   service: string
   volumes: string[]
   domains: string[]
