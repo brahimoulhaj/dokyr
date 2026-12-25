@@ -96,6 +96,7 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <DatabaseStatus value={shownStatus(d)} />
         <span className="text-muted">{engineLabel(d.engine)} {versionLabel(d.version)} <VpcLabel value={d.vpc} /> <DatabaseHost worker={d.worker_id} /></span>
+        {d.shared && <Badge tone="muted">{t.databases.sharedBadge}</Badge>}
         {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
       </span>
       <span className="min-w-0 text-xs text-muted">

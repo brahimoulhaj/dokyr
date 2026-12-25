@@ -12,13 +12,14 @@ import (
 )
 
 // Container labels cannot be changed in place. Use actual endpoints after
-// a live migration, including after daemon and panel restarts.
+// a live migration, including after daemon and panel restarts. A shared database is on
+// several project networks: its own is the one its label names (see ShareDatabase).
 func (d *Docker) readProjectNetworks(c *Container, nets map[string]*network.EndpointSettings) {
+	home := c.Labels[d.projectLabel()]
 	c.ProjectNetwork = ""
-	prefix := d.prefix + "-project-"
 	for name := range nets {
-		if strings.HasPrefix(name, prefix) {
-			c.ProjectNetwork = strings.ToUpper(strings.TrimSuffix(strings.TrimPrefix(name, prefix), "-swarm"))
+		if key := d.projectKey(name); key != "" && (c.ProjectNetwork == "" || key == home) {
+			c.ProjectNetwork = key
 		}
 	}
 	c.DualNetwork = c.ProjectNetwork != "" && (nets[d.network] != nil || nets[d.network+"-swarm"] != nil)

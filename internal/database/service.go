@@ -41,6 +41,7 @@ type Service struct {
 	reading       map[string]int
 	wg            sync.WaitGroup
 	adminerMu     sync.Mutex
+	shareMu       sync.Mutex // orders changes to the networks of shared databases
 	schedulerOnce sync.Once
 	adminerKey    string
 	BackupTarget  func(store.S3Input) (BackupObjects, error)
@@ -410,6 +411,12 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	} else if c.Kind != executor.KindDatabase || c.ResourceID != id {
 		return errors.New("the database container name belongs to another workload")
 	}
+	// Before it starts: apps find it from the first moment, and Docker does not start a
+	// container that is still on a network removed since.
+	problem := ""
+	if err := s.syncShared(ctx, id); err != nil {
+		problem = sharedProblem
+	}
 	if !c.Running {
 		if err := host.StartContainer(ctx, c.ID); err != nil {
 			return errors.New("the database container could not start; inspect its logs")
@@ -437,7 +444,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	if err := driver.Initialize(ready, host, c.ID, d, creds); err != nil {
 		return errors.New("database user initialization failed; start the instance to retry")
 	}
-	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", ""); err != nil {
+	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", problem); err != nil {
 		return errors.New("database state could not be saved")
 	}
 	return nil
@@ -536,9 +543,13 @@ func (s *Service) reconcile(ctx context.Context, id string) (problem, err error)
 		action = "stop"
 	case runtime == "unavailable":
 		problem = errors.New("its state could not be read")
-	case d.PublicPort > 0 && d.DesiredState == store.StateRunning && runtime == "running":
-		// Recreates the gate after a panel update (new image) or a lost container.
-		problem = s.openGate(ctx, d)
+	case d.DesiredState == store.StateRunning && runtime == "running":
+		// Apps may have come and gone while the panel was down, or Swarm away.
+		problem = s.reshare(ctx, d)
+		if d.PublicPort > 0 {
+			// Recreates the gate after a panel update (new image) or a lost container.
+			problem = errors.Join(problem, s.openGate(ctx, d))
+		}
 	}
 	if action == "" {
 		s.release(id)

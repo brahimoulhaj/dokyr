@@ -224,7 +224,8 @@ func (d *Docker) attach(ctx context.Context, id, overlay string) error {
 	var observed Container
 	kind := Kind("")
 	if c.Container.Config != nil {
-		kind = Kind(c.Container.Config.Labels[d.labelKind()])
+		observed.Labels = c.Container.Config.Labels
+		kind = Kind(observed.Labels[d.labelKind()])
 	}
 	if kind == KindApp || kind == KindDatabase || (kind == "" && nets[d.network] == nil) {
 		d.readProjectNetworks(&observed, nets)

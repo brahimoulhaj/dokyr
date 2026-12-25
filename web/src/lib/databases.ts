@@ -10,6 +10,8 @@ export type DatabaseEngine = { id: string; name: string; versions: string[]; por
 export type DatabaseInstance = {
   swarm_service: boolean
   vpc: string | null
+  /** Accessible from the apps of every project of the team. */
+  shared: boolean
   worker_id?: string
   id: string; project_id: string; name: string; engine: string; version: string
   database_name: string; username: string; cpu_limit: number; memory_mb: number
@@ -19,6 +21,12 @@ export type DatabaseInstance = {
   // Summary, on the list only.
   database_count?: number; user_count?: number; backup_policies?: number
   last_backup_at?: string | null; last_backup_status?: string
+}
+/** The instances an app's variables can name: those on its network, then the ones accessible
+ *  from all projects, unless one on its network has the same name. */
+export function databasesFor(app: { vpc: string | null; project_id: string }, all: DatabaseInstance[]) {
+  const own = all.filter((d) => (app.vpc == null ? d.vpc == null && d.project_id === app.project_id : !!app.vpc && d.vpc === app.vpc))
+  return [...own, ...all.filter((d) => d.shared && !own.some((o) => o.name === d.name))]
 }
 export type DatabaseOperation = {
   id: string; instance_id: string; project_id: string; instance_name: string; engine: string; version: string

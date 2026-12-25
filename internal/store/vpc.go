@@ -24,8 +24,14 @@ func (s *Store) WorkloadNetwork(ctx context.Context, project, id string, vpc *st
 	if err := s.db.QueryRowContext(ctx, "SELECT org_id FROM projects WHERE id=?", project).Scan(&org); err != nil {
 		return "", err
 	}
-	hash := sha256.Sum256([]byte(org + "\x00" + *vpc))
-	return fmt.Sprintf("V%X", hash[:16]), nil
+	return vpcKey(org, *vpc), nil
+}
+
+// vpcKey is the network key of a named VPC: the same name is another network in another
+// organisation.
+func vpcKey(org, vpc string) string {
+	hash := sha256.Sum256([]byte(org + "\x00" + vpc))
+	return fmt.Sprintf("V%X", hash[:16])
 }
 
 func (s *Store) VPCs(ctx context.Context) ([]string, error) {
@@ -154,9 +160,9 @@ func (s *Store) SwitchAppNetwork(ctx context.Context, a App, dep, state string, 
 
 func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *string, swarm bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE db_instances SET vpc=?,swarm_service=?,require_volume=1,updated_at=?
- WHERE id=? AND project_id=? AND status='stopped' AND desired_state='stopped'
+ WHERE id=? AND project_id=? AND status='stopped' AND desired_state='stopped' AND (shared=0 OR ?=0)
  AND vpc IS ? AND swarm_service=? AND NOT EXISTS(SELECT 1 FROM db_operations WHERE instance_id=? AND status IN ('queued','running'))
- AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='')`, vpc, swarm, now(), d.ID, d.ProjectID, d.VPC, d.SwarmService, d.ID)
+ AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='')`, vpc, swarm, now(), d.ID, d.ProjectID, swarm, d.VPC, d.SwarmService, d.ID)
 	if err != nil {
 		return err
 	}

@@ -29,6 +29,15 @@ func (d *Docker) projectName(key string, overlay bool) string {
 	return name
 }
 
+// projectKey is the key in the name of a project network; "" for another network.
+func (d *Docker) projectKey(name string) string {
+	key, ok := strings.CutPrefix(name, d.prefix+"-project-")
+	if !ok {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSuffix(key, "-swarm"))
+}
+
 // Only the manager creates networks. Never fall back to the shared network
 // when provisioning fails or another Docker user has taken the name.
 func (d *Docker) ensureProject(ctx context.Context, key string, overlay bool) (projectNet, error) {
@@ -245,9 +254,22 @@ func (d *Docker) RemoveProjectNetworks(ctx context.Context, key string) error {
 		if err != nil {
 			return err
 		}
+		var guests []string
 		for _, c := range users.Items {
-			if kind := Kind(c.Labels[d.labelKind()]); kind == KindApp || kind == KindDatabase {
+			kind := Kind(c.Labels[d.labelKind()])
+			if kind == KindDatabase && c.NetworkSettings != nil && d.guest(c.Labels, c.NetworkSettings.Networks, key) {
+				guests = append(guests, c.ID)
+				continue
+			}
+			if kind == KindApp || kind == KindDatabase {
 				return fmt.Errorf("network %s is still used by a workload", net.name)
+			}
+		}
+		// Shared databases only visit: they keep their own network. A stopped one leaves
+		// too, or it could not start again once this network is gone.
+		for _, id := range guests {
+			if err := d.leave(ctx, id, net.name); err != nil {
+				return err
 			}
 		}
 		gateways := []string{d.panel, d.proxy, d.prefix + "-adminer"}

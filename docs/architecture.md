@@ -196,6 +196,17 @@ controls and credentials still apply. Adminer connects on demand.
 Existing tenant permissions still limit which networks users can discover
 and join. A matching name in another tenant grants no access.
 
+A database can be made [accessible from all projects](databases.md#access-from-all-projects)
+of its team. The apps stay on their networks and the database's container joins each of them
+as a guest, so apps remain apart and no common network exists. Its own network is the one in
+its `dokyr.project` label; every other project network it is on is one it visits. Dokyr
+compares the two sets, and connects or disconnects the difference, when the option changes,
+when the database starts, on each deployment of an app of the team (before its container
+starts, and once the old one is gone), and when the panel starts. Removing a network first
+takes its guests off it. The team is read from the database's project, never from the
+request, and the shared Docker network of legacy projects, which is every team's, is never
+opened.
+
 ### Upgrading a populated installation
 
 An upgrade leaves existing workload connections intact. **Legacy network**

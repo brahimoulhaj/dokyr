@@ -15,6 +15,13 @@ func init() {
 
 		"Choose a VPC or cancel the pending change": "Elige una VPC o cancela el cambio pendiente",
 
+		"Choose whether the database is accessible from all projects":                                       "Indica si la base de datos es accesible desde todos los proyectos",
+		"turn off Accessible from all projects before running this database on Swarm":                       "Desactiva «Accesible desde todos los proyectos» antes de ejecutar esta base de datos en Swarm",
+		"a database on a worker cannot be accessible from all projects":                                     "Una base de datos en un nodo de trabajo no puede ser accesible desde todos los proyectos",
+		"a database running on Swarm cannot be accessible from all projects; run it as a container first":   "Una base de datos que se ejecuta en Swarm no puede ser accesible desde todos los proyectos; ejecútala antes como contenedor",
+		"this database is on a legacy project network; choose a VPC or Isolated for it first":               "Esta base de datos está en una red de proyecto antigua; elige antes una VPC o Aislado",
+		"Warning: a database accessible from all projects could not be connected to this app's network: %v": "Aviso: no se pudo conectar a la red de esta aplicación una base de datos accesible desde todos los proyectos: %v",
+
 		"Choose a VPC or runtime": "Elige una VPC o un modo de ejecución",
 
 		"stop the database before changing its VPC or runtime": "Detén la base de datos antes de cambiar su VPC o ejecución",

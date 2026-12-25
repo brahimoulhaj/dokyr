@@ -295,6 +295,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/databases", s.requireAuth(s.handleCreateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}", s.requireAuth(s.handleGetDatabase))
 	mux.HandleFunc("PUT /api/databases/{id}/placement", s.requireAuth(sessionOnly(s.handleDBPlacement)))
+	mux.HandleFunc("PUT /api/databases/{id}/sharing", s.requireAuth(sessionOnly(adminOnly(s.handleDatabaseSharing))))
 	mux.HandleFunc("PATCH /api/databases/{id}", s.requireAuth(s.handleUpdateDatabase))
 	mux.HandleFunc("GET /api/databases/{id}/connection", s.requireAuth(sessionOnly(s.handleDatabaseConnection)))
 	mux.HandleFunc("/api/databases/{id}/adminer/", s.requireAuth(sessionOnly(s.handleAdminer)))

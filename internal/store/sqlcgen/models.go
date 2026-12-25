@@ -206,6 +206,7 @@ type DbInstance struct {
 	SwarmService  int64
 	RequireVolume int64
 	Engine        string
+	Shared        int64
 }
 
 type DbOperation struct {

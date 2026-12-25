@@ -16,6 +16,7 @@ type DBInstance struct {
 	SwarmService  bool      `json:"swarm_service"`
 	RequireVolume bool      `json:"-"`
 	VPC           *string   `json:"vpc"`
+	Shared        bool      `json:"shared"` // reachable from every project of the organisation
 	WorkerID      string    `json:"worker_id,omitempty"`
 	ID            string    `json:"id"`
 	ProjectID     string    `json:"project_id"`
@@ -37,13 +38,13 @@ type DBInstance struct {
 }
 
 const dbInstanceCols = `id, project_id, name, engine, version, database_name, username,
- cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc,swarm_service,require_volume`
+ cpu_limit, memory_mb, desired_state, status, error, created_at, updated_at, public_port, public_allow, worker_id,vpc,swarm_service,require_volume,shared`
 
 func scanDBInstance(row scanner) (DBInstance, error) {
 	var d DBInstance
 	var created, updated string
 	err := row.Scan(&d.ID, &d.ProjectID, &d.Name, &d.Engine, &d.Version, &d.DatabaseName, &d.Username,
-		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC, &d.SwarmService, &d.RequireVolume)
+		&d.CPULimit, &d.MemoryMB, &d.DesiredState, &d.Status, &d.Error, &created, &updated, &d.PublicPort, &d.PublicAllow, &d.WorkerID, &d.VPC, &d.SwarmService, &d.RequireVolume, &d.Shared)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}

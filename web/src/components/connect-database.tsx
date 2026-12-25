@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { api, appQuery, templatesQuery, type App, type Template } from '../lib/api'
-import { databaseCatalogQuery, databasesQuery, engineLabel, versionLabel } from '../lib/databases'
+import { databaseCatalogQuery, databasesFor, databasesQuery, engineLabel, versionLabel } from '../lib/databases'
 import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
 import { DatabaseSelect, NewDatabase } from '../routes/databases'
@@ -52,7 +52,7 @@ function ConnectForm({ app, template, engine, preferred, onNew, onDone }: { app:
   const t = useT()
   const queryClient = useQueryClient()
   const all = useQuery(databasesQuery)
-  const instances = (all.data ?? []).filter((d) => d.engine === template.database!.engine && (app.vpc == null ? d.vpc == null && d.project_id === app.project_id : !!app.vpc && d.vpc === app.vpc))
+  const instances = databasesFor(app, all.data ?? []).filter((d) => d.engine === template.database!.engine)
   const [picked, setPicked] = useState({ instance: '', database: '', user: '' })
   const instance = instances.find((d) => d.id === (picked.instance || preferred)) ?? instances[0]
   const catalog = useQuery({ ...databaseCatalogQuery(instance?.id ?? ''), enabled: !!instance })
@@ -84,7 +84,7 @@ function ConnectForm({ app, template, engine, preferred, onNew, onDone }: { app:
       {instance && (
         <>
           <DatabaseSelect label={t.connectDb.instance} value={instance.id} onChange={(v) => setPicked({ instance: v, database: '', user: '' })}>
-            {instances.map((d) => <option key={d.id} value={d.id}>{d.name} · {engine} {versionLabel(d.version)}{d.status !== 'running' ? ` · ${t.connectDb.starting}` : ''}</option>)}
+            {instances.map((d) => <option key={d.id} value={d.id}>{d.name} · {engine} {versionLabel(d.version)}{d.shared ? ` · ${t.databases.sharedBadge}` : ''}{d.status !== 'running' ? ` · ${t.connectDb.starting}` : ''}</option>)}
           </DatabaseSelect>
           <div className="grid grid-cols-2 gap-4">
             <DatabaseSelect label={t.connectDb.database} value={database?.id ?? ''} onChange={(v) => setPicked({ ...picked, instance: instance.id, database: v })}>

@@ -15,6 +15,23 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.62.0',
+    changes: {
+      en: [
+        'One database for several projects: turn on Accessible from all projects in a database’s Settings, and apps in every project of your team can use its references. Apps keep their own networks and stay isolated from each other. For admins and owners.',
+      ],
+      fr: [
+        'Une base pour plusieurs projets : activez Accessible depuis tous les projets dans les paramètres d’une base, et les applications de tous les projets de l’équipe peuvent utiliser ses références. Elles gardent leur propre réseau et restent isolées les unes des autres. Pour les administrateurs et les propriétaires.',
+      ],
+      ar: [
+        'قاعدة بيانات واحدة لعدة مشاريع: فعّل «متاحة من جميع المشاريع» في إعدادات قاعدة البيانات، لتستخدم تطبيقات جميع مشاريع فريقك مراجعها. يحتفظ كل تطبيق بشبكته وتبقى التطبيقات معزولة بعضها عن بعض. للمديرين والمالكين.',
+      ],
+      es: [
+        'Una base de datos para varios proyectos: activa Accesible desde todos los proyectos en los ajustes de una base, y las aplicaciones de todos los proyectos del equipo podrán usar sus referencias. Conservan su propia red y siguen aisladas entre sí. Para administradores y propietarios.',
+      ],
+    },
+  },
+  {
     version: '0.61.0',
     date: '2026-12-25',
     changes: {

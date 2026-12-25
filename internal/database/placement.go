@@ -120,6 +120,9 @@ func (s *Service) ConfigureStopped(ctx context.Context, id string, vpc *string, 
 	if swarm != nil {
 		next.SwarmService = *swarm
 	}
+	if next.Shared && next.SwarmService {
+		return d, fmt.Errorf("%w: turn off Accessible from all projects before running this database on Swarm", ErrInvalid)
+	}
 	h, err := s.host(ctx, d)
 	if err != nil {
 		return d, err
