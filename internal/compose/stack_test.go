@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -93,7 +94,7 @@ volumes:
 	if r.Containers["db"] != "shop-db-1" || !r.Shared["db"] || r.Shared["web"] {
 		t.Fatalf("containers = %v, shared = %v", r.Containers, r.Shared)
 	}
-	if web.Image != "shop-abc-web" || web.Port != 80 || web.StartCommand != "/run.sh serve --db shop-abc-db:3306 --password pa$$word${X" {
+	if web.Image != "shop-abc-web" || web.Port != 80 || web.StartCommand != "/run.sh serve --db shop-abc-db:3306 --password 'pa$$word${X'" {
 		t.Fatalf("web = %+v", web)
 	}
 	// The host changes; the user, the password and the database that share its name do not.
@@ -136,6 +137,49 @@ volumes:
 	}
 	if strings.Contains(notes, "pa$$word") {
 		t.Errorf("notes show a password:\n%s", notes)
+	}
+}
+
+// The shell the panel starts an app with must run the arguments Compose would.
+func TestStackCommandKeepsItsArguments(t *testing.T) {
+	vars := map[string]string{"P": "pa$$word${X;*`"}
+	for command, want := range map[string][]string{
+		"printf '%s\\n' --pass ${P}":            {"--pass", vars["P"]},
+		`printf "%s\n" "a b" 'c "d"' e\ f ""`:   {"a b", `c "d"`, "e f", ""},
+		`sh -c "printf '%s\n' one && echo two"`: {"one", "two"},
+		`["printf", "%s\\n", "${P}", "x y"]`:    {vars["P"], "x y"},
+	} {
+		r, err := ConvertStack([]byte("services:\n  web:\n    image: x\n    command: "+yamlScalar(command)+"\n"), stackOf(vars))
+		if err != nil || len(r.Apps) != 1 {
+			t.Fatalf("%s: %v", command, err)
+		}
+		out, err := exec.Command("/bin/sh", "-c", r.Apps[0].StartCommand).CombinedOutput()
+		if err != nil || string(out) != strings.Join(want, "\n")+"\n" {
+			t.Errorf("%s became %s, which prints %q (%v), want %q", command, r.Apps[0].StartCommand, out, err, want)
+		}
+	}
+	r, err := ConvertStack([]byte("services:\n  web:\n    image: x\n    command: run ${P}\n"), stackOf(map[string]string{"P": "it's"}))
+	if err != nil || r.Apps[0].StartCommand != "" || !strings.Contains(textOf(r.Notes), "command (run ${P}): a quote") {
+		t.Errorf("unclosed quote: %+v, %v", r, err)
+	}
+}
+
+// yamlScalar writes a command as YAML: a list as it is, text in single quotes.
+func yamlScalar(s string) string {
+	if strings.HasPrefix(s, "[") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+func TestStackBindIsAFolder(t *testing.T) {
+	r, err := ConvertStack([]byte("services:\n  db:\n    image: x\n    volumes:\n      - {type: bind, source: data, target: /a}\n      - {type: volume, source: data, target: /b}\n      - {type: bind, source: /srv, target: /c}\n"), stackOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Apps[0].Mounts
+	if len(m) != 3 || m[0].Type != "bind" || m[0].Source != "/etc/dokploy/compose/shop-abc/code/data" || m[1].Source != "shop-abc_data" || m[2].Source != "/srv" {
+		t.Fatalf("mounts = %+v", m)
 	}
 }
 

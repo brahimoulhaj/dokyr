@@ -406,6 +406,9 @@ func (c *converter) volumes(name string, keys map[string]yaml.Node, in *store.Ap
 				continue
 			}
 			source, target, readOnly = long.Source, long.Target, long.ReadOnly
+			if c.stack != nil && long.Type == "bind" && source != "" && !strings.HasPrefix(source, "/") && !strings.HasPrefix(source, "~") {
+				source = "./" + source // a folder, also when its name reads like a volume's
+			}
 		} else {
 			parts := strings.Split(c.interpolate(name, "volumes", item.Value), ":")
 			switch len(parts) {

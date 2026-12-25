@@ -392,6 +392,69 @@ func words(n yaml.Node) string {
 	return ""
 }
 
+// arguments is a command or an entrypoint whose variables are filled in, as one line for
+// /bin/sh that runs the same arguments. Compose splits a command written as text into
+// words without a shell: a $ or a * in it, from a password for one, means nothing.
+func arguments(n yaml.Node) (string, error) {
+	if n.Kind != yaml.ScalarNode || n.Tag == "!!null" {
+		return words(n), nil
+	}
+	split, err := splitWords(n.Value)
+	if err != nil {
+		return "", err
+	}
+	for i, w := range split {
+		split[i] = quote(w)
+	}
+	return strings.Join(split, " "), nil
+}
+
+// splitWords splits s at its spaces, except those in quotes or after a backslash.
+func splitWords(s string) ([]string, error) {
+	var out []string
+	var word strings.Builder
+	var inside rune // the quote it is in
+	started, escaped := false, false
+	for _, r := range s {
+		switch {
+		case escaped:
+			if inside == '"' && !strings.ContainsRune("\"\\$`\n", r) {
+				word.WriteByte('\\')
+			}
+			if r != '\n' {
+				word.WriteRune(r)
+			}
+			escaped = false
+		case r == '\\' && inside != '\'':
+			escaped, started = true, true
+		case inside != 0:
+			if r == inside {
+				inside = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			inside, started = r, true
+		case strings.ContainsRune(" \t\r\n", r):
+			if started {
+				out = append(out, word.String())
+				word.Reset()
+				started = false
+			}
+		default:
+			word.WriteRune(r)
+			started = true
+		}
+	}
+	if inside != 0 || escaped {
+		return nil, errors.New("a quote or a backslash is not closed")
+	}
+	if started {
+		out = append(out, word.String())
+	}
+	return out, nil
+}
+
 // written is the command of a service as in the file, with its ${VAR}.
 func written(service *yaml.Node) string {
 	if service.Kind == yaml.AliasNode {
@@ -412,7 +475,12 @@ func written(service *yaml.Node) string {
 // stackCommand is command with the entrypoint before it. written is the command as in the
 // file: the note must not show the value of a variable, which can be a password.
 func (c *converter) stackCommand(name string, keys map[string]yaml.Node, written string, in *store.AppInput) {
-	command, entrypoint := words(keys["command"]), words(keys["entrypoint"])
+	command, err := arguments(keys["command"])
+	entrypoint, err2 := arguments(keys["entrypoint"])
+	if err != nil || err2 != nil {
+		c.note(name, Skipped, "command (%s): a quote or a backslash in it is not closed. Write the start command in the app.", written)
+		return
+	}
 	switch {
 	case entrypoint != "":
 		command = strings.TrimSpace(entrypoint + " " + command)
