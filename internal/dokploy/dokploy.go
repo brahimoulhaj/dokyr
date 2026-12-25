@@ -1,4 +1,4 @@
-// Package dokploy reads projects, applications, databases, domains, redirects, mounts
+// Package dokploy reads projects, applications, databases, Compose stacks, domains, redirects, mounts
 // and ports from a Dokploy server (via its REST API or an exported JSON snapshot) and
 // converts them into Dokyr apps, routes and redirects for an in-place same-VPS switch:
 //
@@ -7,6 +7,8 @@
 //   - each managed database (Postgres, MySQL, MariaDB, MongoDB, Redis) becomes a stopped
 //     image app that reuses Dokploy's existing Docker volume in place and keeps its
 //     internal appName as a network alias so application connection strings keep working;
+//   - each service of a Compose stack becomes a stopped image app on the stack's own volumes,
+//     which reaches the stack's other services under a name of the project's network;
 //   - domains and host-level redirects become Dokyr routes and redirects at cutover.
 //
 // What Dokyr cannot express directly is reported as a Note.
@@ -72,13 +74,6 @@ type Environment struct {
 	Mongo         []Database    `json:"mongo,omitempty"`
 	Redis         []Database    `json:"redis,omitempty"`
 	Compose       []Compose     `json:"compose,omitempty"`
-}
-
-// Compose is a Dokploy Compose stack. Stacks are only reported: they are not converted.
-type Compose struct {
-	ComposeID string `json:"composeId"`
-	Name      string `json:"name"`
-	AppName   string `json:"appName"`
 }
 
 // Application is a Dokploy application from GET /api/application.one.
@@ -181,6 +176,11 @@ type Domain struct {
 	HTTPS           bool   `json:"https,omitempty"`
 	StripPath       bool   `json:"stripPath,omitempty"`
 	CertificateType string `json:"certificateType,omitempty"`
+
+	// Read for the domains of a Compose stack only.
+	ServiceName  string `json:"serviceName,omitempty"`
+	InternalPath string `json:"internalPath,omitempty"`
+	Enabled      *bool  `json:"enabled,omitempty"`
 }
 
 // Redirect is a Traefik redirect rule attached to a Dokploy application.
@@ -242,15 +242,15 @@ type ProjectSummary struct {
 	Name string `json:"name"`
 }
 
-// App is one Dokploy application or database converted for Dokyr.
+// App is one Dokploy application, database or stack service converted for Dokyr.
 type App struct {
 	ProjectName string `json:"project_name"`
-	Kind        string `json:"kind"` // application, postgres, mysql, mariadb, mongo, redis
+	Kind        string `json:"kind"` // application, compose, postgres, mysql, mariadb, mongo, redis
 	Input       store.AppInput
 	Web         bool
-	Service     string    // Dokploy's Swarm service / container appName, to stop at cutover
+	Service     string    // what to stop at cutover: Dokploy's Swarm service, or the Compose project
 	Source      string    // which Dokploy resource this is, the same on every import (see sourceOf)
-	Database    *Database // the Dokploy database it was made from; nil for an application
+	Database    *Database // the Dokploy database it was made from; nil for any other
 	Routes      []Route
 	Redirects   []HostRedirect
 }
@@ -345,7 +345,7 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 		if len(filter) > 0 && !filter[proj.ProjectID] && !filter[proj.Name] {
 			continue
 		}
-		projEnv := parseDotEnv(proj.Env)
+		projEnv := compose.ParseEnv(proj.Env)
 		envs := proj.Environments
 		if len(envs) == 0 && (len(proj.Applications) > 0 || len(proj.Postgres) > 0 || len(proj.MySQL) > 0 || len(proj.MariaDB) > 0 || len(proj.Mongo) > 0 || len(proj.Redis) > 0 || len(proj.Compose) > 0) {
 			envs = []Environment{{
@@ -360,9 +360,20 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 			}}
 		}
 		for _, env := range envs {
-			envVars := parseDotEnv(env.Env)
+			envVars := compose.ParseEnv(env.Env)
 			for _, c := range env.Compose {
-				note(&res.Notes, firstNonEmpty(c.Name, c.AppName, c.ComposeID), compose.Skipped, "Compose stack in project %s: not imported. Create it as a new app with its Compose file as the source.", proj.Name)
+				source, err := stackSource(c, proj.Name)
+				if err != nil {
+					return Result{}, err
+				}
+				if !first(source, c.label()) {
+					continue
+				}
+				apps := convertStack(proj.Name, source, c, projEnv, envVars, names, &res.Notes)
+				if total += len(apps); total > MaxApps {
+					return Result{}, fmt.Errorf("Dokploy has more than %d services; filter by project_ids to import in batches", MaxApps)
+				}
+				res.Apps = append(res.Apps, apps...)
 			}
 			for _, a := range env.Applications {
 				total++
@@ -414,7 +425,7 @@ func Convert(snap Snapshot, projectIDs []string, have Existing) (Result, error) 
 		}
 	}
 	if len(res.Apps) == 0 && len(res.Notes) == 0 {
-		return res, errors.New("no applications or databases found to import")
+		return res, errors.New("no applications, databases or Compose stacks found to import")
 	}
 	return res, nil
 }
@@ -423,16 +434,16 @@ func note(notes *[]Note, app, kind, format string, args ...any) {
 	*notes = append(*notes, Note{App: app, Kind: kind, Text: fmt.Sprintf(format, args...)})
 }
 
+// slug is raw in lowercase letters, digits and single dashes; "" when nothing is left.
+func slug(raw string) string {
+	s := nonSlugRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(raw)), "-")
+	return strings.Trim(multiDashRe.ReplaceAllString(s, "-"), "-")
+}
+
 func slugify(raw, fallback string, used map[string]bool) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	s = nonSlugRe.ReplaceAllString(s, "-")
-	s = multiDashRe.ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
+	s := slug(raw)
 	if s == "" {
-		s = strings.ToLower(strings.TrimSpace(fallback))
-		s = nonSlugRe.ReplaceAllString(s, "-")
-		s = multiDashRe.ReplaceAllString(s, "-")
-		s = strings.Trim(s, "-")
+		s = slug(fallback)
 	}
 	if s == "" {
 		s = "app"
@@ -568,30 +579,7 @@ func convertApplication(projectName, source string, a Application, projEnv, envV
 	}
 
 	// Domains -> Routes.
-	routes := []Route{}
-	for _, d := range a.Domains {
-		host := strings.ToLower(strings.TrimSpace(d.Host))
-		if host == "" {
-			continue
-		}
-		p := strings.TrimSpace(d.Path)
-		if p == "" {
-			p = "/"
-		}
-		tlsMode := store.TLSAuto
-		if !d.HTTPS {
-			tlsMode = store.TLSHTTPOnly
-		}
-		routes = append(routes, Route{
-			Hostname:    host,
-			Path:        p,
-			StripPrefix: d.StripPath,
-			TLSMode:     tlsMode,
-		})
-		if d.Port > 0 && d.Port != in.Port {
-			note(notes, name, compose.Check, "domain %s targeted port %d, while the app uses port %d; verify the app port.", host, d.Port, in.Port)
-		}
-	}
+	routes := convertDomains(name, in.Port, a.Domains, notes)
 
 	// Redirects -> HostRedirects (where representable).
 	redirects := []HostRedirect{}
@@ -870,7 +858,7 @@ func convertMemoryLimit(v float64) int64 {
 }
 
 func applyEnv(appName, raw string, projEnv, envVars, dst map[string]string, notes *[]Note) {
-	parsed := parseDotEnv(raw)
+	parsed := compose.ParseEnv(raw)
 	keys := make([]string, 0, len(parsed))
 	for k := range parsed {
 		keys = append(keys, k)
@@ -989,31 +977,6 @@ func parseHostRedirect(rd Redirect) (HostRedirect, bool) {
 		return HostRedirect{}, false
 	}
 	return HostRedirect{Hostname: srcHost, Target: dstHost}, true
-}
-
-// parseDotEnv parses a Dokploy multi-line KEY=VALUE string.
-func parseDotEnv(raw string) map[string]string {
-	out := map[string]string{}
-	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "export ")
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		k = strings.TrimSpace(k)
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
-			v = v[1 : len(v)-1]
-		}
-		if k != "" {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 func shellQuote(s string) string {

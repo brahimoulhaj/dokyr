@@ -29,7 +29,7 @@ type FetchOptions struct {
 
 const maxResponseBytes = 8 << 20
 
-// Fetch pulls projects and full details for every application and database from a live
+// Fetch pulls projects and full details for every application, database and Compose stack from a live
 // Dokploy server using its REST API (x-api-key authentication).
 func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snapshot, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
@@ -104,6 +104,7 @@ func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snap
 				MariaDB:      proj.MariaDB,
 				Mongo:        proj.Mongo,
 				Redis:        proj.Redis,
+				Compose:      proj.Compose,
 			}
 			if err := c.hydrateEnvironment(ctx, &tmp); err != nil {
 				return Snapshot{}, err
@@ -114,6 +115,7 @@ func Fetch(ctx context.Context, baseURL, apiKey string, opts FetchOptions) (Snap
 			proj.MariaDB = tmp.MariaDB
 			proj.Mongo = tmp.Mongo
 			proj.Redis = tmp.Redis
+			proj.Compose = tmp.Compose
 		}
 	}
 	return Snapshot{Projects: projects}, nil
@@ -135,6 +137,24 @@ func (c *apiClient) hydrateEnvironment(ctx context.Context, env *Environment) er
 			return fmt.Errorf("fetch application %s: %w", a.Name, err)
 		}
 		env.Applications[i] = full
+	}
+	for i, st := range env.Compose {
+		if st.ComposeID == "" {
+			continue
+		}
+		full := Compose{only: st.only}
+		q := url.Values{"composeId": {st.ComposeID}}
+		if err := c.get(ctx, "/api/compose.one", q, &full); err != nil {
+			return fmt.Errorf("fetch Compose stack %s: %w", st.Name, err)
+		}
+		// The file as Dokploy deploys it. It needs a right on Dokploy that reading does not,
+		// and the stack's repository on Dokploy's disk: without them only this stack is left
+		// out, and one written in Dokploy still has its own file.
+		var file *string
+		if full.convErr = c.get(ctx, "/api/compose.getConvertedCompose", q, &file); full.convErr == nil && file != nil {
+			full.Converted = *file
+		}
+		env.Compose[i] = full
 	}
 	if err := c.hydrateDBs(ctx, "postgres", "/api/postgres.one", "postgresId", env.Postgres); err != nil {
 		return err

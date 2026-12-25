@@ -14,7 +14,7 @@ import { copyDokployDatabase, importDokploy, keepDokploy, keptDokploy, listDokpl
 import { withToast } from '../lib/toasts'
 import { DatabaseSelect } from './databases'
 
-const kindNames = { postgres: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongo: 'MongoDB', redis: 'Redis' } as const
+const kindNames = { compose: 'Compose', postgres: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongo: 'MongoDB', redis: 'Redis' } as const
 const tones = { linked: 'accent', check: 'warn', skipped: 'muted' } as const
 
 /** The connection outlives the page, in memory: coming back does not ask for the API key again. */
@@ -245,7 +245,7 @@ function ServiceRow({ s, target, projectId, onProject, picked, onPick, busy, not
   })
   const imported = s.status === 'exists'
   const copies = s.copy?.copies ?? []
-  const importLabel = s.kind === 'application' ? t.importApp : t.importAsApp
+  const importLabel = s.kind === 'application' || s.kind === 'compose' ? t.importApp : t.importAsApp
   return (
     <li className={cx('flex gap-3 px-4 py-3', picked && isPickable(s) && 'bg-raised')}>
       <input type="checkbox" className={cx('mt-1 shrink-0 self-start accent-[var(--color-accent)]', !isPickable(s) && 'invisible')} checked={picked && isPickable(s)}

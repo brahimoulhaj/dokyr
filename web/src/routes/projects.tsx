@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { FavoriteButton } from '../components/favorite-button'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
 import { Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, appProblemsQuery, projectsQuery, type Project } from '../lib/api'
@@ -76,9 +77,9 @@ function ProjectRow({ p, down }: { p: Project; down: number }) {
   const tl = t.lists
   const running = Math.max(0, (p.apps_running ?? 0) - down)
   return (
-    <li>
+    <li className="flex items-center hover:bg-raised">
       <Link to="/projects/$projectId" params={{ projectId: p.id }}
-        className="grid gap-x-6 gap-y-2 px-4 py-3 hover:bg-raised md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.1fr)] md:items-center">
+        className="grid min-w-0 flex-1 gap-x-6 gap-y-2 py-3 ps-4 pe-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.1fr)] md:items-center">
         <span className="min-w-0">
           <span className="block truncate text-sm">{p.name}</span>
           <span className="block truncate text-xs text-muted">{p.description || t.projects.created(timeAgo(p.created_at))}</span>
@@ -106,6 +107,7 @@ function ProjectRow({ p, down }: { p: Project; down: number }) {
             : <span className="text-muted">{tl.neverDeployed}</span>}
         </span>
       </Link>
+      <FavoriteButton projectId={p.id} className="me-2" />
     </li>
   )
 }

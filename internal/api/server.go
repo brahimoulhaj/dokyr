@@ -344,6 +344,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}", s.requireAuth(s.handleGetProject))
 	mux.HandleFunc("PATCH /api/projects/{id}", s.requireAuth(s.handleUpdateProject))
 	mux.HandleFunc("DELETE /api/projects/{id}", s.requireAuth(s.handleDeleteProject))
+	mux.HandleFunc("PUT /api/projects/{id}/favorite", s.requireAuth(s.handleProjectFavorite))
+	mux.HandleFunc("DELETE /api/projects/{id}/favorite", s.requireAuth(s.handleProjectFavorite))
 	mux.HandleFunc("GET /api/projects/{id}/network", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleProjectNetwork)))))
 	mux.HandleFunc("POST /api/projects/{id}/network", s.requireAuth(sessionOnly(platformOnly(serverOwnerOnly(s.handleProjectNetwork)))))
 	mux.HandleFunc("GET /api/projects/{id}/environment", s.requireAuth(s.handleGetProjectEnv))

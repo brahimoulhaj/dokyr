@@ -442,6 +442,11 @@ type Project struct {
 	NetworkPhase     string
 }
 
+type ProjectFavorite struct {
+	UserID    string
+	ProjectID string
+}
+
 type Redirect struct {
 	ID        string
 	Hostname  string

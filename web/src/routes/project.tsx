@@ -13,6 +13,7 @@ import { engineLabel, projectDatabasesQuery, versionLabel } from '../lib/databas
 import { MoveToDatabases } from '../components/database-copy'
 import { DatabaseSelect, DatabaseStatus, NewDatabase } from './databases'
 import { RoutingBoard } from '../components/routing'
+import { FavoriteButton } from '../components/favorite-button'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
@@ -53,7 +54,7 @@ export function ProjectPage() {
     <div className="space-y-6">
       <PageHeader
         crumbs={<ContextBreadcrumb projectId={p.id} projectName={p.name} projectTab={tab} />}
-        title={p.name}
+        title={<>{p.name}<FavoriteButton projectId={p.id} className="-my-2 -ms-2" /></>}
         subtitle={
           (p.description || front) && (
             <>

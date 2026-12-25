@@ -432,3 +432,41 @@ func TestDokployImportSaysWhatIsNotServed(t *testing.T) {
 		t.Errorf("notes = %s", notes)
 	}
 }
+
+// Each service of a Compose stack is an app of its own: chosen one by one, on the stack's
+// volumes, and found again by the next import.
+func TestImportDokployStack(t *testing.T) {
+	e := newEnv(t)
+	e.srv.authRate.max = 1000
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Blog"})["id"].(string)
+	endpoint := "/api/projects/" + pid + "/import/dokploy"
+	snapshot := dokploySnapshot(map[string]any{"projectId": "p", "name": "Blog", "compose": []map[string]any{{
+		"composeId": "c1", "name": "blog", "appName": "blog-x1", "sourceType": "raw",
+		"composeFile": "services:\n  web:\n    image: ghost:5\n    environment: {DB_HOST: db}\n  db:\n    image: mysql:8\n    volumes: ['data:/var/lib/mysql']\nvolumes: {data: {}}\n",
+		"domains":     []map[string]any{{"host": "blog.example.test", "port": 2368, "https": true, "serviceName": "web"}},
+	}}})
+	list := func(body map[string]any) map[string]map[string]any {
+		t.Helper()
+		body["snapshot"] = snapshot
+		out := map[string]map[string]any{}
+		for _, raw := range e.must(200, "POST", endpoint, body)["apps"].([]any) {
+			a := raw.(map[string]any)
+			out[a["name"].(string)] = a
+		}
+		return out
+	}
+	apps := list(map[string]any{"dry_run": true})
+	web, db := apps["blog-web"], apps["blog-db"]
+	if web == nil || db == nil || web["kind"] != "compose" || web["port"] != 2368.0 || web["copy"] != nil || fmt.Sprint(db["volumes"]) != "[blog-x1_data]" {
+		t.Fatalf("apps = %v", apps)
+	}
+	apps = list(map[string]any{"sources": []any{db["source"]}})
+	if len(apps) != 1 || apps["blog-db"]["status"] != "created" {
+		t.Fatalf("one service = %v", apps)
+	}
+	apps = list(map[string]any{"routes": true})
+	if apps["blog-db"]["status"] != "exists" || apps["blog-web"]["status"] != "created" || len(apps["blog-web"]["routes"].([]any)) != 1 {
+		t.Fatalf("all services = %v", apps)
+	}
+}
