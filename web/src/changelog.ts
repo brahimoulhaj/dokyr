@@ -16,6 +16,7 @@ export type Release = {
 export const changelog: Release[] = [
   {
     version: '0.62.0',
+    date: '2026-12-25',
     changes: {
       en: [
         'One database for several projects: turn on Accessible from all projects in a database’s Settings, and apps in every project of your team can use its references. Apps keep their own networks and stay isolated from each other. For admins and owners.',
