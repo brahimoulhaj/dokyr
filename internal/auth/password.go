@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"testing"
 )
 
 // Hashes are stored as "pbkdf2-sha256$<iterations>$<salt>$<hash>". The algorithm id
@@ -20,9 +21,21 @@ const (
 	iterations = 600_000 // OWASP recommendation for PBKDF2-HMAC-SHA256
 	saltLen    = 16
 	hashLen    = 32
+
+	// The cost in a test binary, where most tests create an account and none protects one.
+	testIterations = 1_000
 )
 
+// HashPassword hashes at the full cost, except in a binary built by `go test`. The linker
+// decides that, so nothing at run time (environment, flag, setting) can lower the cost.
 func HashPassword(password string) (string, error) {
+	if testing.Testing() {
+		return hashPassword(password, testIterations)
+	}
+	return hashPassword(password, iterations)
+}
+
+func hashPassword(password string, iterations int) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err

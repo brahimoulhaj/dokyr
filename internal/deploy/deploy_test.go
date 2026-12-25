@@ -20,6 +20,7 @@ import (
 	"panel/internal/executor"
 	"panel/internal/executor/executortest"
 	"panel/internal/store"
+	"panel/internal/store/storetest"
 )
 
 type fakeRouter struct {
@@ -69,15 +70,8 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "test.db"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t)
 	ctx := context.Background()
-	if _, err := st.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	p, err := st.CreateProject(ctx, "Shop", "")
 	if err != nil {
 		t.Fatal(err)

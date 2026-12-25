@@ -94,6 +94,7 @@ func setup(t *testing.T) (*Service, *store.Store, *memObjects, string) {
 }
 
 func TestBackupAndRestore(t *testing.T) {
+	t.Parallel()
 	svc, st, bucket, dir := setup(t)
 	ctx := context.Background()
 
@@ -212,6 +213,7 @@ func TestBackupAndRestore(t *testing.T) {
 }
 
 func TestStageRejectsDamage(t *testing.T) {
+	t.Parallel()
 	svc, st, bucket, _ := setup(t)
 	ctx := context.Background()
 	if err := st.SetPanelBackupConfig(ctx, store.PanelBackupConfig{S3ConnectionID: "s3", Schedule: "0 3 * * *", Passphrase: passphrase}); err != nil {
@@ -232,6 +234,7 @@ func TestStageRejectsDamage(t *testing.T) {
 }
 
 func TestSchedule(t *testing.T) {
+	t.Parallel()
 	svc, st, _, _ := setup(t)
 	ctx := context.Background()
 	for _, bad := range []string{"", "@daily", "* * *", "61 * * * *", "0 0 30 2 *"} {
@@ -263,6 +266,7 @@ func TestSchedule(t *testing.T) {
 // TestRestoreFromStorage restores an older backup the way the panel does: checked,
 // the current state backed up first, staged for the next start, and noted for it.
 func TestRestoreFromStorage(t *testing.T) {
+	t.Parallel()
 	svc, st, bucket, dir := setup(t)
 	ctx := context.Background()
 	if err := st.SetPanelBackupConfig(ctx, store.PanelBackupConfig{S3ConnectionID: "s3", Schedule: "0 3 * * *", Keep: 1, Passphrase: passphrase}); err != nil {

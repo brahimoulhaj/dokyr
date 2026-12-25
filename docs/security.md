@@ -48,7 +48,7 @@ privately to the maintainers rather than in a public issue.
   GitHub App key and webhook secret, registry passwords, S3 secret keys, notification
   channel settings, the backup passphrase, deploy webhook tokens.
 - Stored as a SHA-256 hash only: sessions, API tokens, OAuth access and refresh tokens of
-  AI agents, invites, the setup token, registry tokens. Passwords: PBKDF2-SHA256, 600 000 iterations.
+  AI agents, invites, the setup token, registry tokens. Passwords: PBKDF2-SHA256, 600 000 iterations (fewer only in binaries built by `go test`).
 - Secret variables are never returned by the API, are masked in deployment logs, and reach
   builds as BuildKit secret files. The request log keeps no query strings and masks the
   webhook token.

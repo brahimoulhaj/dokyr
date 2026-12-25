@@ -3,7 +3,6 @@ package database
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"panel/internal/executor"
 	"panel/internal/executor/executortest"
 	"panel/internal/store"
+	"panel/internal/store/storetest"
 )
 
 type testHost struct {
@@ -34,15 +34,8 @@ func (h *testHost) Exec(_ context.Context, _ string, cmd executor.Command) error
 
 func testService(t *testing.T) (*Service, *testHost, store.Project) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	if _, err := st.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
 	p, err := st.CreateProject(ctx, "shop", "")
 	if err != nil {
 		t.Fatal(err)
