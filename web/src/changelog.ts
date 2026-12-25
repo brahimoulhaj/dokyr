@@ -16,6 +16,7 @@ export type Release = {
 export const changelog: Release[] = [
   {
     version: '0.61.0',
+    date: '2026-12-25',
     changes: {
       en: [
         'Migrations: import the Compose stacks of Dokploy. Each service becomes an app, stopped, on the volumes the stack already has, with its variables, ports and domains. Read its notes before you deploy it.',
