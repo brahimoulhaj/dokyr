@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"panel/internal/account"
@@ -89,5 +90,41 @@ func (s *Server) handleDBPlacement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "database.placement", "database", d.ID, d.Name, "")
+	writeJSON(w, 200, s.databaseJSON(r.Context(), d))
+}
+
+// handleDatabaseSharing opens a database to the apps of every project of the team, or closes
+// it. Only for admins: it widens who can reach the data of a database, past the network a
+// project chose for it.
+func (s *Server) handleDatabaseSharing(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDatabases(w) {
+		return
+	}
+	var in struct {
+		Shared *bool `json:"shared"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Shared == nil {
+		invalid(w, "Choose whether the database is accessible from all projects")
+		return
+	}
+	if !s.migrating.TryLock() {
+		writeError(w, 409, "migration_busy", "Another network migration is in progress")
+		return
+	}
+	defer s.migrating.Unlock()
+	d, err := s.databases.SetShared(r.Context(), r.PathValue("id"), *in.Shared)
+	if s.databaseError(w, err) {
+		return
+	}
+	// The change is made even when the client has gone: so is its record.
+	r = r.WithContext(context.WithoutCancel(r.Context()))
+	action := "database.unshare"
+	if d.Shared {
+		action = "database.share"
+	}
+	s.audit(r, action, "database", d.ID, d.Name, "")
 	writeJSON(w, 200, s.databaseJSON(r.Context(), d))
 }

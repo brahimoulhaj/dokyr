@@ -185,15 +185,20 @@ func (s *Server) handleConnectDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := s.store.GetDBInstance(r.Context(), in.InstanceID)
-	if err != nil || a.VPC == nil && d.ProjectID != a.ProjectID {
+	if err != nil || a.VPC == nil && d.ProjectID != a.ProjectID && !d.Shared {
 		invalid(w, "choose a database instance of this app's project")
 		return
 	}
 	appNet, ae := s.store.WorkloadNetwork(r.Context(), a.ProjectID, a.ID, a.VPC)
 	dbNet, de := s.store.WorkloadNetwork(r.Context(), d.ProjectID, d.ID, d.VPC)
 	if ae != nil || de != nil || appNet != dbNet || !store.SameNetwork(a.ProjectID, a.VPC, d.ProjectID, d.VPC) {
-		vpcMismatch(w)
-		return
+		if !d.Shared {
+			vpcMismatch(w)
+			return
+		}
+		if s.databaseError(w, database.CheckReference(r.Context(), s.store, a, d)) {
+			return
+		}
 	}
 	if d.Engine != tpl.Database.Engine {
 		invalid(w, tpl.Name+" needs a "+tpl.Database.Engine+" database")

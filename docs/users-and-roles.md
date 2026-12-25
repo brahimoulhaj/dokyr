@@ -9,6 +9,7 @@ link and send it yourself; the invited person opens it, picks a password and is 
 |---|---|---|---|
 | Create, deploy and configure apps, databases, routes | yes | yes | yes |
 | Delete apps, databases, routes, projects, backups and other resources | yes | yes | no |
+| Make a database [accessible from all projects](databases.md#access-from-all-projects) | yes | yes | no |
 | Host terminal, cron jobs, panel backups, GitHub sign-in configuration | yes | yes | no |
 | Invite and remove users, change roles | yes | no | no |
 

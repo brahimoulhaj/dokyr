@@ -125,11 +125,53 @@ credentials. Swarm runs one replica pinned to the manager. This provides
 neither data replication nor failover to another node. To return to a
 standalone container, stop the service, uncheck Swarm, save and start it.
 
+## Access from all projects
+
+An instance is reached only by the apps on its own network: those of the same VPC, or none when
+it is isolated. To keep the databases of several projects in one instance, turn on **Settings →
+VPC and runtime → Accessible from all projects**. It is off by default.
+
+- **What it opens.** Apps in every project of the same team can connect to the instance and use
+  `${db.main.URL}` and its other references. Anyone who can edit an app in the team can then read
+  and change what its application user can. For apps that must not read each other's data, create a
+  database and a user per app under **Databases & users**, and give each app its own user's
+  connection details in place of the reference.
+- **What stays closed.** Apps are not moved: the instance's container joins the network of each
+  app, next to its own, and the apps still cannot reach each other. Other teams never get access,
+  and no port is published on the server. The database itself can open connections to the apps
+  whose network it joins.
+- **Who.** Admins and the owner, in a browser session. Both changes are in the activity log.
+- **When.** At once, without a restart. Apps deployed later, moved to another VPC or project, and
+  a database that is recreated are connected as part of that operation. Turning it off closes the
+  connections of apps outside the instance's own VPC, and their next deployment fails while they
+  use its reference.
+
+A database on the app's own network wins over a shared one of the same name. When two shared
+instances have the same name, a reference to it is ambiguous and the deployment fails: turn one
+off, or put the app and the right instance on the same VPC.
+
+It is refused, with the reason, for:
+
+| Instance or app | What to do |
+| --- | --- |
+| Instance on a worker | Not available |
+| Instance running on Swarm | Run it as a container first. A shared instance cannot move to Swarm either |
+| Instance on a legacy network | Choose a VPC or **Isolated** for it first (see above) |
+| App on the server's shared network (legacy project without a private network) | Choose a VPC or **Isolated** for the app: that network holds the apps of every team |
+
+Apps that themselves run on Swarm or on a worker can use a shared instance: it joins their
+overlay networks. A running instance that could not be connected to every network says so on its
+page, and in the log of the deployment that needed it; restart it, or deploy again, to retry.
+If turning the option on fails and the database cannot be taken off the networks it already
+joined, the option stays on, so that it never shows closed what is still open. Turn it off once
+Docker answers again.
+
 ## Connecting an app
 
 In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
-`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads)
+`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads), then the instances
+[accessible from all projects](#access-from-all-projects),
 and apply on its next deployment; a missing or stopped instance fails the deploy.
 Connection → Reveal shows only the application credentials and requires a browser session.
 

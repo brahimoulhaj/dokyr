@@ -29,6 +29,11 @@ A browser session can use `PUT /api/databases/{id}/placement` on a stopped
 instance with `vpc`, `swarm_service` or both. Omitted fields stay unchanged.
 Only the server owner can change the runtime. Start the database separately.
 
+`PUT /api/databases/{id}/sharing` with `{"shared":true}` or `{"shared":false}` makes an
+instance [accessible from all projects](databases.md#access-from-all-projects) of its team, or
+closes it (admins and the owner, browser session only). It answers the instance, whose
+`shared` field says which. The change applies at once to a running instance.
+
 The project `private_network` and `network_phase` fields and the
 `/api/projects/{id}/network` migration endpoint concern legacy workloads only.
 See [networking](architecture.md#project-boundaries).

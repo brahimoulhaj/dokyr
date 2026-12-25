@@ -32,6 +32,11 @@ type Fake struct {
 	// Specs are the specs of every container created, in order.
 	Specs []executor.ContainerSpec
 
+	// Shared are the networks each database container visits, by container name;
+	// ShareError makes connecting them fail.
+	Shared     map[string][]string
+	ShareError error
+
 	mu         sync.Mutex
 	containers map[string]*executor.Container // by id
 	logs       map[string][]executor.LogLine  // by container id
@@ -145,6 +150,27 @@ func (f *Fake) StartContainer(_ context.Context, id string) error {
 	return nil
 }
 
+// ShareDatabase records keys as the networks a database container visits.
+func (f *Fake) ShareDatabase(_ context.Context, name, resource string, keys []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.find(name)
+	if c == nil {
+		return fmt.Errorf("inspect container %s: %w", name, executor.ErrNotFound)
+	}
+	if c.ResourceID != resource || c.Kind != executor.KindDatabase {
+		return fmt.Errorf("%s is not the container of this database", name)
+	}
+	if f.ShareError != nil {
+		return f.ShareError
+	}
+	if f.Shared == nil {
+		f.Shared = map[string][]string{}
+	}
+	f.Shared[c.Name] = append([]string{}, keys...)
+	return nil
+}
+
 func (f *Fake) StopContainer(_ context.Context, id string, _ time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -161,6 +187,7 @@ func (f *Fake) RemoveContainer(_ context.Context, id string, _ bool) error {
 	defer f.mu.Unlock()
 	if c := f.find(id); c != nil {
 		delete(f.containers, c.ID)
+		delete(f.Shared, c.Name)
 	}
 	return nil
 }

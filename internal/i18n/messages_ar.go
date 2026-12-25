@@ -15,6 +15,13 @@ func init() {
 
 		"Choose a VPC or cancel the pending change": "اختر شبكة أو ألغ التغيير المعلق",
 
+		"Choose whether the database is accessible from all projects":                                       "حدّد ما إذا كانت قاعدة البيانات متاحة من جميع المشاريع",
+		"turn off Accessible from all projects before running this database on Swarm":                       "أوقف خيار «متاحة من جميع المشاريع» قبل تشغيل قاعدة البيانات هذه على Swarm",
+		"a database on a worker cannot be accessible from all projects":                                     "لا يمكن إتاحة قاعدة بيانات موجودة على عقدة عاملة من جميع المشاريع",
+		"a database running on Swarm cannot be accessible from all projects; run it as a container first":   "لا يمكن إتاحة قاعدة بيانات تعمل على Swarm من جميع المشاريع؛ شغّلها كحاوية أولًا",
+		"this database is on a legacy project network; choose a VPC or Isolated for it first":               "قاعدة البيانات هذه على شبكة مشروع قديمة؛ اختر لها شبكة VPC أو «معزول» أولًا",
+		"Warning: a database accessible from all projects could not be connected to this app's network: %v": "تحذير: تعذّر توصيل قاعدة بيانات متاحة من جميع المشاريع بشبكة هذا التطبيق: %v",
+
 		"Choose a VPC or runtime": "اختر شبكة أو بيئة تشغيل",
 
 		"stop the database before changing its VPC or runtime": "أوقف قاعدة البيانات قبل تغيير الشبكة أو بيئة التشغيل",

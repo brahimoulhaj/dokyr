@@ -385,7 +385,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	workers := &executor.Workers{Manager: ex, Dir: filepath.Join(cfg.DataDir, "workers")}
 	defer workers.Close()
-	deployer := deploy.New(ctx, deploy.Options{Workers: workers,
+	databases := database.New(ctx, st, ex)
+	databases.Workers = workers
+	deployer := deploy.New(ctx, deploy.Options{Workers: workers, ShareDatabases: databases.ShareWith,
 		SwarmReplicas: cfg.SwarmReplicas, Hybrid: ex.Hybrid, SwarmError: ex.SwarmError,
 		DataVolume: cfg.DataVolume, MaxBuilds: buildLimits.Concurrent,
 		Store: st, Executor: ex, Router: px, Builder: builds, GitAuth: git, DataDir: cfg.DataDir, Log: log,
@@ -406,8 +408,6 @@ func serve(ctx context.Context, cfg config.Config) error {
 		apiSrv.SetMultiTenant(true)
 		log.Info("multi-tenant: the server's own settings, shell and jobs are for platform admins only")
 	}
-	databases := database.New(ctx, st, ex)
-	databases.Workers = workers
 	databases.AppContainer = deployer.RunningContainer
 	if !inContainer() {
 		databases.AdminerPort = 18081

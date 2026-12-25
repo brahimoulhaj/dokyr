@@ -4,7 +4,8 @@ import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
-import { Button, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
+import { ConfirmModal } from '../components/confirm-dialog'
+import { Button, CheckOption, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import { api, projectsQuery } from '../lib/api'
 import { databaseOperationsQuery, databaseQuery, engineLabel, versionLabel, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
@@ -106,7 +107,7 @@ function Connection({ d }: { d: DatabaseInstance }) {
   const reveal = useMutation({ mutationFn: () => api<Record<string, string>>(`/databases/${d.id}/connection`), onSuccess: setDetails, gcTime: 0 })
   return <div className="space-y-5">
     <Panel title={t.databases.reference}><div className="space-y-3 p-4">
-      <p className="text-xs text-muted">{t.databases.referenceHint}</p><CopyValue value={`\${db.${d.name}.URL}`} />
+      <p className="text-xs text-muted">{d.shared ? t.databases.sharedReferenceHint : t.databases.referenceHint}</p><CopyValue value={`\${db.${d.name}.URL}`} />
       <p className="text-xs text-muted">{['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD'].map((key) => `\${db.${d.name}.${key}}`).join(' · ')}</p>
     </div></Panel>
     <Panel title={t.databases.connection}><div className="space-y-4 p-4">
@@ -161,7 +162,34 @@ function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) 
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <Button disabled={busy || !stopped || vpc === undefined || save.isPending || (vpc === d.vpc && swarm === d.swarm_service)}>{t.common.save}</Button>
     </form>
+    <DatabaseSharing d={d} busy={busy} />
   </Panel>
+}
+
+/** Opens the instance to every project of the team, or closes it: at once, unlike the form above. */
+function DatabaseSharing({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+  const t = useT().databases
+  const can = useCan()
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const save = useMutation({
+    mutationFn: (shared: boolean) => withToast(() => api<DatabaseInstance>(`/databases/${d.id}/sharing`, { method: 'PUT', body: { shared } }), {
+      loading: t.sharedSaving, success: t.sharedSaved, error: t.sharedFailed,
+    }),
+    onSuccess: (next) => qc.setQueryData(databaseQuery(d.id).queryKey, next),
+    // After a failure too: a database that could not be closed again still shows as open.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['databases'] }),
+  })
+  const why = !can.admin ? t.sharedAdmin : d.shared ? '' : d.worker_id ? t.sharedWorker : d.swarm_service ? t.sharedSwarm : d.vpc == null ? t.sharedLegacy : ''
+  return <div className="border-t border-line p-4 text-sm"><div className="max-w-xl space-y-3">
+    <CheckOption label={t.sharedAccess} checked={d.shared} disabled={busy || save.isPending || why !== ''} onChange={() => setAsking(true)} />
+    <p className="text-xs text-muted">{t.sharedAccessHint(d.name)}</p>
+    <p className="text-xs text-warn">{t.sharedAccessWarn}</p>
+    {why && <p className="text-xs text-muted">{why}</p>}
+    {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+    <ConfirmModal open={asking} onOpenChange={setAsking} tone={d.shared ? 'danger' : 'primary'} title={d.shared ? t.sharedOffTitle : t.sharedOnTitle}
+      message={d.shared ? t.sharedOffMessage : t.sharedOnMessage} confirm={d.shared ? t.sharedOff : t.sharedOn} onConfirm={() => save.mutate(!d.shared)} />
+  </div></div>
 }
 
 function DatabaseProject({ d, busy }: { d: DatabaseInstance; busy: boolean }) {

@@ -137,6 +137,9 @@ type Options struct {
 	// Registry gives the panel's own credentials for images on the built-in registry; nil
 	// when there is none.
 	Registry Registry
+	// ShareDatabases connects the databases accessible from all projects to the networks the
+	// apps of this project's team are on; *database.Service.ShareWith implements it. nil: none.
+	ShareDatabases func(ctx context.Context, projectID string) error
 	// Ready, when set, holds back the deployments Recover resumes until it is closed — the
 	// proxy is up, so their traffic switch can work. New deploys do not wait.
 	Ready <-chan struct{}
@@ -929,6 +932,10 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		fail(containerID, err)
 		return
 	}
+	// The container's network exists now, and nothing on it has started.
+	if err := s.shareDatabases(ctx, app); err != nil {
+		logw.printf("Warning: a database accessible from all projects could not be connected to this app's network: %v", err)
+	}
 	logw.printf("Starting container")
 	if err := ex.StartContainer(ctx, containerID); err != nil {
 		fail(containerID, err)
@@ -1022,6 +1029,10 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 			}
 		}
 	}
+	// The old containers are gone, and may have been the last on their network.
+	if err := s.shareDatabases(final, app); err != nil {
+		s.opts.Log.Warn("connect shared databases", "app", app.Name, "error", err)
+	}
 
 	if app.SourceType == store.SourceGit && !rollback {
 		s.cacheBuild(ctx, image, logw)
@@ -1046,6 +1057,13 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	}
 	s.event(final, "deployment.succeeded", app, "")
 	s.opts.Log.Info("deployment succeeded", "app", app.Name, "deployment", dep.ID)
+}
+
+func (s *Service) shareDatabases(ctx context.Context, app store.App) error {
+	if s.opts.ShareDatabases == nil {
+		return nil
+	}
+	return s.opts.ShareDatabases(ctx, app.ProjectID)
 }
 
 // retry runs step, and runs it again after each of RetryDelays while it fails for a

@@ -37,8 +37,9 @@ var ErrStarting = errors.New("it is still starting")
 
 var dbRef = regexp.MustCompile(`\$\{db\.([a-z][a-z0-9-]{0,47})\.([A-Z_]+)\}`)
 
-// ResolveEnvironment resolves only references actually used, and only inside the
-// app's project. Generated values are never re-expanded as templates.
+// ResolveEnvironment resolves only references actually used, and only to databases the
+// app can reach: those on its network, and those its team shares. Generated values are
+// never re-expanded as templates.
 func ResolveEnvironment(ctx context.Context, st *store.Store, projectID string, env map[string]string) (map[string]string, error) {
 	return ResolveAppEnvironment(ctx, st, store.App{ProjectID: projectID}, env)
 }
@@ -54,26 +55,9 @@ func ResolveAppEnvironment(ctx context.Context, st *store.Store, app store.App, 
 	if !needed {
 		return env, nil
 	}
-	if app.VPC != nil {
-		scoped, err := st.PeerScope(ctx, app.ProjectID)
-		if err != nil {
-			return nil, err
-		}
-		ctx = scoped
-	}
-	list, err := st.ListDBInstances(ctx)
+	dbs, err := reachable(ctx, st, app)
 	if err != nil {
 		return nil, err
-	}
-	byName := map[string]store.DBInstance{}
-	ambiguous := map[string]bool{}
-	for _, d := range list {
-		if store.SameNetwork(app.ProjectID, app.VPC, d.ProjectID, d.VPC) {
-			if _, exists := byName[d.Name]; exists {
-				ambiguous[d.Name] = true
-			}
-			byName[d.Name] = d
-		}
 	}
 	cache := map[string]map[string]string{}
 	out := make(map[string]string, len(env))
@@ -84,13 +68,9 @@ func ResolveAppEnvironment(ctx context.Context, st *store.Store, app store.App, 
 				return ref
 			}
 			match := dbRef.FindStringSubmatch(ref)
-			if ambiguous[match[1]] {
-				refErr = fmt.Errorf("ambiguous database reference %s on this network", ref)
-				return ref
-			}
-			d, ok := byName[match[1]]
-			if !ok {
-				refErr = fmt.Errorf("database reference %s does not exist on this network", ref)
+			d, err := dbs.find(match[1], ref)
+			if err != nil {
+				refErr = err
 				return ref
 			}
 			if d.Status == "provisioning" && d.DesiredState == store.StateRunning {
