@@ -33,6 +33,11 @@ The project `private_network` and `network_phase` fields and the
 `/api/projects/{id}/network` migration endpoint concern legacy workloads only.
 See [networking](architecture.md#project-boundaries).
 
+## Favorite projects
+
+`PUT /api/projects/{id}/favorite` makes a project a favorite of the calling user, and `DELETE`
+undoes it. Both answer 204. `GET /api/projects` reports it as `favorite`. Nobody else sees it.
+
 ## Moving an app to another project
 
 `PUT /api/apps/{id}/project` with `{"project_id":"…"}` puts the app in another project of the

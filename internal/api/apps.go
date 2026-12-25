@@ -368,14 +368,20 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "summarize projects", err)
 		return
 	}
+	favorites, err := s.store.ProjectFavorites(r.Context(), userFrom(r.Context()).ID)
+	if err != nil {
+		s.internal(w, "list favorite projects", err)
+		return
+	}
 	// The list shows counts and the latest deploy beside each project.
 	type listed struct {
 		projectJSON
 		store.ProjectSummary
+		Favorite bool `json:"favorite"` // the caller's own
 	}
 	out := make([]listed, 0, len(list))
 	for _, p := range list {
-		out = append(out, listed{toProjectJSON(p), sums[p.ID]})
+		out = append(out, listed{toProjectJSON(p), sums[p.ID], favorites[p.ID]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -155,7 +155,8 @@ export type Project = {
   app_count: number
   created_at: string
   updated_at: string
-  // Summary, on the list only.
+  // On the list only: whether it is a favorite of the signed-in user, then its summary.
+  favorite?: boolean
   apps_running?: number
   apps_stopped?: number
   apps_not_deployed?: number

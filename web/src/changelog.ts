@@ -15,6 +15,27 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.61.0',
+    changes: {
+      en: [
+        'Migrations: import the Compose stacks of Dokploy. Each service becomes an app, stopped, on the volumes the stack already has, with its variables, ports and domains. Read its notes before you deploy it.',
+        'Favorite projects: click the star of a project to list it first in the sidebar. Your favorites are yours alone.',
+      ],
+      fr: [
+        'Migrations : importez les stacks Compose de Dokploy. Chaque service devient une application, à l’arrêt, sur les volumes que la stack a déjà, avec ses variables, ses ports et ses domaines. Lisez ses remarques avant de la déployer.',
+        'Projets favoris : cliquez sur l’étoile d’un projet pour l’afficher en premier dans la barre latérale. Vos favoris ne concernent que vous.',
+      ],
+      ar: [
+        'الترحيل: استورد حزم Compose من Dokploy. تصبح كل خدمة تطبيقًا متوقفًا على وحدات التخزين التي تملكها الحزمة بالفعل، مع متغيراتها ومنافذها ونطاقاتها. اقرأ ملاحظاتها قبل نشرها.',
+        'المشاريع المفضلة: انقر على نجمة المشروع ليظهر أولًا في الشريط الجانبي. مفضلتك تخصك وحدك.',
+      ],
+      es: [
+        'Migraciones: importa los stacks Compose de Dokploy. Cada servicio se convierte en una aplicación, detenida, sobre los volúmenes que el stack ya tiene, con sus variables, puertos y dominios. Lee sus notas antes de desplegarla.',
+        'Proyectos favoritos: haz clic en la estrella de un proyecto para verlo primero en la barra lateral. Tus favoritos son solo tuyos.',
+      ],
+    },
+  },
+  {
     version: '0.60.0',
     date: '2026-12-24',
     changes: {

@@ -17,6 +17,7 @@ import { HardDrives } from '@phosphor-icons/react/dist/csr/HardDrives'
 import { EnvelopeSimple } from '@phosphor-icons/react/dist/csr/EnvelopeSimple'
 import { Package } from '@phosphor-icons/react/dist/csr/Package'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
+import { Star } from '@phosphor-icons/react/dist/csr/Star'
 import { SquaresFour } from '@phosphor-icons/react/dist/csr/SquaresFour'
 import type { Icon } from '@phosphor-icons/react'
 import { gitSourcesQuery, objectStoreQuery, projectsQuery, registriesQuery, registrySettingsQuery, type Project } from '../lib/api'
@@ -52,7 +53,10 @@ export function Sidebar() {
   const navigate = useNavigate()
   const [creatingProject, setCreatingProject] = useState(false)
 
-  const recent = [...(projects.data ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, PROJECTS_SHOWN)
+  // All favorites, by name so they keep their place, then the latest others while there is room.
+  const favorites = (projects.data ?? []).filter((p) => p.favorite).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+  const recent = (projects.data ?? []).filter((p) => !p.favorite).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const listed = [...favorites, ...recent.slice(0, Math.max(0, PROJECTS_SHOWN - favorites.length))]
   const failingDatabases = databases.data?.filter((d) => d.error).length ?? 0
   const failingAgents = agents.data?.filter((a) => ['failed', 'unavailable', 'missing', 'exited'].includes(agentShownStatus(a))).length ?? 0
   const runningAgents = agents.data?.filter((a) => agentShownStatus(a) === 'running').length ?? 0
@@ -72,10 +76,10 @@ export function Sidebar() {
             trailing={<span className="group-focus-within:opacity-0 group-hover:opacity-0"><Count n={projects.data?.length} /></span>} />
           <AddButton label={t.projects.newProject} onClick={() => setCreatingProject(true)} className="end-1.5" />
         </div>
-        {recent.length > 0 && (
+        {listed.length > 0 && (
           <ul className="ms-5 hidden border-s border-line ps-1.5 md:block">
-            {recent.map((p) => <ProjectItem key={p.id} project={p} onNewApp={() => navigate({ to: '/projects/$projectId/new', params: { projectId: p.id } })} />)}
-            {(projects.data?.length ?? 0) > PROJECTS_SHOWN && (
+            {listed.map((p) => <ProjectItem key={p.id} project={p} onNewApp={() => navigate({ to: '/projects/$projectId/new', params: { projectId: p.id } })} />)}
+            {(projects.data?.length ?? 0) > listed.length && (
               <li>
                 <Link to="/projects" className="block px-2 py-1 text-xs text-muted hover:text-fg">{ts.allProjects(projects.data!.length)}</Link>
               </li>
@@ -190,6 +194,7 @@ function ProjectItem({ project: p, onNewApp }: { project: Project; onNewApp: () 
         {({ isActive }) => <>
           <Dot tone={tone} />
           <span className={cx('min-w-0 flex-1 truncate', isActive && 'text-accent')}>{p.name}</span>
+          {p.favorite && <Star role="img" aria-label={ts.isFavorite} size={10} weight="fill" className="shrink-0 text-accent group-focus-within:opacity-0 group-hover:opacity-0" />}
           <span className="shrink-0 tabular-nums text-muted/70 group-focus-within:opacity-0 group-hover:opacity-0">{p.app_count}</span>
         </>}
       </Link>
