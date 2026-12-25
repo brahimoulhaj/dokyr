@@ -161,7 +161,10 @@ It is refused, with the reason, for:
 
 Apps that themselves run on Swarm or on a worker can use a shared instance: it joins their
 overlay networks. A running instance that could not be connected to every network says so on its
-page; restart it, or wait for the panel's next start, to retry.
+page, and in the log of the deployment that needed it; restart it, or deploy again, to retry.
+If turning the option on fails and the database cannot be taken off the networks it already
+joined, the option stays on, so that it never shows closed what is still open. Turn it off once
+Docker answers again.
 
 ## Connecting an app
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"panel/internal/executor"
 	"panel/internal/store"
@@ -31,9 +32,13 @@ func shareable(d store.DBInstance) error {
 	return nil
 }
 
+// sharingTimeout bounds a change of the setting, which outlives the request that asked for it.
+const sharingTimeout = time.Minute
+
 // SetShared opens an instance to the apps of every project of its organisation, or closes
 // it. The networks change at once, on a running database too. If they cannot, the setting
-// goes back to what it was, so it never says less than what is open.
+// goes back to what it was, but to closed only once the container is off every network it
+// joined: it never says less than what is open.
 func (s *Service) SetShared(ctx context.Context, id string, shared bool) (store.DBInstance, error) {
 	if !s.acquire(id) {
 		return store.DBInstance{}, ErrBusy
@@ -50,29 +55,43 @@ func (s *Service) SetShared(ctx context.Context, id string, shared bool) (store.
 	}
 	// A client that goes away must not leave the setting and the networks apart.
 	ctx = context.WithoutCancel(ctx)
+	change, cancel := context.WithTimeout(ctx, sharingTimeout)
+	defer cancel()
 	if d.Shared != shared {
-		if err := s.st.SetDBInstanceShared(ctx, id, shared); err != nil {
+		if err := s.st.SetDBInstanceShared(change, id, shared); err != nil {
 			return d, err
 		}
 	}
-	if err := s.syncShared(ctx, id); err != nil {
+	if err := s.syncShared(change, id); err != nil {
 		if d.Shared != shared {
-			err = errors.Join(err, s.st.SetDBInstanceShared(ctx, id, d.Shared), s.syncShared(ctx, id))
+			undo, cancel := context.WithTimeout(ctx, sharingTimeout)
+			defer cancel()
+			if d.Shared {
+				err = errors.Join(err, s.st.SetDBInstanceShared(undo, id, true), s.syncShared(undo, id))
+			} else {
+				err = errors.Join(err, s.closeShared(undo, id))
+			}
 		}
 		return d, err
 	}
-	if err := s.clearSharedProblem(ctx, id); err != nil {
+	if err := s.st.SetDBInstanceProblem(ctx, id, sharedProblem, ""); err != nil {
 		return d, err
 	}
 	return s.st.GetDBInstance(ctx, id)
 }
 
-func (s *Service) clearSharedProblem(ctx context.Context, id string) error {
-	d, err := s.st.GetDBInstance(ctx, id)
-	if err != nil || d.Error != sharedProblem {
-		return err
+// closeShared takes an instance off every network it visits, then marks it as not shared.
+// When it cannot, the instance stays marked as shared, and says that something is wrong.
+func (s *Service) closeShared(ctx context.Context, id string) error {
+	// Held for both, or a deployment could connect it again in between.
+	s.shareMu.Lock()
+	defer s.shareMu.Unlock()
+	if ex, ok := s.ex.(sharer); ok {
+		if err := ex.ShareDatabase(ctx, ContainerName(id), id, nil); err != nil && !errors.Is(err, executor.ErrNotFound) {
+			return errors.Join(err, s.st.SetDBInstanceProblem(context.WithoutCancel(ctx), id, "", sharedProblem))
+		}
 	}
-	return s.st.SetDBInstanceState(ctx, id, d.DesiredState, d.Status, "")
+	return s.st.SetDBInstanceShared(ctx, id, false)
 }
 
 // syncShared makes the container of an instance a guest on the networks of its
@@ -143,16 +162,12 @@ func (s *Service) appNetworks(ctx context.Context, org string) ([]string, error)
 	return keys, nil
 }
 
-// reshare is syncShared for a running instance, recording on it whether it worked.
-func (s *Service) reshare(ctx context.Context, d store.DBInstance) error {
-	err := s.syncShared(ctx, d.ID)
-	if err != nil {
-		if d.Error == "" {
-			_ = s.st.SetDBInstanceState(ctx, d.ID, d.DesiredState, d.Status, sharedProblem)
-		}
-		return fmt.Errorf("connect it to the networks of the apps: %w", err)
+// reshare is syncShared, recording on a running instance whether it worked.
+func (s *Service) reshare(ctx context.Context, id string) error {
+	if err := s.syncShared(ctx, id); err != nil {
+		return errors.Join(fmt.Errorf("connect it to the networks of the apps: %w", err), s.st.SetDBInstanceProblem(ctx, id, "", sharedProblem))
 	}
-	return s.clearSharedProblem(ctx, d.ID)
+	return s.st.SetDBInstanceProblem(ctx, id, sharedProblem, "")
 }
 
 // ShareWith connects the shared databases of a project's organisation to the networks its
@@ -175,7 +190,7 @@ func (s *Service) ShareWith(ctx context.Context, projectID string) error {
 		if !d.Shared {
 			continue
 		}
-		if err := s.syncShared(ctx, d.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := s.reshare(ctx, d.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			errs = append(errs, fmt.Errorf("database %s: %w", d.Name, err))
 		}
 	}

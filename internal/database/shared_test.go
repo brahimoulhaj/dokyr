@@ -15,6 +15,8 @@ import (
 type shareHost struct {
 	*testHost
 	running []bool
+	// closes makes only disconnecting work: a network cannot be joined.
+	closes bool
 }
 
 func (h *shareHost) VerifyDatabaseVolume(context.Context, string, bool) error { return nil }
@@ -22,6 +24,9 @@ func (h *shareHost) VerifyDatabaseVolume(context.Context, string, bool) error { 
 func (h *shareHost) ShareDatabase(ctx context.Context, name, resource string, keys []string) error {
 	if c, err := h.InspectContainer(ctx, name); err == nil {
 		h.running = append(h.running, c.Running)
+	}
+	if h.closes && len(keys) > 0 {
+		return errors.New("no such network")
 	}
 	return h.testHost.ShareDatabase(ctx, name, resource, keys)
 }
@@ -253,12 +258,48 @@ func TestSharedFailures(t *testing.T) {
 	}
 
 	// What could not be done is not shown as done, either way.
-	h.ShareError = errors.New("docker is away")
-	if _, err := svc.SetShared(ctx, d.ID, true); err == nil || state().Shared {
+	app, err := svc.st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", VPC: ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.closes = true
+	if _, err := svc.SetShared(ctx, d.ID, true); err == nil || state().Shared || state().Error != "" {
 		t.Fatalf("opened without a network: %v", err)
 	}
+	h.closes = false
+	// Nor as closed, when it may still be on a network it joined.
+	h.ShareError = errors.New("docker is away")
+	if _, err := svc.SetShared(ctx, d.ID, true); err == nil || !state().Shared || state().Error != sharedProblem {
+		t.Fatalf("shown as closed: %v %+v", err, state())
+	}
 	h.ShareError = nil
+	setShared(t, svc, d, false)
+	if got := state(); got.Error != "" {
+		t.Fatalf("still says %q", got.Error)
+	}
 	setShared(t, svc, d, true)
+
+	// A deployment that cannot connect it says so on the database, and the next one repairs it.
+	h.ShareError = errors.New("docker is away")
+	if err := svc.ShareWith(ctx, app.ProjectID); err == nil || state().Error != sharedProblem {
+		t.Fatalf("deployment hides the problem: %v %q", err, state().Error)
+	}
+	h.ShareError = nil
+	if err := svc.ShareWith(ctx, app.ProjectID); err != nil || state().Error != "" {
+		t.Fatalf("not repaired by a deployment: %v %q", err, state().Error)
+	}
+
+	// Another problem is kept, and so is the state of a database that is not running.
+	if err := svc.st.SetDBInstanceState(ctx, d.ID, store.StateRunning, "running", "disk full"); err != nil {
+		t.Fatal(err)
+	}
+	h.ShareError = errors.New("docker is away")
+	if err := svc.ShareWith(ctx, app.ProjectID); err == nil || state().Error != "disk full" {
+		t.Fatalf("overwrote a problem: %v %q", err, state().Error)
+	}
+	if err := svc.st.SetDBInstanceState(ctx, d.ID, store.StateRunning, "running", ""); err != nil {
+		t.Fatal(err)
+	}
 	h.ShareError = errors.New("docker is away")
 	if _, err := svc.SetShared(ctx, d.ID, false); err == nil || !state().Shared {
 		t.Fatalf("closed while still connected: %v", err)

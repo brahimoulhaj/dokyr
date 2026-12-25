@@ -176,10 +176,9 @@ function DatabaseSharing({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
     mutationFn: (shared: boolean) => withToast(() => api<DatabaseInstance>(`/databases/${d.id}/sharing`, { method: 'PUT', body: { shared } }), {
       loading: t.sharedSaving, success: t.sharedSaved, error: t.sharedFailed,
     }),
-    onSuccess: (next) => {
-      qc.setQueryData(databaseQuery(d.id).queryKey, next)
-      qc.invalidateQueries({ queryKey: ['databases'] })
-    },
+    onSuccess: (next) => qc.setQueryData(databaseQuery(d.id).queryKey, next),
+    // After a failure too: a database that could not be closed again still shows as open.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['databases'] }),
   })
   const why = !can.admin ? t.sharedAdmin : d.shared ? '' : d.worker_id ? t.sharedWorker : d.swarm_service ? t.sharedSwarm : d.vpc == null ? t.sharedLegacy : ''
   return <div className="border-t border-line p-4 text-sm"><div className="max-w-xl space-y-3">

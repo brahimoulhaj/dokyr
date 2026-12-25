@@ -545,11 +545,12 @@ func (s *Service) reconcile(ctx context.Context, id string) (problem, err error)
 		problem = errors.New("its state could not be read")
 	case d.DesiredState == store.StateRunning && runtime == "running":
 		// Apps may have come and gone while the panel was down, or Swarm away.
-		problem = s.reshare(ctx, d)
+		// After the gate, which would clear or replace what this records.
 		if d.PublicPort > 0 {
 			// Recreates the gate after a panel update (new image) or a lost container.
-			problem = errors.Join(problem, s.openGate(ctx, d))
+			problem = s.openGate(ctx, d)
 		}
+		problem = errors.Join(problem, s.reshare(ctx, id))
 	}
 	if action == "" {
 		s.release(id)

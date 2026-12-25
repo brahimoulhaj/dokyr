@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"panel/internal/account"
@@ -118,6 +119,8 @@ func (s *Server) handleDatabaseSharing(w http.ResponseWriter, r *http.Request) {
 	if s.databaseError(w, err) {
 		return
 	}
+	// The change is made even when the client has gone: so is its record.
+	r = r.WithContext(context.WithoutCancel(r.Context()))
 	action := "database.unshare"
 	if d.Shared {
 		action = "database.share"

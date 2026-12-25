@@ -26,6 +26,13 @@ func (s *Store) SetDBInstanceShared(ctx context.Context, did string, shared bool
 	return nil
 }
 
+// SetDBInstanceProblem replaces the message shown on a running instance, if it is still
+// from: another problem is not overwritten, nor the state of an operation under way.
+func (s *Store) SetDBInstanceProblem(ctx context.Context, did, from, to string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE db_instances SET error=?, updated_at=? WHERE id=? AND status='running' AND error=?`, to, now(), did, from)
+	return err
+}
+
 // ProjectOrg is the organisation a project belongs to.
 func (s *Store) ProjectOrg(ctx context.Context, project string) (string, error) {
 	var org string
