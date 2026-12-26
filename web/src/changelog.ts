@@ -16,6 +16,7 @@ export type Release = {
 export const changelog: Release[] = [
   {
     version: '0.64.0',
+    date: '2026-12-26',
     changes: {
       en: [
         'Apps can run as a chosen user and with extra groups (Settings, General). A Compose file’s user and group_add are now kept, so Jenkins and similar apps can use a mounted Docker socket.',
