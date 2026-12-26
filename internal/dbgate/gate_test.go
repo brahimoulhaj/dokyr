@@ -2,6 +2,7 @@ package dbgate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
@@ -165,6 +166,12 @@ func greeting(caps uint16) packet {
 	binary.LittleEndian.PutUint16(p[len(p)-2:], caps)
 	p = append(p, 33, 2, 0, 0, 0, 0) // charset, status, upper caps
 	return packet{seq: 0, payload: p}
+}
+
+func TestOversizedHandshakePacket(t *testing.T) {
+	if _, err := readPacket(bytes.NewReader([]byte{0xfe, 0xff, 0xff, 1})); err == nil || err == io.ErrUnexpectedEOF {
+		t.Fatalf("a 16 MiB packet before sign-in = %v", err)
+	}
 }
 
 // MySQL takes the password itself over TLS, so the gate speaks TLS with it and passes the

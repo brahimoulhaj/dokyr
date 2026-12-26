@@ -14,14 +14,14 @@ import (
 
 func TestMySQLDumpEdit(t *testing.T) {
 	data := "INSERT INTO `t` VALUES (1,'" + strings.Repeat("x", 3*lineHead) + "CREATE DEFINER=`wp`@`%` ');\n"
-	in := "CREATE DEFINER=`wp`@`%` FUNCTION `f`() RETURNS int\n" +
+	in := "ALTER DATABASE `wp` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin ;\nALTER DATABASE `wp2` CHARACTER SET latin1 ;\nCREATE DEFINER=`wp`@`%` FUNCTION `f`() RETURNS int\n" +
 		"/*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */\n" +
 		"/*!50003 CREATE*/ /*!50017 DEFINER=`o``dd`@`10.0.%`*/ /*!50003 TRIGGER `a` BEFORE INSERT ON `t`\n" +
 		"/*!50106 CREATE*/ /*!50117 DEFINER=`wp`@`%`*/ /*!50106 EVENT `e` ON SCHEDULE EVERY 1 DAY\n" +
 		"/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;\n" +
 		"/*!50003 SET sql_mode              = 'NO_AUTO_CREATE_USER' */ ;\n" +
 		data + "  SELECT 'DEFINER=`wp`@`%`';\nlast line, unfinished"
-	want := "CREATE DEFINER=`app`@`%` FUNCTION `f`() RETURNS int\n" +
+	want := "ALTER DATABASE `new` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin ;\nALTER DATABASE `wp2` CHARACTER SET latin1 ;\nCREATE DEFINER=`app`@`%` FUNCTION `f`() RETURNS int\n" +
 		"/*!50013 DEFINER=`app`@`%` SQL SECURITY DEFINER */\n" +
 		"/*!50003 CREATE*/ /*!50017 DEFINER=`app`@`%`*/ /*!50003 TRIGGER `a` BEFORE INSERT ON `t`\n" +
 		"/*!50106 CREATE*/ /*!50117 DEFINER=`app`@`%`*/ /*!50106 EVENT `e` ON SCHEDULE EVERY 1 DAY\n" +
@@ -30,7 +30,7 @@ func TestMySQLDumpEdit(t *testing.T) {
 		data + "  SELECT 'DEFINER=`wp`@`%`';\nlast line, unfinished"
 	for _, size := range []int{1, 7, lineHead, 1 << 20} { // however the dump is cut into writes
 		var out bytes.Buffer
-		e := &lineEditor{w: &out, edit: mysqlDumpEdit(store.DBInstance{Engine: "mysql", Username: "app"})}
+		e := &lineEditor{w: &out, edit: mysqlDumpEdit(store.DBInstance{Engine: "mysql", Username: "app", DatabaseName: "new"}, "wp")}
 		if _, err := io.CopyBuffer(struct{ io.Writer }{e}, struct{ io.Reader }{strings.NewReader(in)}, make([]byte, size)); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ type mysqlCopyHost struct {
 }
 
 func (h *mysqlCopyHost) ServiceContainer(context.Context, string) (string, error) {
-	return "", executor.ErrNotFound
+	return "app-blog", nil
 }
 
 func (h *mysqlCopyHost) ExecOutput(_ context.Context, _ string, c executor.Command) (string, error) {
@@ -136,5 +136,23 @@ func TestCopyMySQLApp(t *testing.T) {
 				t.Errorf("notes = %v", notes)
 			}
 		})
+	}
+}
+
+// The root password Dokploy remembers may have been changed on the server since.
+func TestCopyMySQLServiceRootPassword(t *testing.T) {
+	for works, as := range map[bool]string{true: "root", false: "wp"} {
+		s, base, p := testService(t)
+		h := &mysqlCopyHost{testHost: base, rootWorks: works, version: "8.4.2", databases: "wp\n"}
+		s.ex = h
+		src := CopySource{Service: "blog-db", Database: "wp", Username: "wp", Password: "s3=cret", RootPassword: "r00t"}
+		_, op, _, err := s.Copy(context.Background(), src, input(p, "mysql", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Wait()
+		if op, _ = s.st.GetDBOperation(context.Background(), op.ID); op.Status != "succeeded" || !strings.Contains(h.dumpedAs, "--user="+as+" ") {
+			t.Errorf("root password works %v: %+v, dumped as %s", works, op, h.dumpedAs)
+		}
 	}
 }

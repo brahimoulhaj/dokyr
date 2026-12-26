@@ -98,7 +98,8 @@ func TestRealCopyMySQL(t *testing.T) {
 				CREATE TRIGGER logged AFTER INSERT ON wp_posts FOR EACH ROW INSERT INTO wp_log VALUES (NEW.id);
 				CREATE FUNCTION posts() RETURNS INT READS SQL DATA RETURN (SELECT COUNT(*) FROM wp_posts);
 				CREATE PROCEDURE clean() DELETE FROM wp_log;
-				CREATE EVENT tidy ON SCHEDULE EVERY 1 DAY DO CALL clean();`); err != nil {
+				CREATE EVENT tidy ON SCHEDULE EVERY 1 DAY DO CALL clean();
+				ALTER DATABASE wordpress COLLATE utf8mb4_bin; -- the dump then names the database`); err != nil {
 				t.Fatalf("fill the source: %v %s", err, out)
 			}
 

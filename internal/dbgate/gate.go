@@ -268,6 +268,10 @@ const (
 	clientProtocol = 0x00000200 // CLIENT_PROTOCOL_41
 )
 
+// maxPacket bounds what a client that has not signed in can make the gate hold: with
+// maxHandshakes of them, 8 MiB of the gate's 64. A sign-in with all its attributes fits.
+const maxPacket = 128 << 10
+
 type packet struct {
 	seq     byte
 	payload []byte
@@ -279,7 +283,7 @@ func readPacket(r io.Reader) (packet, error) {
 		return packet{}, err
 	}
 	n := int(h[0]) | int(h[1])<<8 | int(h[2])<<16
-	if n >= 1<<24-1 {
+	if n > maxPacket {
 		return packet{}, errors.New("oversized handshake packet")
 	}
 	p := packet{seq: h[3], payload: make([]byte, n)}

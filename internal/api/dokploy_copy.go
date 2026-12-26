@@ -199,10 +199,8 @@ func (s *Server) handleCopyDokployDatabase(w http.ResponseWriter, r *http.Reques
 		invalid(w, "this database runs an image of its own, not an official one; import it as an app")
 		return
 	}
-	source := database.CopySource{Service: from.AppName, Database: from.DatabaseName, Username: from.DatabaseUser, Password: from.DatabasePassword}
-	if (image.Engine == "mysql" || image.Engine == "mariadb") && from.DatabaseRootPassword != "" {
-		source.Username, source.Password = "root", from.DatabaseRootPassword // who sees every routine
-	}
 	// The network the imported apps of the project are on.
-	s.startDatabaseCopy(w, r, source, in.instance(p.ID, image.Engine), in.Source, "Dokploy "+from.AppName)
+	s.startDatabaseCopy(w, r, database.CopySource{
+		Service: from.AppName, Database: from.DatabaseName, Username: from.DatabaseUser, Password: from.DatabasePassword, RootPassword: from.DatabaseRootPassword,
+	}, in.instance(p.ID, image.Engine), in.Source, "Dokploy "+from.AppName)
 }

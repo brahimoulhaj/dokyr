@@ -29,6 +29,9 @@ type CopySource struct {
 	Password string
 	// AppUser is who the source's own apps sign in as, when Username is its administrator.
 	AppUser string
+	// RootPassword is tried first for MySQL and MariaDB, whose administrator sees every
+	// routine. It may be out of date: then Username signs in.
+	RootPassword string
 }
 
 func (c CopySource) named() bool { return c.Service != "" || c.App != "" }
@@ -86,7 +89,7 @@ type foreignHost interface {
 }
 
 // sourceName keeps the database's own programs from reading a name as a connection string or an option.
-var sourceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
+var sourceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 
 // copyRole owns what a copy loads until it is handed to the application user. It cannot
 // log in, and exists only inside the transaction of the load.
@@ -126,6 +129,9 @@ func (s *Service) Copy(ctx context.Context, src CopySource, in store.DBInstance)
 	}
 	if err != nil {
 		return d, op, nil, err
+	}
+	if isMySQL(in.Engine) {
+		src = src.asRoot(check, host, cid, in.Engine)
 	}
 	if in.Engine == "redis" {
 		in, err = checkRedisSource(check, host, cid, src, in)

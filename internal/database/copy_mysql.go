@@ -55,13 +55,11 @@ func mysqlAppSource(ctx context.Context, host foreignHost, cid, engine string, e
 	}
 	src.Database, src.AppUser = get("DATABASE"), get("USER")
 	src.Username, src.Password = src.AppUser, get("PASSWORD")
-	root := src
-	root.Username, root.Password = "root", get("ROOT_PASSWORD")
-	if root.Password != "" || src.Username == "" {
-		if _, err := host.ExecOutput(ctx, cid, root.mysqlQuery(engine, "SELECT 1")); err == nil || src.Username == "" {
-			src = root
-		}
+	src.RootPassword = get("ROOT_PASSWORD")
+	if src.Username == "" {
+		src.Username, src.Password = "root", src.RootPassword
 	}
+	src = src.asRoot(ctx, host, cid, engine)
 	if src.Database != "" {
 		return src, nil
 	}
@@ -74,6 +72,21 @@ func mysqlAppSource(ctx context.Context, host foreignHost, cid, engine string, e
 	}
 	src.Database = list[0]
 	return src, nil
+}
+
+// asRoot is the source signed in to as the administrator, or as it was when RootPassword is
+// not, or no longer, the administrator's.
+func (c CopySource) asRoot(ctx context.Context, host foreignHost, cid, engine string) CopySource {
+	root := c
+	root.Username, root.Password, root.RootPassword = "root", c.RootPassword, ""
+	c.RootPassword = ""
+	if root.Password == "" {
+		return c
+	}
+	if _, err := host.ExecOutput(ctx, cid, root.mysqlQuery(engine, "SELECT 1")); err != nil {
+		return c
+	}
+	return root
 }
 
 func mysqlDatabases(ctx context.Context, host foreignHost, cid, engine string, src CopySource) ([]string, error) {
@@ -134,7 +147,7 @@ func (s *Service) copyMySQL(ctx context.Context, host foreignHost, cid string, d
 	load.Args = append(load.Args, "--binary-mode")
 	r, w := io.Pipe()
 	go func() {
-		e := &lineEditor{w: w, edit: mysqlDumpEdit(d)}
+		e := &lineEditor{w: w, edit: mysqlDumpEdit(d, src.Database)}
 		_, err := io.Copy(e, z)
 		if err == nil {
 			err = e.flush()
@@ -154,11 +167,16 @@ var mysqlDefiner = regexp.MustCompile("^((?:CREATE |/\\*!\\d+ (?:CREATE\\*/ /\\*
 
 var noAutoCreateUser = regexp.MustCompile(`,NO_AUTO_CREATE_USER|NO_AUTO_CREATE_USER,?`)
 
-// mysqlDumpEdit makes the application user the definer of what a dump creates, and leaves
-// out the SQL mode of MySQL 5.7 that MySQL 8 refuses.
-func mysqlDumpEdit(d store.DBInstance) func([]byte) []byte {
+// mysqlDumpEdit makes the application user the definer of what a dump of the database from
+// creates, and leaves out the SQL mode of MySQL 5.7 that MySQL 8 refuses. A dump names its
+// database in one place: around a routine older than the database's default collation.
+func mysqlDumpEdit(d store.DBInstance, from string) func([]byte) []byte {
 	definer := []byte("${1}" + sqlIdentifier(d.Engine, d.Username) + "@`%`")
+	alter, altered := []byte("ALTER DATABASE "+sqlIdentifier(d.Engine, from)+" "), []byte("ALTER DATABASE "+sqlIdentifier(d.Engine, d.DatabaseName)+" ")
 	return func(line []byte) []byte {
+		if rest, ok := bytes.CutPrefix(line, alter); ok {
+			return append(bytes.Clone(altered), rest...)
+		}
 		if d.Engine == "mysql" && bytes.HasPrefix(line, []byte("/*!50003 SET sql_mode ")) {
 			return noAutoCreateUser.ReplaceAll(line, nil)
 		}
