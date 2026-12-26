@@ -252,6 +252,9 @@ func dumpCommand(d store.DBInstance, c map[string]string, name string) executor.
 	if d.Engine == "postgres" {
 		return executor.Command{Args: []string{"pg_dump", "-h", "127.0.0.1", "-U", "postgres", "--no-owner", "--no-acl", "--no-tablespaces", "--dbname", name}, Env: map[string]string{"PGPASSWORD": c["root_password"]}}
 	}
+	if d.Engine == "mysql" {
+		return executor.Command{Args: []string{"mysqldump", "--user=root", "--single-transaction", "--quick", "--routines", "--events", "--triggers", "--skip-add-locks", "--no-tablespaces", "--set-gtid-purged=OFF", name}, Env: map[string]string{"MYSQL_PWD": c["root_password"]}}
+	}
 	return executor.Command{Args: []string{"mariadb-dump", "--user=root", "--single-transaction", "--quick", "--routines", "--events", "--triggers", "--skip-add-locks", name}, Env: map[string]string{"MYSQL_PWD": c["root_password"]}}
 }
 

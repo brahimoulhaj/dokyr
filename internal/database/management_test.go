@@ -12,7 +12,7 @@ import (
 )
 
 func TestManageDatabasesUsersAndGrants(t *testing.T) {
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}} {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}} {
 		t.Run(engine.name, func(t *testing.T) {
 			svc, h, p := testService(t)
 			ctx := context.Background()
@@ -200,6 +200,35 @@ func TestMariaDBPermissionSQL(t *testing.T) {
 	}
 }
 
+func TestMySQLPermissionSQL(t *testing.T) {
+	p := map[string]string{"database": "analytics_data", "username": "reader", "access": "none"}
+	revoke := "REVOKE IF EXISTS ALL PRIVILEGES ON `analytics\\_data`.* FROM 'reader'@'%';\n"
+	if sql := grantSQL(store.DBInstance{Engine: "mysql"}, p, store.DatabaseCatalog{}); sql != revoke {
+		t.Fatal(sql)
+	}
+	p["access"] = "full"
+	if sql := grantSQL(store.DBInstance{Engine: "mysql"}, p, store.DatabaseCatalog{}); sql != revoke+"GRANT ALL PRIVILEGES ON `analytics\\_data`.* TO 'reader'@'%';\n" {
+		t.Fatal(sql)
+	}
+}
+
+func TestMySQLUserNameLimit(t *testing.T) {
+	s, _, p := testService(t)
+	in := input(p, "mysql", "9.7")
+	in.Username = strings.Repeat("a", 33)
+	if err := Validate(in); !errors.Is(err, ErrInvalid) {
+		t.Errorf("33 characters = %v", err)
+	}
+	d, err := s.Create(context.Background(), input(p, "mysql", "9.7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	if _, err := s.Manage(context.Background(), d.ID, "user_create", map[string]string{"name": in.Username}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a new user of 33 characters = %v", err)
+	}
+}
+
 type failingManagementHost struct{ *testHost }
 
 func (h failingManagementHost) Exec(ctx context.Context, id string, cmd executor.Command) error {
@@ -254,7 +283,7 @@ func (h *syncHost) ExecOutput(_ context.Context, _ string, cmd executor.Command)
 }
 
 func TestCatalogSync(t *testing.T) {
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}} {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}} {
 		t.Run(engine.name, func(t *testing.T) {
 			svc, h, p := testService(t)
 			ctx := context.Background()
@@ -310,7 +339,7 @@ func TestCatalogSync(t *testing.T) {
 			sh := &syncHost{testHost: h}
 			sh.answers = func(cmd executor.Command) string {
 				sql := cmd.Input
-				if engine.name == "mariadb" {
+				if isMySQL(engine.name) {
 					switch {
 					case strings.Contains(sql, "information_schema.schemata"):
 						return d.DatabaseName + "\nmanual_db\nwe\"ird\n"

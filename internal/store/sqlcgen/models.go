@@ -205,8 +205,8 @@ type DbInstance struct {
 	Vpc           sql.NullString
 	SwarmService  int64
 	RequireVolume int64
-	Engine        string
 	Shared        int64
+	Engine        string
 }
 
 type DbOperation struct {

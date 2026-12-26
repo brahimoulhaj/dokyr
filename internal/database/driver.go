@@ -24,6 +24,7 @@ type Engine struct {
 func Engines() []Engine {
 	return []Engine{
 		{"postgres", "PostgreSQL", []string{"18", "17", "16", "18" + vectorSuffix, "17" + vectorSuffix, "16" + vectorSuffix}, 5432},
+		{"mysql", "MySQL", []string{"9.7", "8.4"}, 3306},
 		{"mariadb", "MariaDB", []string{"11.8", "11.4", "10.11"}, 3306},
 		{"redis", "Redis", []string{"8", "7"}, 6379},
 	}
@@ -58,6 +59,8 @@ func engineDriver(engine, version string) (Driver, error) {
 			switch engine {
 			case "postgres":
 				return postgres{}, nil
+			case "mysql":
+				return mySQL{}, nil
 			case "redis":
 				return redis{}, nil
 			}
@@ -138,6 +141,39 @@ func (mariaDB) Ready(ctx context.Context, ex executor.CommandExecutor, cid strin
 
 func (mariaDB) Initialize(context.Context, executor.CommandExecutor, string, store.DBInstance, map[string]string) error {
 	return nil // The image creates the database and scoped application user on its first run.
+}
+
+// isMySQL tells whether an engine speaks MySQL's protocol and SQL: MySQL or MariaDB.
+func isMySQL(engine string) bool { return engine == "mysql" || engine == "mariadb" }
+
+// mysqlUserMax is the longest user name MySQL accepts; MariaDB takes longer ones.
+const mysqlUserMax = 32
+
+type mySQL struct{}
+
+func (mySQL) Spec(d store.DBInstance, c map[string]string) executor.ContainerSpec {
+	return executor.ContainerSpec{Image: "mysql:" + d.Version, Env: map[string]string{
+		"MYSQL_ROOT_HOST":     "localhost",
+		"MYSQL_ROOT_PASSWORD": c["root_password"], "MYSQL_DATABASE": d.DatabaseName,
+		"MYSQL_USER": d.Username, "MYSQL_PASSWORD": c["password"],
+	}, Command: []string{
+		// As MariaDB ships it. There is no replica to feed a binary log to, and with one only
+		// an administrator may create a trigger or a function. The performance schema alone
+		// takes 200 MB.
+		"--disable-log-bin", "--performance-schema=OFF", "--mysqlx=OFF",
+	}, Mounts: []executor.Mount{{Volume: VolumeName(d.ID), Target: "/var/lib/mysql"}}}
+}
+
+func (mySQL) Ready(ctx context.Context, ex executor.CommandExecutor, cid string, d store.DBInstance, c map[string]string) error {
+	// Over TCP for the same reason as MariaDB.
+	return ex.Exec(ctx, cid, executor.Command{
+		Args: []string{"mysql", "--protocol=tcp", "--host=127.0.0.1", "--connect-timeout=3", "--user=" + d.Username, "--database=" + d.DatabaseName, "-e", "SELECT 1"},
+		Env:  map[string]string{"MYSQL_PWD": c["password"]},
+	})
+}
+
+func (mySQL) Initialize(context.Context, executor.CommandExecutor, string, store.DBInstance, map[string]string) error {
+	return nil // As for MariaDB.
 }
 
 type redis struct{}

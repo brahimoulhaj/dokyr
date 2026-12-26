@@ -27,7 +27,7 @@ func importableName(name string) bool {
 	}
 	switch strings.ToLower(name) {
 	case "root", "postgres", "mysql", "sys", "information_schema", "performance_schema", "template0", "template1",
-		"mariadb.sys", "healthcheck", "public":
+		"mysql.sys", "mysql.session", "mysql.infoschema", "mariadb.sys", "healthcheck", "public":
 		return false
 	}
 	return true
@@ -77,7 +77,7 @@ func (r SyncResult) String() string {
 // tab-separated lines, nothing else.
 func queryCommand(d store.DBInstance, c map[string]string, db, sql string) executor.Command {
 	cmd := adminCommand(d, c, db, sql)
-	if d.Engine == "mariadb" {
+	if isMySQL(d.Engine) {
 		cmd.Args = append(cmd.Args, "--skip-column-names")
 	} else {
 		cmd.Args = append(cmd.Args, "-A", "-t", "-F", "\t")
@@ -160,11 +160,16 @@ func (s *Service) readServerCatalog(ctx context.Context, d store.DBInstance, c m
 	}
 	yes := func(v string) bool { return v == "t" || v == "Y" }
 	var err error
-	if d.Engine == "mariadb" {
+	if isMySQL(d.Engine) {
 		if cat.databases, err = names("", "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','sys','information_schema','performance_schema');\n"); err != nil {
 			return cat, err
 		}
-		if cat.users, err = names("", "SELECT User FROM mysql.user WHERE Host = '%' AND User NOT IN ('', 'root', 'mariadb.sys', 'healthcheck');\n"); err != nil {
+		login := ""
+		if d.Engine == "mysql" {
+			// MySQL keeps its roles among the users: locked, expired and without a password.
+			login = " AND NOT (account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')"
+		}
+		if cat.users, err = names("", "SELECT User FROM mysql.user WHERE Host = '%' AND User NOT IN ('', 'root', 'mariadb.sys', 'healthcheck')"+login+";\n"); err != nil {
 			return cat, err
 		}
 		// Privileges on every database, then on each one. Columns: read, write, full.

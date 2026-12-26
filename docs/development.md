@@ -99,7 +99,7 @@ internal/executor/    container host seam; local Docker implementation
 internal/proxy/       Caddy container, admin API client, config builder
 internal/deploy/      deploy pipeline: pull, start, switch route, remove old; start/stop/restart
 internal/hostcron/    cron jobs: schedule and runs of commands on the host
-internal/database/    project-scoped Postgres/MariaDB/Redis provisioning, lifecycle, connection references
+internal/database/    project-scoped Postgres/MySQL/MariaDB/Redis provisioning, lifecycle, connection references
 internal/api/         HTTP handlers, middleware, embedded SPA
 internal/webui/       go:embed target for the built web app
 web/                  React + TypeScript + Vite + Tailwind

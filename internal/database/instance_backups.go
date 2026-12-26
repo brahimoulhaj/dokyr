@@ -281,7 +281,7 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 			return e
 		}
 		sql := "CREATE ROLE " + pgIdentifier(u.Name) + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD " + sqlLiteral(secret) + ";\n"
-		if d.Engine == "mariadb" {
+		if isMySQL(d.Engine) {
 			sql = "CREATE USER " + mariaAccount(u.Name) + " IDENTIFIED BY " + sqlLiteral(secret) + ";\n"
 		}
 		if e = run("postgres", sql); e != nil {

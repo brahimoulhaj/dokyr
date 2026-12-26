@@ -24,7 +24,7 @@ import (
 type Config struct {
 	Listen string // e.g. ":5432"
 	Target string // the database on the private network, e.g. "dokyr-db-x:5432"
-	Engine string // "postgres" or "mariadb"
+	Engine string // "postgres", "mysql" or "mariadb"
 	Allow  []netip.Prefix
 	Cert   tls.Certificate
 	Log    *slog.Logger
@@ -34,7 +34,7 @@ type Config struct {
 }
 
 // maxHandshakes is how many connections may be in the unauthenticated phase at once. A
-// client in that phase costs a goroutine and, for MariaDB, a connection to the database:
+// client in that phase costs a goroutine and, for MySQL and MariaDB, a connection to the database:
 // without a cap, anyone who can reach the port could use up the database's own limit.
 const maxHandshakes = 64
 
@@ -78,7 +78,7 @@ func Allowed(allow []netip.Prefix, addr netip.Addr) bool {
 
 // Serve accepts connections until ctx ends.
 func Serve(ctx context.Context, c Config) error {
-	if c.Engine != "postgres" && c.Engine != "mariadb" {
+	if c.Engine != "postgres" && c.Engine != "mysql" && c.Engine != "mariadb" {
 		return fmt.Errorf("unknown engine %q", c.Engine)
 	}
 	l, err := net.Listen("tcp", c.Listen)
@@ -140,7 +140,7 @@ func (c Config) handle(ctx context.Context, conn net.Conn) {
 	if c.Engine == "postgres" {
 		err = c.postgres(ctx, conn)
 	} else {
-		err = c.mariadb(ctx, conn)
+		err = c.mysql(ctx, conn)
 	}
 	if err != nil {
 		c.Log.Info("connection closed", "remote", remote.Addr().String(), "reason", err.Error())
@@ -268,6 +268,10 @@ const (
 	clientProtocol = 0x00000200 // CLIENT_PROTOCOL_41
 )
 
+// maxPacket bounds what a client that has not signed in can make the gate hold: with
+// maxHandshakes of them, 8 MiB of the gate's 64. A sign-in with all its attributes fits.
+const maxPacket = 128 << 10
+
 type packet struct {
 	seq     byte
 	payload []byte
@@ -279,7 +283,7 @@ func readPacket(r io.Reader) (packet, error) {
 		return packet{}, err
 	}
 	n := int(h[0]) | int(h[1])<<8 | int(h[2])<<16
-	if n >= 1<<24-1 {
+	if n > maxPacket {
 		return packet{}, errors.New("oversized handshake packet")
 	}
 	p := packet{seq: h[3], payload: make([]byte, n)}
@@ -314,7 +318,7 @@ func greetingCapsOffset(p []byte) (int, error) {
 	return off, nil
 }
 
-func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
+func (c Config) mysql(ctx context.Context, conn net.Conn) error {
 	backend, err := c.dial(ctx)
 	if err != nil {
 		return err
@@ -335,6 +339,13 @@ func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
 	}
 	// The gate offers TLS on the server's behalf.
 	caps := binary.LittleEndian.Uint16(greeting.payload[off:])
+	// MySQL's caching_sha2_password takes the password itself, but only over TLS: a client
+	// that has TLS with the gate sends it, so the gate needs TLS with the server too.
+	secure := c.Engine == "mysql"
+	if secure && caps&clientSSL == 0 {
+		_ = writePacket(conn, myError(greeting.seq, "the database does not accept TLS connections"))
+		return errors.New("the database does not offer TLS")
+	}
 	binary.LittleEndian.PutUint16(greeting.payload[off:], caps|clientSSL)
 	if err := writePacket(conn, greeting); err != nil {
 		return err
@@ -345,12 +356,28 @@ func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
 		return err
 	}
 	if len(req.payload) < 4 || binary.LittleEndian.Uint32(req.payload)&clientSSL == 0 {
-		_ = writePacket(conn, myError(req.seq+1, "TLS is required for public connections; connect with --ssl"))
+		option := "--ssl"
+		if secure {
+			option = "--ssl-mode=REQUIRED"
+		}
+		_ = writePacket(conn, myError(req.seq+1, "TLS is required for public connections; connect with "+option))
 		return errors.New("client did not request TLS")
 	}
 	client := tls.Server(&bufferedConn{conn, cr}, c.tlsConfig())
 	if err := client.HandshakeContext(ctx); err != nil {
 		return err
+	}
+	server, sr := backend, br
+	if secure {
+		if err := writePacket(backend, req); err != nil {
+			return err
+		}
+		// The server's certificate is its own, self-signed; the network is private.
+		tc := tls.Client(&bufferedConn{backend, br}, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			return err
+		}
+		server, sr = tc, bufio.NewReader(tc)
 	}
 	tr := bufio.NewReader(client)
 	resp, err := readPacket(tr)
@@ -360,20 +387,24 @@ func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
 	if len(resp.payload) < 4 {
 		return errors.New("short handshake response")
 	}
-	// The server never saw the SSL request: clear the flag, and shift sequence ids by
-	// one in both directions until authentication ends.
-	flags := binary.LittleEndian.Uint32(resp.payload) &^ clientSSL
-	binary.LittleEndian.PutUint32(resp.payload, flags)
-	resp.seq--
-	if err := writePacket(backend, resp); err != nil {
+	var shift byte
+	if !secure {
+		// The server never saw the SSL request: clear the flag, and shift sequence ids by
+		// one in both directions until authentication ends.
+		flags := binary.LittleEndian.Uint32(resp.payload) &^ clientSSL
+		binary.LittleEndian.PutUint32(resp.payload, flags)
+		shift = 1
+	}
+	resp.seq -= shift
+	if err := writePacket(server, resp); err != nil {
 		return err
 	}
 	for {
-		p, err := readPacket(br)
+		p, err := readPacket(sr)
 		if err != nil {
 			return err
 		}
-		p.seq++
+		p.seq += shift
 		if err := writePacket(client, p); err != nil {
 			return err
 		}
@@ -387,7 +418,7 @@ func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
 			}
 			// Bytes already buffered from either side must not be lost.
 			c.established()
-			pipe(&bufferedConn{client, tr}, &bufferedConn{backend, br})
+			pipe(&bufferedConn{client, tr}, &bufferedConn{server, sr})
 			return nil
 		}
 		if len(p.payload) == 2 && p.payload[0] == 0x01 && p.payload[1] == 0x03 {
@@ -398,8 +429,8 @@ func (c Config) mariadb(ctx context.Context, conn net.Conn) error {
 		if err != nil {
 			return err
 		}
-		q.seq--
-		if err := writePacket(backend, q); err != nil {
+		q.seq -= shift
+		if err := writePacket(server, q); err != nil {
 			return err
 		}
 	}

@@ -161,8 +161,8 @@ CREATE TABLE db_instances (
     status TEXT NOT NULL DEFAULT 'provisioning',
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0, engine TEXT NOT NULL DEFAULT 'postgres' CHECK (engine IN ('postgres', 'mariadb', 'redis')), shared INTEGER NOT NULL DEFAULT 0
-    CHECK (shared IN (0,1) AND (shared = 0 OR (vpc IS NOT NULL AND swarm_service = 0 AND worker_id = ''))),
+    updated_at TEXT NOT NULL, public_port INTEGER NOT NULL DEFAULT 0 CHECK(public_port BETWEEN 0 AND 65535), public_allow TEXT NOT NULL DEFAULT '', worker_id TEXT NOT NULL DEFAULT '', vpc TEXT, swarm_service INTEGER NOT NULL DEFAULT 0 CHECK (swarm_service IN (0,1) AND (swarm_service=0 OR worker_id='')), require_volume INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 0
+    CHECK (shared IN (0,1) AND (shared = 0 OR (vpc IS NOT NULL AND swarm_service = 0 AND worker_id = ''))), engine TEXT NOT NULL DEFAULT 'postgres' CHECK (engine IN ('postgres', 'mariadb', 'redis', 'mysql')),
     UNIQUE(project_id, name)
 );
 

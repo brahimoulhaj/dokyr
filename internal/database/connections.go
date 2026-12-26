@@ -17,7 +17,7 @@ import (
 func Connection(d store.DBInstance, creds map[string]string) map[string]string {
 	port, scheme := 5432, "postgresql"
 	switch d.Engine {
-	case "mariadb":
+	case "mysql", "mariadb":
 		port, scheme = 3306, "mysql"
 	case "redis":
 		port, scheme = 6379, "redis"

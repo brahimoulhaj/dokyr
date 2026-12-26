@@ -50,8 +50,8 @@ func TestRealPublicPort(t *testing.T) {
 	}
 	t.Cleanup(func() { exec.Command("docker", "image", "rm", "-f", image).Run() })
 
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}} {
-		t.Run(engine.name, func(t *testing.T) {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}, {"mysql", "8.4"}} {
+		t.Run(engine.name+engine.version, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 			defer cancel()
 			network := fmt.Sprintf("dbpublic-%d", time.Now().UnixNano())
@@ -115,7 +115,7 @@ func TestRealPublicPort(t *testing.T) {
 				if engine.name == "postgres" {
 					base = append(base, "-e", "PGPASSWORD="+creds["password"], "-e", "PGCONNECT_TIMEOUT=5", "postgres:"+engine.version, "psql")
 				} else {
-					base = append(base, "-e", "MYSQL_PWD="+creds["password"], "mariadb:"+engine.version, "mariadb", "--connect-timeout=5")
+					base = append(base, "-e", "MYSQL_PWD="+creds["password"], engine.name+":"+engine.version, engine.name, "--connect-timeout=5")
 				}
 				out, err := exec.CommandContext(ctx, "docker", append(base, args...)...).CombinedOutput()
 				if err != nil {
@@ -133,6 +133,8 @@ func TestRealPublicPort(t *testing.T) {
 			var tlsOK, verified, plain []string
 			if engine.name == "postgres" {
 				tlsOK, verified, plain = pg("require"), pg("verify-full", "sslrootcert=/certs/ca.pem"), pg("disable")
+			} else if engine.name == "mysql" {
+				tlsOK, verified, plain = my("--ssl-mode=REQUIRED"), my("--ssl-mode=VERIFY_IDENTITY", "--ssl-ca=/certs/ca.pem"), my("--ssl-mode=DISABLED")
 			} else {
 				tlsOK, verified, plain = my("--ssl", "--disable-ssl-verify-server-cert"), my("--ssl", "--ssl-ca=/certs/ca.pem", "--ssl-verify-server-cert"), my("--skip-ssl")
 			}
@@ -147,6 +149,9 @@ func TestRealPublicPort(t *testing.T) {
 			}
 			if tlsErr != nil {
 				t.Fatal("TLS connection failed:", tlsErr)
+			}
+			if err := connect(append(tlsOK, "--password=wrong")...); engine.name == "mysql" && (err == nil || !strings.Contains(err.Error(), "Access denied")) {
+				t.Fatal("wrong password:", err)
 			}
 			if err := connect(verified...); err != nil {
 				t.Fatal("verified TLS connection failed:", err)

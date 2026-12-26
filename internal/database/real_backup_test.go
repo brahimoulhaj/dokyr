@@ -30,7 +30,7 @@ func TestRealInstanceBackupRestore(t *testing.T) {
 	if out, err := exec.Command("docker", "image", "inspect", s3Image).CombinedOutput(); err != nil {
 		t.Skipf("no %s image locally: %s", s3Image, out)
 	}
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}} {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}} {
 		t.Run(engine.name+engine.version, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 			defer cancel()

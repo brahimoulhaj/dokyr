@@ -192,7 +192,7 @@ func TestDokployCopyDatabase(t *testing.T) {
 	for source, want := range map[string]string{
 		"dokploy:postgres:id:pg-3":     "import it as an app",
 		"dokploy:postgres:id:gone":     "no longer in Dokploy",
-		"dokploy:application:id:a-web": "only a PostgreSQL or Redis database",
+		"dokploy:application:id:a-web": "only a PostgreSQL, MySQL, MariaDB or Redis database",
 	} {
 		in["source"], in["name"] = source, "other"
 		if out := e.must(422, "POST", endpoint+"/database", in); !strings.Contains(out["error"].(map[string]any)["message"].(string), want) {
@@ -270,6 +270,11 @@ func TestCopyAppDatabase(t *testing.T) {
 	}
 	e.must(422, "GET", web+"/managed-copy", nil)
 
+	for name, image := range map[string]string{"mysql": "mysql:8.4", "mariadb": "mariadb:latest"} { // the web app's button
+		if _, a := app(name, image); a["database"] != name {
+			t.Errorf("%s: database = %v", image, a["database"])
+		}
+	}
 	pg, a := app("postgres", "pgvector/pgvector:pg16")
 	if a["database"] != "postgres" {
 		t.Errorf("database = %v", a["database"])

@@ -1,7 +1,9 @@
 import { api } from './api'
 import { poll } from './live'
 
-const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mariadb: 'MariaDB', redis: 'Redis' }
+const engineNames: Record<string, string> = { postgres: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', redis: 'Redis' }
+/** MySQL takes shorter user names than the others. */
+export const userMaxLength = (engine: string) => (engine === 'mysql' ? 32 : 48)
 export const engineLabel = (engine: string) => engineNames[engine] ?? engine
 /** "18-pgvector" is PostgreSQL 18 with the pgvector extension. */
 export const versionLabel = (version: string) => version.replace('-pgvector', ' + pgvector')
@@ -50,7 +52,7 @@ export type DatabaseAccepted = DatabaseInstance & { operation: DatabaseOperation
 /** How a database outside the managed ones can become one of them, and the copies made of it. */
 export type DatabaseCopyOffer = {
   engine: string; name: string
-  /** The source's major version; '' when its image does not say. */
+  /** The source's version; '' when its image does not say. */
   version: string
   /** The version closest to the source; '' leaves it to the server, which asks the source. */
   suggested: string

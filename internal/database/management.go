@@ -107,6 +107,9 @@ func (s *Service) Manage(ctx context.Context, id, action string, input map[strin
 				return store.DBOperation{}, store.ErrConflict
 			}
 		}
+		if action == "user_create" && d.Engine == "mysql" && len(name) > mysqlUserMax {
+			return store.DBOperation{}, fmt.Errorf("%w: a MySQL user name has at most %d characters", ErrInvalid, mysqlUserMax)
+		}
 		payload["name"] = name
 		if action == "user_create" {
 			secret, err := password()
@@ -256,12 +259,12 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		}
 		marker := brand.Slug + ":user:" + op.ID
 		sql := "BEGIN;\nCREATE ROLE " + pgIdentifier(p["name"]) + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD " + sqlLiteral(p["password"]) + ";\nCOMMENT ON ROLE " + pgIdentifier(p["name"]) + " IS " + sqlLiteral(marker) + ";\nCOMMIT;\n"
-		if d.Engine == "mariadb" {
+		if isMySQL(d.Engine) {
 			sql = "CREATE USER " + mariaAccount(p["name"]) + " IDENTIFIED BY " + sqlLiteral(p["password"]) + ";\n"
 		}
 		if createErr := run("postgres", sql); createErr != nil {
 			// PostgreSQL creates the role and a shared-object marker atomically.
-			// MariaDB's auto-committing CREATE USER is verified over the private
+			// MySQL's and MariaDB's auto-committing CREATE USER is verified over the private
 			// network using this operation's random password. Never replace a user.
 			verify := loginCommand(d, p["name"], p["password"])
 			if d.Engine == "postgres" {
@@ -301,7 +304,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 	case "database_delete":
 		// IF EXISTS keeps a replay after a crash idempotent; FORCE ends open sessions.
 		sql := "DROP DATABASE IF EXISTS " + sqlIdentifier(d.Engine, p["name"]) + " WITH (FORCE);\n"
-		if d.Engine == "mariadb" {
+		if isMySQL(d.Engine) {
 			sql = "DROP DATABASE IF EXISTS " + sqlIdentifier(d.Engine, p["name"]) + ";\n"
 		}
 		if err := run("postgres", sql); err != nil {
@@ -332,7 +335,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		err = s.st.RemoveDatabaseUser(ctx, d.ID, p["name"])
 	case "password_rotate":
 		sql := "ALTER ROLE " + pgIdentifier(p["name"]) + " PASSWORD " + sqlLiteral(p["password"]) + ";\n"
-		if d.Engine == "mariadb" {
+		if isMySQL(d.Engine) {
 			sql = "ALTER USER " + mariaAccount(p["name"]) + " IDENTIFIED BY " + sqlLiteral(p["password"]) + ";\n"
 		}
 		if err := run("postgres", sql); err != nil {
@@ -360,8 +363,9 @@ func sqlLiteral(value string) string  { return "'" + strings.ReplaceAll(value, "
 func mariaAccount(name string) string { return sqlLiteral(name) + "@'%'" }
 
 func adminCommand(d store.DBInstance, c map[string]string, db, sql string) executor.Command {
-	if d.Engine == "mariadb" {
-		args := []string{"mariadb", "--protocol=socket", "--user=root", "--batch"}
+	if isMySQL(d.Engine) {
+		// Each engine's client has the engine's name.
+		args := []string{d.Engine, "--protocol=socket", "--user=root", "--batch"}
 		if db != "" && db != "postgres" {
 			args = append(args, "--database="+db)
 		}
@@ -372,15 +376,15 @@ func adminCommand(d store.DBInstance, c map[string]string, db, sql string) execu
 
 func loginCommand(d store.DBInstance, user, password string) executor.Command {
 	db := "postgres"
-	if d.Engine == "mariadb" {
+	if isMySQL(d.Engine) {
 		db = ""
 	}
 	return userCommand(d, user, password, db, "SELECT 1;\n")
 }
 
 func userCommand(d store.DBInstance, user, password, db, sql string) executor.Command {
-	if d.Engine == "mariadb" {
-		args := []string{"mariadb", "--protocol=tcp", "--host=" + ContainerName(d.ID), "--connect-timeout=3", "--user=" + user}
+	if isMySQL(d.Engine) {
+		args := []string{d.Engine, "--protocol=tcp", "--host=" + ContainerName(d.ID), "--connect-timeout=3", "--user=" + user}
 		if db != "" {
 			args = append(args, "--database="+db)
 		}
@@ -410,11 +414,14 @@ func pgDefaults(creator, user, access string) string {
 
 func grantSQL(d store.DBInstance, p map[string]string, catalog store.DatabaseCatalog) string {
 	access, user, db := p["access"], p["username"], p["database"]
-	if d.Engine == "mariadb" {
-		// Underscores are wildcards at MariaDB's database GRANT level, even when
+	if isMySQL(d.Engine) {
+		// Underscores are wildcards at MySQL's database GRANT level, even when
 		// quoted. Escape them, and ignore only the absent-grant error on replay.
-		target := sqlIdentifier("mariadb", strings.ReplaceAll(db, "_", `\_`)) + ".*"
+		target := sqlIdentifier(d.Engine, strings.ReplaceAll(db, "_", `\_`)) + ".*"
 		sql := "DELIMITER //\nBEGIN NOT ATOMIC\n DECLARE CONTINUE HANDLER FOR 1141 BEGIN END;\n REVOKE ALL PRIVILEGES ON " + target + " FROM " + mariaAccount(user) + ";\nEND//\nDELIMITER ;\n"
+		if d.Engine == "mysql" {
+			sql = "REVOKE IF EXISTS ALL PRIVILEGES ON " + target + " FROM " + mariaAccount(user) + ";\n"
+		}
 		if access == "none" {
 			return sql
 		}

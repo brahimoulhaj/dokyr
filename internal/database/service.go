@@ -86,6 +86,9 @@ func Validate(d store.DBInstance) error {
 	} else if !sqlName.MatchString(d.DatabaseName) || !sqlName.MatchString(d.Username) {
 		return fmt.Errorf("%w: database and user must start with a letter and contain up to 48 lowercase letters, digits or underscores", ErrInvalid)
 	}
+	if d.Engine == "mysql" && len(d.Username) > mysqlUserMax {
+		return fmt.Errorf("%w: a MySQL user name has at most %d characters", ErrInvalid, mysqlUserMax)
+	}
 	for _, name := range names {
 		if reservedName(name) {
 			return fmt.Errorf("%w: reserved database or user name %s", ErrInvalid, name)

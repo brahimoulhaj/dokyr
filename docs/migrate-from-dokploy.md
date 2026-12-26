@@ -138,21 +138,24 @@ over plain HTTP the key crosses the network unencrypted.
 - **Only not imported** hides what is already imported or copied. Clear it to see those again.
 - **Add domains** adds an imported app's domains. Use it at step 4 of the cutover, with **Only
   not imported** cleared.
-- **Copy to Databases** is for PostgreSQL, pgvector and Redis. See below.
+- **Copy to Databases** is for PostgreSQL, pgvector, MySQL, MariaDB and Redis. See below.
 
-### Copy a PostgreSQL or Redis database into a managed one
+### Copy a PostgreSQL, MySQL, MariaDB or Redis database into a managed one
 
 An imported database is an app that runs on Dokploy's own volume. A copy is a new
-[managed database](databases.md) instead, with backups, users and Adminer (PostgreSQL only),
+[managed database](databases.md) instead, with backups, users and Adminer (not for Redis),
 filled with a dump of Dokploy's. Dokploy's database is only read and keeps running.
 
-- The source must run on the same server, from the official `postgres`, `pgvector/pgvector` or
-  `redis` image. For another image (PostGIS, Redis Stack), import the database as an app.
+- The source must run on the same server, from the official `postgres`,
+  `pgvector/pgvector`, `mysql`, `mariadb` or `redis` image. For another image (PostGIS, Redis Stack), import the database as an app.
 - The new version is the source's or a newer one. PostgreSQL 15 and older go to 16 or newer,
-  Redis 6 to 7 or newer. A database that uses pgvector goes to a version with pgvector.
-- All of Redis is copied, with its expiry times. The points below are about PostgreSQL.
+  MySQL 8.0 and older to 8.4 or newer, Redis 6 to 7 or newer. MySQL stays MySQL and MariaDB
+  stays MariaDB. A database that uses pgvector goes to a version with pgvector.
+- All of Redis is copied, with its expiry times. The points below are about the others.
 - One database is copied, the one Dokploy created. The page names any other on the server.
-- Roles, their grants, publications and subscriptions are not copied: everything belongs to
+- MySQL and MariaDB: views, triggers, routines and events are copied, and run as the new
+  database's user. Other users and their grants are not copied.
+- PostgreSQL: roles, their grants, publications and subscriptions are not copied: everything belongs to
   the new database's user. A database whose row-level security policies name other roles
   fails to load, and stays in Dokploy as it was.
 - The dump may be at most 20 GiB, for Redis too, and is held compressed in the panel's
