@@ -16,6 +16,7 @@ export type Release = {
 export const changelog: Release[] = [
   {
     version: '0.63.0',
+    date: '2026-12-26',
     changes: {
       en: [
         'Databases now offers MySQL 9.7 and 8.4, with users, backups, Adminer and a public port like PostgreSQL and MariaDB.',
