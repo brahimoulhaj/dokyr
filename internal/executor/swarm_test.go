@@ -109,6 +109,9 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 			if *service.Spec.Mode.Replicated.Replicas != 0 || len(task.Networks) != want || task.Networks[0].Target != target || task.ContainerSpec.Labels["test.managed"] != "" || task.Resources.Limits.MemoryBytes != 64<<20 || task.Placement.Constraints[0] != "node.id==node1" {
 				t.Error("incorrect initial service")
 			}
+			if c := task.ContainerSpec; c.User != "1000:1000" || len(c.Groups) != 1 || c.Groups[0] != "988" {
+				t.Errorf("service user = %q, groups = %v", c.User, c.Groups)
+			}
 			if !limited(task.LogDriver) {
 				t.Errorf("service logs have no limit: %+v", task.LogDriver)
 			}
@@ -154,7 +157,7 @@ func testServiceNetwork(t *testing.T, project, target string, dual, database boo
 	if err = d.EnableSwarm(ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := d.CreateContainer(ctx, ContainerSpec{DualNetwork: dual, ProjectNetwork: project, Name: name, Kind: kind, ResourceID: "test", Image: "nginx:1", MemoryMB: 64, Replicas: n, Mounts: mounts})
+	id, err := d.CreateContainer(ctx, ContainerSpec{DualNetwork: dual, ProjectNetwork: project, Name: name, Kind: kind, ResourceID: "test", Image: "nginx:1", MemoryMB: 64, Replicas: n, Mounts: mounts, User: "1000:1000", Groups: []string{"988"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -225,6 +225,10 @@ export type App = {
   build_options: BuildOptions
   /** Replaces the image's entrypoint and command, run by /bin/sh -c; empty = the image's own. */
   start_command: string
+  /** User the container runs as (1000:1000, or a name in the image); empty = the image's own. */
+  run_as: string
+  /** More groups for that user, by ID or name. */
+  groups: string[]
   /** rolling, or recreate (stop old first, short gap) for an app with a volume or a host path. */
   strategy: 'rolling' | 'recreate'
   /** Image apps on the built-in registry: deploy when the tag is pushed again. Git apps on a GitHub App connection: deploy when the branch is pushed. */

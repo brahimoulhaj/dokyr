@@ -104,7 +104,7 @@ func savedInput(a store.App) store.AppInput {
 	return store.AppInput{
 		Mounts: a.Mounts, Processes: a.Processes, Environment: maps.Clone(a.Environment), EnvMeta: maps.Clone(a.EnvMeta), EnvOrder: a.EnvOrder,
 		Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, Git: a.Git, WatchPaths: a.WatchPaths,
-		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB, Ports: a.Ports, Aliases: a.Aliases,
+		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB, Ports: a.Ports, Aliases: a.Aliases, RunAs: a.RunAs, Groups: a.Groups,
 	}
 }
 

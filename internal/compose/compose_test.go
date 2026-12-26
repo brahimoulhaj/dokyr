@@ -161,3 +161,63 @@ func TestMegabytes(t *testing.T) {
 		t.Error("megabytes accepted a word")
 	}
 }
+
+// Jenkins with the server's Docker: the socket opens only to the group it belongs to.
+func TestConvertUserAndGroups(t *testing.T) {
+	r, err := Convert([]byte(`
+services:
+  jenkins:
+    image: jenkins/jenkins:lts
+    user: &uid 1000:1000
+    group_add: &gids
+      - "988"
+      - 999
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/local/lib/docker/cli-plugins:/usr/local/lib/docker/cli-plugins:ro
+      - jenkins_home_migrated:/var/jenkins_home
+    expose: ["8080"]
+    mem_limit: 4g
+  odd:
+    image: busybox
+    user: "a b"
+    group_add: ["${GID}"]
+  partial:
+    image: busybox
+    group_add: [988, {a: b}]
+  aliased:
+    image: busybox
+    user: *uid
+    group_add: *gids
+volumes:
+  jenkins_home_migrated:
+    external: true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := r.Apps[0]; a.RunAs != "1000:1000" || strings.Join(a.Groups, ",") != "988,999" || a.MemoryMB != 4096 || a.Port != 8080 || len(a.Mounts) != 3 {
+		t.Errorf("jenkins = %+v", a)
+	}
+	if a := r.Apps[1]; a.RunAs != "" || len(a.Groups) != 0 {
+		t.Errorf("odd = %+v", a)
+	}
+	skipped := 0
+	for _, n := range r.Notes {
+		if n.Kind == Skipped {
+			skipped++
+			if n.App != "odd" && n.App != "partial" {
+				t.Errorf("note %+v", n)
+			}
+		}
+	}
+	if a := r.Apps[2]; len(a.Groups) != 0 {
+		t.Errorf("partial = %+v", a)
+	}
+	if a := r.Apps[3]; a.RunAs != "1000:1000" || strings.Join(a.Groups, ",") != "988,999" {
+		t.Errorf("aliased = %+v", a)
+	}
+	if skipped != 3 {
+		t.Errorf("notes = %+v", r.Notes)
+	}
+}

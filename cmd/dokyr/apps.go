@@ -39,6 +39,8 @@ type app struct {
 	CurrentDeploymentID string    `json:"current_deployment_id"`
 	Strategy            string    `json:"strategy"`
 	StartCommand        string    `json:"start_command"`
+	RunAs               string    `json:"run_as"`
+	Groups              []string  `json:"groups"`
 	Template            string    `json:"template"`
 	CreatedAt           time.Time `json:"created_at"`
 
@@ -377,6 +379,12 @@ func runAppsShow(ctx context.Context, s streams, ref, projectRef string, asJSON 
 	}
 	if a.StartCommand != "" {
 		rows = append(rows, [2]string{"Command", a.StartCommand})
+	}
+	if a.RunAs != "" {
+		rows = append(rows, [2]string{"User", a.RunAs})
+	}
+	if len(a.Groups) > 0 {
+		rows = append(rows, [2]string{"Groups", strings.Join(a.Groups, ", ")})
 	}
 	limits := []string{}
 	if a.CPULimit > 0 {

@@ -302,6 +302,8 @@ func TestMaintainerVolumesAndBoundApps(t *testing.T) {
 	for name, change := range map[string]map[string]any{
 		"image":     {"image": "docker:cli"},
 		"command":   {"start_command": "sleep 1d"},
+		"user":      {"run_as": "0"},
+		"groups":    {"groups": []any{"988"}},
 		"processes": {"processes": []any{map[string]any{"name": "worker", "command": "sh"}}},
 		"source":    {"source_type": "git", "git_repository": "https://github.com/org/app.git"},
 	} {

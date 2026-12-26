@@ -15,6 +15,23 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.64.0',
+    changes: {
+      en: [
+        'Apps can run as a chosen user and with extra groups (Settings, General). A Compose file’s user and group_add are now kept, so Jenkins and similar apps can use a mounted Docker socket.',
+      ],
+      fr: [
+        'Une application peut tourner avec un utilisateur choisi et des groupes supplémentaires (Paramètres, Général). Les clés user et group_add d’un fichier Compose sont maintenant gardées : Jenkins et les applications semblables peuvent utiliser un socket Docker monté.',
+      ],
+      ar: [
+        'يمكن تشغيل التطبيق بمستخدم محدد ومع مجموعات إضافية (الإعدادات، عام). ويُحتفظ الآن بالمفتاحين user وgroup_add من ملف Compose، فيستطيع Jenkins والتطبيقات المشابهة استخدام مقبس Docker موصول.',
+      ],
+      es: [
+        'Una app puede ejecutarse con un usuario elegido y con grupos adicionales (Ajustes, General). Las claves user y group_add de un archivo Compose ahora se conservan, así que Jenkins y apps parecidas pueden usar un socket de Docker montado.',
+      ],
+    },
+  },
+  {
     version: '0.63.0',
     date: '2026-12-26',
     changes: {

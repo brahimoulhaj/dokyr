@@ -87,6 +87,8 @@ type ContainerSpec struct {
 	Env            map[string]string
 	Entrypoint     []string // overrides the image entrypoint when set
 	Command        []string // overrides the image command when set
+	User           string   // overrides the image user when set: "uid:gid" or a name
+	Groups         []string // more groups for that user, by ID or name
 	Ports          []PortBinding
 	Mounts         []Mount
 	ExtraHosts     []string // extra /etc/hosts entries, "name:ip"; "host-gateway" is the Docker host

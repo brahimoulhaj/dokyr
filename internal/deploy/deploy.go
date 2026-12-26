@@ -922,6 +922,8 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		Env:            containerEnv(withEnv, dep.Port),
 		Entrypoint:     entrypoint,
 		Command:        command,
+		User:           app.RunAs,
+		Groups:         app.Groups,
 		Mounts:         mounts,
 	})
 	if err != nil {

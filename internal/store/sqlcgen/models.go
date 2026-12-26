@@ -103,6 +103,8 @@ type App struct {
 	Vpc                 sql.NullString
 	PendingVpc          sql.NullString
 	ImportSource        string
+	RunAs               string
+	ExtraGroups         string
 }
 
 type AppHealthCheck struct {

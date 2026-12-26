@@ -75,6 +75,8 @@ type appSettings struct {
 	BuildContext   *string            `json:"build_context,omitempty" jsonschema:"folder of the repository to build"`
 	DockerfilePath *string            `json:"dockerfile_path,omitempty" jsonschema:"Dockerfile path for the dockerfile builder"`
 	StartCommand   *string            `json:"start_command,omitempty" jsonschema:"command that replaces the image's own"`
+	RunAs          *string            `json:"run_as,omitempty" jsonschema:"user the container runs as, e.g. 1000:1000; empty for the image's own"`
+	Groups         *[]string          `json:"groups,omitempty" jsonschema:"more groups for that user, by ID or name, e.g. the server's docker group to use a mounted Docker socket"`
 	Port           *int               `json:"port,omitempty" jsonschema:"port the app listens on inside its container"`
 	CPULimit       *float64           `json:"cpu_limit,omitempty" jsonschema:"CPU cores, 0 for unlimited"`
 	MemoryLimitMB  *int64             `json:"memory_limit_mb,omitempty" jsonschema:"memory in MB, 0 for unlimited"`
