@@ -111,7 +111,7 @@ func (d *Docker) createService(ctx context.Context, s ContainerSpec, labels map[
 		Annotations: swarm.Annotations{Name: s.Name, Labels: labels},
 		Mode:        swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &zero}},
 		TaskTemplate: swarm.TaskSpec{
-			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, Mounts: mounts},
+			ContainerSpec: &swarm.ContainerSpec{Image: s.Image, Env: env, Command: s.Entrypoint, Args: s.Command, User: s.User, Groups: s.Groups, Mounts: mounts},
 			Networks:      []swarm.NetworkAttachmentConfig{{Target: target, Aliases: s.Aliases}},
 			Placement:     placement,
 			LogDriver:     &swarm.Driver{Name: logDriver, Options: logOptions()},

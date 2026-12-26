@@ -533,3 +533,42 @@ func TestRunHostCommand(t *testing.T) {
 		t.Fatalf("timeout: %v after %s", err, time.Since(started))
 	}
 }
+
+// A process that is not root opens the mounted Docker socket only through its group.
+func TestDockerGroups(t *testing.T) {
+	d := newTestDocker(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := d.EnsureNetwork(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.PullImage(ctx, testImage, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	socket := []Mount{{Source: "/var/run/docker.sock", Target: "/var/run/docker.sock"}}
+	start := func(name, user string, groups []string) string {
+		t.Helper()
+		cid, err := d.CreateContainer(ctx, ContainerSpec{Name: d.network + name, Image: testImage, Kind: KindApp, ResourceID: name,
+			Command: []string{"sleep", "300"}, User: user, Groups: groups, Mounts: socket})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.StartContainer(ctx, cid); err != nil {
+			t.Fatal(err)
+		}
+		return cid
+	}
+	gid, err := d.ExecOutput(ctx, start("-root", "", nil), Command{Args: []string{"stat", "-c", "%g", "/var/run/docker.sock"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := strings.TrimSpace(gid)
+	// Connecting to a socket takes the right to write to it.
+	open := Command{Args: []string{"sh", "-c", `test "$(id -u):$(id -g)" = 1000:1000 || exit 9; test -w /var/run/docker.sock`}}
+	if err := d.Exec(ctx, start("-with", "1000:1000", []string{group}), open); err != nil {
+		t.Errorf("in group %s: %v", group, err)
+	}
+	if err := d.Exec(ctx, start("-without", "1000:1000", nil), open); err == nil {
+		t.Error("the socket is open without its group")
+	}
+}

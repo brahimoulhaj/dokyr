@@ -114,6 +114,8 @@ type appJSON struct {
 	StartCommand        string                      `json:"start_command"`
 	Ports               []store.AppPort             `json:"ports"`          // published on the server, past the proxy
 	Aliases             []string                    `json:"aliases"`        // extra names on the project network
+	RunAs               string                      `json:"run_as"`         // user of the container; "" = the image's own
+	Groups              []string                    `json:"groups"`         // more groups for that user
 	Template            string                      `json:"template"`       // id of the template the app was created from; "" = none
 	Database            string                      `json:"database"`       // the engine of a database it runs that can move to the managed ones; "" = none
 	NeedsRedeploy       bool                        `json:"needs_redeploy"` // settings changed since the running deployment; only on GET /api/apps/{id}
@@ -143,7 +145,7 @@ func toAppJSON(a store.App) appJSON {
 		GitRepository:       a.Git.Repository, GitBranch: a.Git.Branch, Builder: a.Git.Builder,
 		BuildContext: a.Git.BuildContext, DockerfilePath: a.Git.Dockerfile, BuildOptions: a.Git.Options,
 		StartCommand: a.StartCommand, Template: a.Template,
-		Ports: a.Ports, Aliases: a.Aliases,
+		Ports: a.Ports, Aliases: a.Aliases, RunAs: a.RunAs, Groups: a.Groups,
 		WatchPaths: a.WatchPaths,
 		Strategy:   a.Strategy(),
 		PushDeploy: a.PushDeploy,
@@ -500,6 +502,8 @@ type appFields struct {
 	StartCommand     *string             `json:"start_command"`
 	Ports            *[]store.AppPort    `json:"ports"`
 	Aliases          *[]string           `json:"aliases"`
+	RunAs            *string             `json:"run_as"`
+	Groups           *[]string           `json:"groups"`
 	Port             *int                `json:"port"`
 	CPULimit         *float64            `json:"cpu_limit"`
 	MemoryLimitMB    *int64              `json:"memory_limit_mb"`
@@ -545,6 +549,13 @@ func (f appFields) apply(in store.AppInput) store.AppInput {
 		in.WatchPaths = cleanWatchPaths(*f.WatchPaths)
 	}
 	str(&in.StartCommand, f.StartCommand)
+	str(&in.RunAs, f.RunAs)
+	if f.Groups != nil {
+		in.Groups = make([]string, 0, len(*f.Groups))
+		for _, g := range *f.Groups {
+			in.Groups = append(in.Groups, strings.TrimSpace(g))
+		}
+	}
 	if f.Ports != nil {
 		in.Ports = make([]store.AppPort, 0, len(*f.Ports))
 		for _, p := range *f.Ports {
@@ -691,6 +702,10 @@ func validApp(w http.ResponseWriter, in store.AppInput) bool {
 		invalid(w, "dockerfile_path must be a file inside the build context, like Dockerfile")
 	case len(in.StartCommand) > 4096 || strings.ContainsRune(in.StartCommand, 0):
 		invalid(w, "start_command must be at most 4096 characters, without NUL")
+	case !store.ValidRunAs(in.RunAs):
+		invalid(w, "run_as must be a user ID or name, with a group after a colon if needed, like 1000 or 1000:1000")
+	case !store.ValidGroups(in.Groups):
+		invalid(w, "groups takes up to 32 group IDs or names, like 988 or docker")
 	case in.Port < 1 || in.Port > 65535:
 		invalid(w, "port must be between 1 and 65535")
 	case portsProblem(in.Ports) != "":
@@ -786,10 +801,7 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get app", err, "") {
 		return
 	}
-	saved := store.AppInput{
-		Mounts: a.Mounts, Processes: a.Processes, Environment: a.Environment, EnvMeta: a.EnvMeta, EnvOrder: a.EnvOrder, Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, Git: a.Git, WatchPaths: a.WatchPaths,
-		StartCommand: a.StartCommand, Port: a.Port, CPULimit: a.CPULimit, MemoryMB: a.MemoryMB, Ports: a.Ports, Aliases: a.Aliases,
-	}
+	saved := savedInput(a)
 	input := in.apply(saved)
 	if !validApp(w, input) || !s.mayChangeApp(w, r, saved, input) || !s.validGitSource(w, r, input) || !s.validRegistry(w, r, input) {
 		return

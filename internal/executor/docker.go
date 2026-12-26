@@ -390,6 +390,7 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 			Env:          env,
 			Entrypoint:   spec.Entrypoint,
 			Cmd:          spec.Command,
+			User:         spec.User,
 			Labels:       labels,
 			ExposedPorts: exposed,
 		},
@@ -404,6 +405,7 @@ func (d *Docker) CreateContainer(ctx context.Context, spec ContainerSpec) (strin
 			Binds:         binds,
 			Mounts:        volumes,
 			ExtraHosts:    spec.ExtraHosts,
+			GroupAdd:      spec.Groups,
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(restart)},
 			Resources: container.Resources{
 				NanoCPUs: int64(spec.CPUs * 1e9),

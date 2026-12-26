@@ -66,8 +66,8 @@ func hostAccessProblem(prev, next store.AppInput) string {
 		return "your role cannot choose the Buildpacks builder image; ask an admin"
 	}
 	if hasBind(prev) && (prev.SourceType != next.SourceType || prev.Image != next.Image || prev.RegistryID != next.RegistryID ||
-		prev.StartCommand != next.StartCommand || !reflect.DeepEqual(prev.Git, next.Git) || !sameProcesses(prev.Processes, next.Processes)) {
-		return "this app mounts a host path, so only an admin can change its source, image, start command or processes"
+		prev.StartCommand != next.StartCommand || prev.RunAs != next.RunAs || !slices.Equal(prev.Groups, next.Groups) || !reflect.DeepEqual(prev.Git, next.Git) || !sameProcesses(prev.Processes, next.Processes)) {
+		return "this app mounts a host path, so only an admin can change its source, image, start command, user, groups or processes"
 	}
 	return ""
 }

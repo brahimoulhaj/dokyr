@@ -44,6 +44,8 @@ func (s *Service) startProcesses(ctx context.Context, app store.App, dep store.D
 			Env:            containerEnv(app, dep.Port),
 			Entrypoint:     []string{"/bin/sh", "-c"},
 			Command:        []string{p.Command},
+			User:           app.RunAs,
+			Groups:         app.Groups,
 			Mounts:         mounts,
 		})
 		if err != nil {

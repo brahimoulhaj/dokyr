@@ -54,6 +54,8 @@ What is kept:
 - **Files and folders**: a file added in Dokploy becomes a mounted file. Any other relative path
   becomes a bind mount of the stack's folder in `/etc/dokploy/compose`, so keep that folder.
 - **Published ports, limits and domains.**
+- **`user` and `group_add`.** A group ID is the server's: after moving to another server, check it
+  there (`stat -c %g /var/run/docker.sock` for the Docker socket).
 - **Connections between the services.** The project's network knows a service as
   `<appName>-<service>`, and variables and start commands are changed to this name. A service
   outside the stack that used the plain name, such as `redis`, must be changed by hand.

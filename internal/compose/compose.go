@@ -237,11 +237,12 @@ func (c *converter) service(raw string, keys map[string]yaml.Node) (store.AppInp
 		c.command(name, keys, &in)
 	}
 	c.limits(name, keys, &in)
+	c.account(name, keys, &in)
 
 	var skipped []string
 	for key := range keys {
 		switch key {
-		case "image", "build", "ports", "expose", "environment", "volumes", "command", "deploy", "mem_limit", "cpus":
+		case "image", "build", "ports", "expose", "environment", "volumes", "command", "deploy", "mem_limit", "cpus", "user", "group_add":
 		case "env_file", "entrypoint":
 			if c.stack == nil {
 				skipped = append(skipped, key)
@@ -469,6 +470,31 @@ func (c *converter) command(name string, keys map[string]yaml.Node, in *store.Ap
 	}
 	in.StartCommand = command
 	c.note(name, Check, "command is now the start command. It replaces the image's entrypoint.")
+}
+
+// account is the user a service runs as and the groups it is added to: a group of the
+// server, by its ID, opens a mounted file or socket to it.
+func (c *converter) account(name string, keys map[string]yaml.Node, in *store.AppInput) {
+	if n, ok := keys["user"]; ok {
+		if v := c.interpolate(name, "user", strings.TrimSpace(n.Value)); store.ValidRunAs(v) {
+			in.RunAs = v
+		} else {
+			c.note(name, Skipped, "user %s could not be read.", v)
+		}
+	}
+	if n, ok := keys["group_add"]; ok {
+		var groups []string
+		if n.Decode(&groups) == nil {
+			for i := range groups {
+				groups[i] = c.interpolate(name, "group_add", strings.TrimSpace(groups[i]))
+			}
+		}
+		if len(groups) > 0 && store.ValidGroups(groups) {
+			in.Groups = groups
+		} else if len(n.Content) > 0 || n.Value != "" {
+			c.note(name, Skipped, "group_add could not be read.")
+		}
+	}
 }
 
 func (c *converter) limits(name string, keys map[string]yaml.Node, in *store.AppInput) {

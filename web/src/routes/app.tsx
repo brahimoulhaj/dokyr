@@ -753,10 +753,10 @@ function AppVpc({ app }: { app: App }) {
 function GeneralSettings({ app }: { app: App }) {
   const t = useT()
   const save = useSaveApp(app)
-  const [form, setForm] = useState({ name: app.name, port: String(app.port), start: app.start_command })
+  const [form, setForm] = useState({ name: app.name, port: String(app.port), start: app.start_command, runAs: app.run_as, groups: app.groups.join(', ') })
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
-  const body = { name: form.name, port: Number(form.port), start_command: form.start.trim() }
-  const dirty = body.name !== app.name || body.port !== app.port || body.start_command !== app.start_command
+  const body = { name: form.name, port: Number(form.port), start_command: form.start.trim(), run_as: form.runAs.trim(), groups: form.groups.split(/[\s,]+/).filter(Boolean) }
+  const dirty = body.name !== app.name || body.port !== app.port || body.start_command !== app.start_command || body.run_as !== app.run_as || body.groups.join() !== app.groups.join()
   return (
     <SectionForm title={t.app.settingsSections.general} save={save} dirty={dirty} onSubmit={() => save.mutate(body)}>
       <Field
@@ -783,6 +783,29 @@ function GeneralSettings({ app }: { app: App }) {
         value={form.start}
         onChange={set('start')}
       />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label={t.app.runAs}
+          name="run_as"
+          dir="ltr"
+          className="font-mono"
+          maxLength={65}
+          placeholder={t.app.startCommandDefault}
+          hint={t.app.runAsHint}
+          value={form.runAs}
+          onChange={set('runAs')}
+        />
+        <Field
+          label={t.app.groups}
+          name="groups"
+          dir="ltr"
+          className="font-mono"
+          placeholder="988"
+          hint={t.app.groupsHint}
+          value={form.groups}
+          onChange={set('groups')}
+        />
+      </div>
     </SectionForm>
   )
 }
