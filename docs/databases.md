@@ -4,12 +4,12 @@ Back to the [docs index](README.md).
 
 ## Instances
 
-Databases → New instance creates a PostgreSQL, MariaDB or Redis instance in a project, with
+Databases → New instance creates a PostgreSQL, MySQL, MariaDB or Redis instance in a project, with
 an initial database and application user, separate generated administrator credentials,
 a persistent Docker volume, and optional CPU/memory caps. Credentials are encrypted with
 the panel key. Instances have no published host ports; applications on the same Docker
-network connect internally. PostgreSQL's application user is not a superuser; MariaDB's
-application user has privileges on its initial database only.
+network connect internally. PostgreSQL's application user is not a superuser; MySQL's and
+MariaDB's application user has privileges on its initial database only.
 
 ### pgvector
 
@@ -18,6 +18,15 @@ PostgreSQL 16, 17 and 18 are also offered **with pgvector** (versions `18-pgvect
 created in the initial database and in every database added later, since only a superuser may
 create it. Everything else, backups included, works as for plain PostgreSQL. An existing
 instance does not change version: copy its data into a new one.
+
+### MySQL
+
+MySQL 9.7 and 8.4, the two long-term lines, run without a binary log (there is no replica to
+feed, and with one the application user could not create triggers or functions) and without the
+performance schema, which alone takes 200 MB. Give an instance 256 MB or more. A user name has
+at most 32 characters. The reference is `mysql://<user>:<password>@<host>:3306/<database>`.
+Accounts use `caching_sha2_password`: a client that connects without TLS must be allowed to
+fetch the server's public key (`allowPublicKeyRetrieval=true` in JDBC).
 
 ### Redis
 
@@ -45,7 +54,7 @@ existing S3 connection and lists status, compressed size and failures. Restore
 creates a **new database in the same instance** and grants its initial application
 user access; it never overwrites an existing database. PostgreSQL dumps omit
 ownership and ACLs; database users, passwords and their grants are not backed up.
-MariaDB uses a single-transaction dump (transactional tables should use InnoDB;
+MySQL and MariaDB use a single-transaction dump (transactional tables should use InnoDB;
 avoid schema changes during a backup). S3 connections with backup records cannot
 be removed. Daily and weekly backup schedules are configurable per database in the Backups
 tab, using an explicit UTC time and (for weekly schedules) day of week. Pause a
@@ -58,18 +67,20 @@ retried at the next scheduled slot.
 ## Copying a database into Databases
 
 `POST /api/projects/{id}/import/dokploy/database` creates an instance and fills it from a
-PostgreSQL or Redis that Dokploy runs on the same server (admins, browser session only). It takes
+PostgreSQL, MySQL, MariaDB or Redis that Dokploy runs on the same server (admins, browser session only). It takes
 `url`, `api_key`, `insecure_tls`, the `source` a dry-run import returned, `name`, `version`,
 `database_name`, `username`, `cpu_limit` and `memory_mb`, and answers `202` with the instance
 and its `create` operation. The source is dumped in full before anything loads, and the load
-is one transaction, so a failed copy leaves an empty database. An interrupted copy is not
+is one transaction, so a failed copy leaves an empty database (MySQL and MariaDB have no such
+transaction: a failed load can leave some tables). An interrupted copy is not
 resumed: delete the instance and copy again. The source's password is removed from the
 operation when the copy starts. See [Migrate from Dokploy](migrate-from-dokploy.md).
 
-An app that runs the official `postgres`, `pgvector/pgvector` or `redis` image has a **Move to
-Databases** button, which makes the same copy from the app: into its project, and on its
+An app that runs the official `postgres`, `pgvector/pgvector`, `mysql`, `mariadb` or `redis`
+image has a **Move to Databases** button, which makes the same copy from the app: into its project, and on its
 network. The app must be running on the panel's server. Its login is read from its container
-(`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `REDIS_PASSWORD`). The app is only read, and
+(`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`, or the `MYSQL_*` and
+`MARIADB_*` variables: the root password when there is one that works, else the user's). The app is only read, and
 nothing is deleted. When the copy has succeeded, give your apps `${db.<name>.URL}`, deploy
 them, then stop and delete the old app. What was written to it after the copy started is not
 in the new database, so stop the apps that use it first.
@@ -216,7 +227,7 @@ An SQL management failure does not change the healthy instance's Running status.
 PostgreSQL presets cover `public`, existing tables/sequences and future objects created by
 managed users. Full access permits creation in `public`, without server administration or
 arbitrary schema creation. A user owning objects must transfer ownership before access can
-be reduced. Initial application access to its original database is protected. MariaDB
+be reduced. Initial application access to its original database is protected. MySQL and MariaDB
 grants are scoped to one database, with underscore wildcards escaped.
 
 **Sync with server** reads the instance and makes these lists say what is there: databases,

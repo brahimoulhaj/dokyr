@@ -50,7 +50,7 @@ func (h *instanceTestHost) ExecStream(_ context.Context, _ string, c executor.Co
 }
 
 func TestInstanceBackupAndRestore(t *testing.T) {
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}} {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}} {
 		t.Run(engine.name, func(t *testing.T) {
 			s, h, p := testService(t)
 			host := &instanceTestHost{testHost: h, loaded: map[string]string{}}

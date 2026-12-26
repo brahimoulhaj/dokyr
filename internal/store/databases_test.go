@@ -222,4 +222,7 @@ func TestRedisEngineKeepsInstances(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE db_instances SET engine = 'redis' WHERE id = 'p'`); err != nil {
 		t.Error(err)
 	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE db_instances SET engine = 'mysql' WHERE id = 'p'`); err != nil {
+		t.Error(err)
+	}
 }

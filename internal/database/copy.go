@@ -27,6 +27,8 @@ type CopySource struct {
 	Database string
 	Username string
 	Password string
+	// AppUser is who the source's own apps sign in as, when Username is its administrator.
+	AppUser string
 }
 
 func (c CopySource) named() bool { return c.Service != "" || c.App != "" }
@@ -68,6 +70,9 @@ func (s *Service) AppSource(ctx context.Context, appID, engine string) (CopySour
 		src.Password = env["REDIS_PASSWORD"]
 		return src, nil
 	}
+	if isMySQL(engine) {
+		return mysqlAppSource(ctx, host, cid, engine, env, src)
+	}
 	src.Username, src.Password = cmp.Or(env["POSTGRES_USER"], "postgres"), env["POSTGRES_PASSWORD"]
 	src.Database = cmp.Or(env["POSTGRES_DB"], src.Username)
 	return src, nil
@@ -80,7 +85,7 @@ type foreignHost interface {
 	executor.StreamExecutor
 }
 
-// sourceName keeps psql and pg_dump from reading a name as a connection string or an option.
+// sourceName keeps the database's own programs from reading a name as a connection string or an option.
 var sourceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$`)
 
 // copyRole owns what a copy loads until it is handed to the application user. It cannot
@@ -107,10 +112,10 @@ func (s *Service) Copy(ctx context.Context, src CopySource, in store.DBInstance)
 	if !ok {
 		return d, op, nil, fmt.Errorf("%w: copying a database is unavailable on this server", ErrInvalid)
 	}
-	if in.Engine != "postgres" && in.Engine != "redis" {
-		return d, op, nil, fmt.Errorf("%w: only PostgreSQL and Redis can be copied", ErrInvalid)
+	if in.Engine != "postgres" && in.Engine != "redis" && !isMySQL(in.Engine) {
+		return d, op, nil, fmt.Errorf("%w: only PostgreSQL, MySQL, MariaDB and Redis can be copied", ErrInvalid)
 	}
-	if src.App == "" && !sourceName.MatchString(src.Service) || in.Engine == "postgres" && (!sourceName.MatchString(src.Database) || !sourceName.MatchString(src.Username)) {
+	if src.App == "" && !sourceName.MatchString(src.Service) || in.Engine != "redis" && (!sourceName.MatchString(src.Database) || !sourceName.MatchString(src.Username)) {
 		return d, op, nil, fmt.Errorf("%w: the source's service, database or user name cannot be used for a copy", ErrInvalid)
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -124,6 +129,8 @@ func (s *Service) Copy(ctx context.Context, src CopySource, in store.DBInstance)
 	}
 	if in.Engine == "redis" {
 		in, err = checkRedisSource(check, host, cid, src, in)
+	} else if isMySQL(in.Engine) {
+		in, notes, err = checkMySQLSource(check, host, cid, src, in)
 	} else {
 		in, notes, err = checkPostgresSource(check, host, cid, src, in)
 	}
@@ -213,6 +220,9 @@ func (s *Service) copyInto(ctx context.Context, d store.DBInstance, src CopySour
 	}
 	if d.Engine == "redis" {
 		return s.copyRedis(ctx, host, cid, d, credentials["password"], src)
+	}
+	if isMySQL(d.Engine) {
+		return s.copyMySQL(ctx, host, cid, d, credentials, src)
 	}
 	wanted, err := host.ExecOutput(ctx, cid, src.query("SELECT extname FROM pg_extension ORDER BY 1"))
 	if err != nil {
@@ -311,7 +321,7 @@ func lines(s string) []string {
 }
 
 // SuggestInstance makes names Validate accepts out of another platform's.
-func SuggestInstance(name, databaseName, username string) (instance, database, user string) {
+func SuggestInstance(engine, name, databaseName, username string) (instance, database, user string) {
 	clean := func(raw string, sep byte, re *regexp.Regexp, fallback string) string {
 		b := []byte(strings.ToLower(raw))
 		for i, c := range b {
@@ -325,6 +335,9 @@ func SuggestInstance(name, databaseName, username string) (instance, database, u
 			return fallback
 		}
 		return s
+	}
+	if engine == "mysql" {
+		username = username[:min(len(username), mysqlUserMax)]
 	}
 	return clean(name, '-', instanceName, "main"), clean(databaseName, '_', sqlName, "app"), clean(username, '_', sqlName, "app")
 }

@@ -15,6 +15,27 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.63.0',
+    changes: {
+      en: [
+        'Databases now offers MySQL 9.7 and 8.4, with users, backups, Adminer and a public port like PostgreSQL and MariaDB.',
+        'Move to Databases now works for apps that run MySQL or MariaDB: it copies the data into a new managed database. The app is only read, and stays until you delete it. MySQL and MariaDB databases of Dokploy can be copied too.',
+      ],
+      fr: [
+        'Bases de données propose maintenant MySQL 9.7 et 8.4, avec utilisateurs, sauvegardes, Adminer et port public, comme PostgreSQL et MariaDB.',
+        'Passer dans Bases de données fonctionne maintenant pour les applications qui font tourner MySQL ou MariaDB : les données sont copiées dans une nouvelle base gérée. L’application est seulement lue, et reste là jusqu’à ce que vous la supprimiez. Les bases MySQL et MariaDB de Dokploy peuvent aussi être copiées.',
+      ],
+      ar: [
+        'تتيح قواعد البيانات الآن MySQL 9.7 و8.4 مع المستخدمين والنسخ الاحتياطية وAdminer ومنفذ عام، مثل PostgreSQL وMariaDB.',
+        'يعمل زر نقل إلى قواعد البيانات الآن مع التطبيقات التي تشغّل MySQL أو MariaDB: ينسخ البيانات إلى قاعدة مُدارة جديدة. يُقرأ التطبيق فقط ويبقى حتى تحذفه. ويمكن أيضًا نسخ قواعد MySQL وMariaDB من Dokploy.',
+      ],
+      es: [
+        'Bases de datos ofrece ahora MySQL 9.7 y 8.4, con usuarios, copias de seguridad, Adminer y puerto público, como PostgreSQL y MariaDB.',
+        'Pasar a Bases de datos funciona ahora con las apps que ejecutan MySQL o MariaDB: copia los datos a una nueva base gestionada. La app solo se lee, y se queda hasta que la elimines. También se pueden copiar las bases MySQL y MariaDB de Dokploy.',
+      ],
+    },
+  },
+  {
     version: '0.62.0',
     date: '2026-12-25',
     changes: {

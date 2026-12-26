@@ -167,6 +167,71 @@ func greeting(caps uint16) packet {
 	return packet{seq: 0, payload: p}
 }
 
+// MySQL takes the password itself over TLS, so the gate speaks TLS with it and passes the
+// packets on as they are.
+func TestMySQLGate(t *testing.T) {
+	backend, cert := listen(t), testCert(t)
+	got := make(chan packet, 2)
+	go func() {
+		c, err := backend.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		writePacket(c, greeting(clientProtocol|clientSSL))
+		if req, err := readPacket(c); err != nil || req.seq != 1 {
+			return
+		}
+		s := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
+		resp, err := readPacket(s)
+		if err != nil {
+			return
+		}
+		got <- resp
+		writePacket(s, packet{seq: 3, payload: []byte{1, 4}}) // full authentication
+		pass, err := readPacket(s)
+		if err != nil {
+			return
+		}
+		got <- pass
+		writePacket(s, packet{seq: 5, payload: []byte{0, 0, 0, 2, 0, 0, 0}})
+		if cmd, err := readPacket(s); err == nil {
+			writePacket(s, packet{seq: 1, payload: append([]byte("echo:"), cmd.payload...)})
+		}
+	}()
+	c, err := net.Dial("tcp", startGate(t, "mysql", backend, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := readPacket(c); err != nil {
+		t.Fatal(err)
+	}
+	ssl := make([]byte, 32)
+	binary.LittleEndian.PutUint32(ssl, clientSSL|clientProtocol)
+	writePacket(c, packet{seq: 1, payload: ssl})
+	tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+	writePacket(tc, packet{seq: 2, payload: append(append([]byte{}, ssl...), "app\x00"...)})
+	if p, err := readPacket(tc); err != nil || p.seq != 3 || string(p.payload) != "\x01\x04" {
+		t.Fatalf("full authentication: %+v %v", p, err)
+	}
+	writePacket(tc, packet{seq: 4, payload: []byte("pw\x00")})
+	if p, err := readPacket(tc); err != nil || p.seq != 5 || p.payload[0] != 0 {
+		t.Fatalf("OK packet: %+v %v", p, err)
+	}
+	if p := <-got; p.seq != 2 || binary.LittleEndian.Uint32(p.payload)&clientSSL == 0 {
+		t.Fatalf("server saw %+v", p)
+	}
+	if p := <-got; p.seq != 4 || string(p.payload) != "pw\x00" {
+		t.Fatalf("server saw %+v", p)
+	}
+	writePacket(tc, packet{seq: 0, payload: []byte("hi")})
+	if p, err := readPacket(tc); err != nil || string(p.payload) != "echo:hi" {
+		t.Fatalf("command phase: %+v %v", p, err)
+	}
+}
+
 func TestMariaDBGate(t *testing.T) {
 	backend := listen(t)
 	seen := make(chan packet, 2)

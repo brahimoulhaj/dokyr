@@ -185,7 +185,7 @@ dokyr databases delete main
 
 **Create** makes the instance's container and data volume, a first database and a user with
 a generated password, then waits until the instance is ready (`--no-wait` returns at once).
-`--engine` is `postgres`, `mariadb` or `redis`; `--version` defaults to the newest the panel offers;
+`--engine` is `postgres`, `mysql`, `mariadb` or `redis`; `--version` defaults to the newest the panel offers;
 `--database` defaults to the instance's name with underscores (`main-db` gives `main_db`)
 and `--user` to `app`; `--cpu` and `--memory` set limits. In a terminal, what is missing is
 asked for. The first creation of an engine downloads its image and can take minutes.

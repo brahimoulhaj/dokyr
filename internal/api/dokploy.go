@@ -243,7 +243,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			Routes:        []dokployRouteJ{},
 			Redirects:     []dokployRedirectJ{},
 		}
-		if app.Database != nil && (app.Kind == "postgres" || app.Kind == "redis") {
+		if app.Database != nil && copiableKind(app.Kind) {
 			item.Copy = s.databaseCopy(app.Input.Image, app.Input.Name, app.Database.DatabaseName, app.Database.DatabaseUser, p.ID, app.Source, databases, copied)
 		}
 		for _, reg := range registries {

@@ -166,7 +166,7 @@ func TestSuggestInstance(t *testing.T) {
 		{"1-Shop DB", "My-App", "postgres", "shop-db", "my_app", "app"},
 		{"", "postgres", "42", "main", "app", "app"},
 	} {
-		if a, b, c := SuggestInstance(tc[0], tc[1], tc[2]); a != tc[3] || b != tc[4] || c != tc[5] {
+		if a, b, c := SuggestInstance("postgres", tc[0], tc[1], tc[2]); a != tc[3] || b != tc[4] || c != tc[5] {
 			t.Errorf("%v = %q, %q, %q", tc[:3], a, b, c)
 		}
 	}
@@ -174,13 +174,19 @@ func TestSuggestInstance(t *testing.T) {
 
 func TestReadImage(t *testing.T) {
 	for ref, want := range map[string]Image{
-		"postgres:16-alpine":                     {"postgres", 16, false},
-		"docker.io/library/postgres:17.2":        {"postgres", 17, false},
-		"postgres@sha256:abc":                    {"postgres", 0, false},
-		"pgvector/pgvector:pg18-trixie":          {"postgres", 18, true},
-		"docker.io/pgvector/pgvector:0.8.1-pg17": {"postgres", 17, true},
-		"pgvector/pgvector:latest":               {"postgres", 0, true},
-		"redis:7.4-alpine":                       {"redis", 7, false},
+		"postgres:16-alpine":                      {"postgres", 16, false},
+		"docker.io/library/postgres:17.2":         {"postgres", 17, false},
+		"postgres@sha256:abc":                     {"postgres", 0, false},
+		"pgvector/pgvector:pg18-trixie":           {"postgres", 18, true},
+		"docker.io/pgvector/pgvector:0.8.1-pg17":  {"postgres", 17, true},
+		"pgvector/pgvector:latest":                {"postgres", 0, true},
+		"redis:7.4-alpine":                        {"redis", 7, false},
+		"mysql:8.0.43-debian":                     {"mysql", 800, false},
+		"mysql:8":                                 {"mysql", 804, false}, // the last 8
+		"mysql:lts":                               {"mysql", 0, false},
+		"docker.io/library/mariadb:10.6.22-jammy": {"mariadb", 1006, false},
+		"mariadb:11":                              {"mariadb", 1108, false},
+		"mariadb:latest":                          {"mariadb", 0, false},
 	} {
 		if got, ok := ReadImage(ref); !ok || got != want {
 			t.Errorf("%s = %+v, %v", ref, got, ok)
@@ -200,6 +206,12 @@ func TestOffer(t *testing.T) {
 		{"postgres:latest", "", "18 17 16 18-pgvector 17-pgvector 16-pgvector", "shop-db-2"},
 		{"pgvector/pgvector:pg18-trixie", "18-pgvector", "18-pgvector", "shop-db-2"},
 		{"redis:7", "7", "8 7", "shop-db-2"},
+		{"mysql:5.7", "8.4", "9.7 8.4", "shop-db-2"},
+		{"mysql:8.4", "8.4", "9.7 8.4", "shop-db-2"},
+		{"mysql:9", "9.7", "9.7", "shop-db-2"},
+		{"mysql:latest", "", "9.7 8.4", "shop-db-2"},
+		{"mariadb:10.6", "10.11", "11.8 11.4 10.11", "shop-db-2"},
+		{"mariadb:11.5", "11.8", "11.8", "shop-db-2"},
 	} {
 		o := Offer(tc.image, "Shop DB", "shop", "shop", taken)
 		if o == nil || o.Suggested != tc.suggested || strings.Join(o.Versions, " ") != tc.versions || o.Name != tc.name {
@@ -208,6 +220,12 @@ func TestOffer(t *testing.T) {
 	}
 	if o := Offer("postgres:99", "x", "", "", taken); o != nil {
 		t.Errorf("a version newer than any supported = %+v", o)
+	}
+	if o := Offer("mysql:26.10", "x", "", "", taken); o != nil {
+		t.Errorf("a MySQL newer than any supported = %+v", o)
+	}
+	if o := Offer("mysql:8.4", "blog", "wp", strings.Repeat("u", 40), taken); o.Version != "8.4" || len(o.Username) != mysqlUserMax {
+		t.Errorf("mysql = %+v", o)
 	}
 	if o := Offer("redis:8", "cache", "", "", taken); o.DatabaseName != "0" || o.Username != "default" {
 		t.Errorf("redis = %+v", o)

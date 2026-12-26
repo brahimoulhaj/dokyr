@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -73,6 +74,11 @@ func (s *Server) databaseCopy(image, name, databaseName, username, projectID, so
 	return &databaseCopyJSON{CopyOffer: offer, Copies: append([]databaseCopyDone{}, copied[source]...)}
 }
 
+// copiableKind tells which of Dokploy's kinds of service a managed database can be made of.
+func copiableKind(kind string) bool {
+	return slices.Contains([]string{"postgres", "mysql", "mariadb", "redis"}, kind)
+}
+
 // databaseCopyInput is the instance a copy goes into.
 type databaseCopyInput struct {
 	Name         string  `json:"name"`
@@ -120,7 +126,7 @@ func (s *Server) handleAppDatabaseCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	image, ok := database.ReadImage(a.Image)
 	if !ok || a.SourceType != store.SourceImage {
-		invalid(w, "this app does not run the official PostgreSQL, pgvector or Redis image")
+		invalid(w, "this app does not run the official PostgreSQL, pgvector, MySQL, MariaDB or Redis image")
 		return
 	}
 	var in databaseCopyInput
@@ -143,7 +149,7 @@ func (s *Server) handleAppDatabaseCopy(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list copied databases", err)
 		return
 	}
-	offer := s.databaseCopy(a.Image, a.Name, from.Database, from.Username, a.ProjectID, source, existing, copied)
+	offer := s.databaseCopy(a.Image, a.Name, from.Database, cmp.Or(from.AppUser, from.Username), a.ProjectID, source, existing, copied)
 	if offer == nil {
 		invalid(w, "no managed version is as new as this app's; it cannot be copied")
 		return
@@ -151,8 +157,8 @@ func (s *Server) handleAppDatabaseCopy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, offer)
 }
 
-// handleCopyDokployDatabase creates a managed instance and fills it from a PostgreSQL or
-// Redis of Dokploy's on this server. Dokploy's own is only read, and keeps running.
+// handleCopyDokployDatabase creates a managed instance and fills it from a PostgreSQL,
+// MySQL, MariaDB or Redis of Dokploy's on this server. Dokploy's own is only read, and keeps running.
 func (s *Server) handleCopyDokployDatabase(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDatabases(w) {
 		return
@@ -174,8 +180,8 @@ func (s *Server) handleCopyDokployDatabase(w http.ResponseWriter, r *http.Reques
 	if s.storeError(w, "get project", err, "") {
 		return
 	}
-	if !strings.HasPrefix(in.Source, "dokploy:postgres:") && !strings.HasPrefix(in.Source, "dokploy:redis:") {
-		invalid(w, "only a PostgreSQL or Redis database can be copied into a managed one")
+	if kind, _, _ := strings.Cut(strings.TrimPrefix(in.Source, "dokploy:"), ":"); !strings.HasPrefix(in.Source, "dokploy:") || !copiableKind(kind) {
+		invalid(w, "only a PostgreSQL, MySQL, MariaDB or Redis database can be copied into a managed one")
 		return
 	}
 	snap, ok := s.dokploySnapshot(w, r, in.dokploySource, nil, []string{in.Source})
@@ -193,8 +199,10 @@ func (s *Server) handleCopyDokployDatabase(w http.ResponseWriter, r *http.Reques
 		invalid(w, "this database runs an image of its own, not an official one; import it as an app")
 		return
 	}
+	source := database.CopySource{Service: from.AppName, Database: from.DatabaseName, Username: from.DatabaseUser, Password: from.DatabasePassword}
+	if (image.Engine == "mysql" || image.Engine == "mariadb") && from.DatabaseRootPassword != "" {
+		source.Username, source.Password = "root", from.DatabaseRootPassword // who sees every routine
+	}
 	// The network the imported apps of the project are on.
-	s.startDatabaseCopy(w, r, database.CopySource{
-		Service: from.AppName, Database: from.DatabaseName, Username: from.DatabaseUser, Password: from.DatabasePassword,
-	}, in.instance(p.ID, image.Engine), in.Source, "Dokploy "+from.AppName)
+	s.startDatabaseCopy(w, r, source, in.instance(p.ID, image.Engine), in.Source, "Dokploy "+from.AppName)
 }

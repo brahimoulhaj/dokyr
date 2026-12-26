@@ -128,7 +128,7 @@ type activityInput struct {
 type databaseCreate struct {
 	ProjectID    string  `json:"project_id" jsonschema:"ID of the project"`
 	Name         string  `json:"name" jsonschema:"instance name"`
-	Engine       string  `json:"engine" jsonschema:"engine ID from list_database_engines, e.g. postgres, mariadb or redis"`
+	Engine       string  `json:"engine" jsonschema:"engine ID from list_database_engines, e.g. postgres, mysql, mariadb or redis"`
 	Version      string  `json:"version,omitempty" jsonschema:"engine version; the newest when empty"`
 	DatabaseName string  `json:"database_name,omitempty" jsonschema:"first database to create"`
 	Username     string  `json:"username,omitempty" jsonschema:"first user to create"`

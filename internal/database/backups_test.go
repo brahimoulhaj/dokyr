@@ -61,7 +61,7 @@ func (m *memoryBackups) Download(_ context.Context, key string) (io.ReadCloser, 
 }
 
 func TestBackupAndRestore(t *testing.T) {
-	for _, engine := range []string{"postgres", "mariadb"} {
+	for _, engine := range []string{"postgres", "mariadb", "mysql"} {
 		t.Run(engine, func(t *testing.T) {
 			s, h, p := testService(t)
 			host := &backupTestHost{testHost: h}
@@ -70,8 +70,11 @@ func TestBackupAndRestore(t *testing.T) {
 			s.BackupTarget = func(store.S3Input) (BackupObjects, error) { return objects, nil }
 			ctx := context.Background()
 			version := "18"
-			if engine == "mariadb" {
+			switch engine {
+			case "mariadb":
 				version = "11.8"
+			case "mysql":
+				version = "9.7"
 			}
 			d, e := s.Create(ctx, input(p, engine, version))
 			if e != nil {

@@ -74,7 +74,7 @@ export function PublicConnection({ d, copy }: { d: DatabaseInstance; copy: (valu
   const host = access.data.host || 'server'
   const example = d.engine === 'postgres'
     ? `psql "host=${host} port=${d.public_port} dbname=${d.database_name} user=${d.username} sslmode=require"`
-    : `mariadb --host=${host} --port=${d.public_port} --ssl --user=${d.username} -p ${d.database_name}`
+    : `${d.engine} --host=${host} --port=${d.public_port} ${d.engine === 'mysql' ? '--ssl-mode=REQUIRED' : '--ssl'} --user=${d.username} -p ${d.database_name}`
   return <Panel title={t.publicConnection}><div className="space-y-4 p-4">
     <div><p className="mb-1 text-xs text-muted">{t.publicExample}</p>{copy(example)}</div>
     <p className="text-xs text-muted">{t.publicCertificateHint} <a className="text-accent hover:underline" href={`/api/databases/${d.id}/public/certificate`} download>{t.downloadCertificate} ↓</a></p>

@@ -11,6 +11,7 @@ func TestConnectionFormats(t *testing.T) {
 	for _, tc := range []struct{ engine, scheme, port, query string }{
 		{"postgres", "postgresql", "5432", "sslmode=disable"},
 		{"mariadb", "mysql", "3306", ""},
+		{"mysql", "mysql", "3306", ""},
 	} {
 		t.Run(tc.engine, func(t *testing.T) {
 			d := store.DBInstance{ID: "TEST", Engine: tc.engine, DatabaseName: "app", Username: "app"}

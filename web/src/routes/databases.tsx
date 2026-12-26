@@ -9,7 +9,7 @@ import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, projectsQuery, type Project } from '../lib/api'
 import { timeAgo } from '../lib/format'
-import { databasesQuery, engineLabel, enginesQuery, versionLabel, type DatabaseAccepted, type DatabaseInstance } from '../lib/databases'
+import { databasesQuery, engineLabel, enginesQuery, userMaxLength, versionLabel, type DatabaseAccepted, type DatabaseInstance } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 
@@ -67,7 +67,7 @@ function DatabaseList({ list, projects }: { list: DatabaseInstance[]; projects: 
   return <Panel>
     <ListToolbar>
       <SearchBox label={tl.searchDatabases} value={q} onChange={setQ} />
-      <ToolbarSelect label={tl.engine} value={engine} onChange={setEngine} options={[{ value: 'all', label: tl.allEngines }, ...['postgres', 'mariadb', 'redis'].map((v) => ({ value: v, label: engineLabel(v) }))]} />
+      <ToolbarSelect label={tl.engine} value={engine} onChange={setEngine} options={[{ value: 'all', label: tl.allEngines }, ...['postgres', 'mysql', 'mariadb', 'redis'].map((v) => ({ value: v, label: engineLabel(v) }))]} />
       {projectIds.length > 1 && <ToolbarSelect label={tl.project} value={project} onChange={setProject}
         options={[{ value: 'all', label: tl.allProjects }, ...projectIds.map((id) => ({ value: id, label: projectName(id) }))]} />}
       <ToolbarSelect label={tl.filter} value={status} onChange={setStatus} options={['all', 'running', 'stopped', 'attention'].map((v) => ({ value: v, label: tl.dbStatus[v] }))} />
@@ -168,7 +168,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
       </div>
       {engine === 'redis' ? <p className="text-xs leading-relaxed text-muted">{t.databases.redisHint}</p> : <>
       <Field name="database-name" label={t.databases.database} hint={t.databases.sqlHint} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={database} onChange={(e) => setDatabase(e.target.value)} />
-      <Field name="database-user" label={t.databases.username} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
+      <Field name="database-user" label={t.databases.username} required maxLength={userMaxLength(engine)} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
       </>}
       <div className="grid grid-cols-2 gap-4">
         <Field name="cpu" label={t.databases.cpu} type="number" min={0} max={1024} step="0.1" required value={cpu} onChange={(e) => setCPU(e.target.value)} />

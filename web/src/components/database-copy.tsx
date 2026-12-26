@@ -5,7 +5,7 @@ import { toast } from '@yusufceng1z/ding-react'
 import { appSource } from '../lib/format'
 import { api, type App } from '../lib/api'
 import { submitDatabaseOperation } from '../lib/database-operations'
-import { databasesQuery, versionLabel, type DatabaseCopied, type DatabaseCopyInput, type DatabaseCopyOffer } from '../lib/databases'
+import { databasesQuery, userMaxLength, versionLabel, type DatabaseCopied, type DatabaseCopyInput, type DatabaseCopyOffer } from '../lib/databases'
 import { useT } from '../lib/i18n'
 import { DatabaseSelect } from '../routes/databases'
 import { Sheet, SheetActions } from './sheet'
@@ -74,7 +74,7 @@ export function DatabaseCopyForm({ offer, source, intro, snapshot, next, project
       <div className="grid grid-cols-2 gap-4">
         {offer.engine !== 'redis' && <>
           <Field name="copy-database" label={td.database} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={database} onChange={(e) => setDatabase(e.target.value)} />
-          <Field name="copy-user" label={td.username} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
+          <Field name="copy-user" label={td.username} required maxLength={userMaxLength(offer.engine)} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
         </>}
         <Field name="copy-cpu" label={td.cpu} type="number" min={0} max={1024} step="0.1" required value={cpu} onChange={(e) => setCPU(e.target.value)} />
         <Field name="copy-memory" label={td.memory} type="number" min={0} max={1048576} required value={memory} onChange={(e) => setMemory(e.target.value)} />

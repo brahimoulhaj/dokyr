@@ -20,7 +20,7 @@ func TestRealDatabaseInstances(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Docker")
 	}
-	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"postgres", "17"}, {"mariadb", "11.8"}} {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"postgres", "17"}, {"mariadb", "11.8"}, {"mysql", "9.7"}, {"mysql", "8.4"}} {
 		t.Run(engine.name+engine.version, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 			defer cancel()
@@ -115,7 +115,7 @@ func TestRealDatabaseInstances(t *testing.T) {
 					cmd.Env = map[string]string{"PGPASSWORD": creds["password"], "PGCONNECT_TIMEOUT": "3"}
 					cmd.Input = sql
 				} else {
-					cmd.Args = []string{"mariadb", "--protocol=tcp", "--host=127.0.0.1", "--user=" + d.Username, "--database=" + d.DatabaseName}
+					cmd.Args = []string{engine.name, "--protocol=tcp", "--host=127.0.0.1", "--user=" + d.Username, "--database=" + d.DatabaseName}
 					cmd.Env = map[string]string{"MYSQL_PWD": creds["password"]}
 					cmd.Input = sql
 				}
