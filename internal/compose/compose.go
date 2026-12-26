@@ -476,22 +476,23 @@ func (c *converter) command(name string, keys map[string]yaml.Node, in *store.Ap
 // server, by its ID, opens a mounted file or socket to it.
 func (c *converter) account(name string, keys map[string]yaml.Node, in *store.AppInput) {
 	if n, ok := keys["user"]; ok {
-		if v := c.interpolate(name, "user", strings.TrimSpace(n.Value)); store.ValidRunAs(v) {
-			in.RunAs = v
+		var user string
+		err := n.Decode(&user) // not n.Value: the node may be a YAML alias
+		if user = c.interpolate(name, "user", strings.TrimSpace(user)); err == nil && store.ValidRunAs(user) {
+			in.RunAs = user
 		} else {
-			c.note(name, Skipped, "user %s could not be read.", v)
+			c.note(name, Skipped, "user could not be read.")
 		}
 	}
 	if n, ok := keys["group_add"]; ok {
 		var groups []string
-		if n.Decode(&groups) == nil {
-			for i := range groups {
-				groups[i] = c.interpolate(name, "group_add", strings.TrimSpace(groups[i]))
-			}
+		err := n.Decode(&groups) // on an error, groups may hold a part of the list
+		for i := range groups {
+			groups[i] = c.interpolate(name, "group_add", strings.TrimSpace(groups[i]))
 		}
-		if len(groups) > 0 && store.ValidGroups(groups) {
+		if err == nil && store.ValidGroups(groups) {
 			in.Groups = groups
-		} else if len(n.Content) > 0 || n.Value != "" {
+		} else {
 			c.note(name, Skipped, "group_add could not be read.")
 		}
 	}

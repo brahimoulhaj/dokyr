@@ -169,7 +169,7 @@ func greeting(caps uint16) packet {
 }
 
 func TestOversizedHandshakePacket(t *testing.T) {
-	if _, err := readPacket(bytes.NewReader([]byte{0xfe, 0xff, 0xff, 1})); err == nil || err == io.ErrUnexpectedEOF {
+	if _, err := readPacket(bytes.NewReader([]byte{0xfe, 0xff, 0xff, 1})); err == nil || err == io.EOF || err == io.ErrUnexpectedEOF {
 		t.Fatalf("a 16 MiB packet before sign-in = %v", err)
 	}
 }

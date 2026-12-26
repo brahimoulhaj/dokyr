@@ -564,11 +564,11 @@ func TestDockerGroups(t *testing.T) {
 	}
 	group := strings.TrimSpace(gid)
 	// Connecting to a socket takes the right to write to it.
-	open := Command{Args: []string{"sh", "-c", `test "$(id -u):$(id -g)" = 1000:1000 || exit 9; test -w /var/run/docker.sock`}}
-	if err := d.Exec(ctx, start("-with", "1000:1000", []string{group}), open); err != nil {
+	open := Command{Args: []string{"sh", "-c", `test "$(id -u):$(id -g)" = 1000:4242 || exit 9; test -w /var/run/docker.sock`}}
+	if err := d.Exec(ctx, start("-with", "1000:4242", []string{group}), open); err != nil {
 		t.Errorf("in group %s: %v", group, err)
 	}
-	if err := d.Exec(ctx, start("-without", "1000:1000", nil), open); err == nil {
+	if err := d.Exec(ctx, start("-without", "1000:4242", nil), open); err == nil {
 		t.Error("the socket is open without its group")
 	}
 }

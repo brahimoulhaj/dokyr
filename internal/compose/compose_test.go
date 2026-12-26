@@ -168,8 +168,8 @@ func TestConvertUserAndGroups(t *testing.T) {
 services:
   jenkins:
     image: jenkins/jenkins:lts
-    user: 1000:1000
-    group_add:
+    user: &uid 1000:1000
+    group_add: &gids
       - "988"
       - 999
     volumes:
@@ -182,6 +182,13 @@ services:
     image: busybox
     user: "a b"
     group_add: ["${GID}"]
+  partial:
+    image: busybox
+    group_add: [988, {a: b}]
+  aliased:
+    image: busybox
+    user: *uid
+    group_add: *gids
 volumes:
   jenkins_home_migrated:
     external: true
@@ -199,12 +206,18 @@ volumes:
 	for _, n := range r.Notes {
 		if n.Kind == Skipped {
 			skipped++
-			if n.App != "odd" {
+			if n.App != "odd" && n.App != "partial" {
 				t.Errorf("note %+v", n)
 			}
 		}
 	}
-	if skipped != 2 {
+	if a := r.Apps[2]; len(a.Groups) != 0 {
+		t.Errorf("partial = %+v", a)
+	}
+	if a := r.Apps[3]; a.RunAs != "1000:1000" || strings.Join(a.Groups, ",") != "988,999" {
+		t.Errorf("aliased = %+v", a)
+	}
+	if skipped != 3 {
 		t.Errorf("notes = %+v", r.Notes)
 	}
 }
