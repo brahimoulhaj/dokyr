@@ -498,7 +498,7 @@ func TestAppEnvironment(t *testing.T) {
 	}
 	check(e.must(200, "GET", path, nil))
 	check(e.must(200, "PATCH", path, map[string]any{"port": 8080}))
-	for _, bad := range []map[string]string{{"1BAD": "x"}, {"BAD-NAME": "x"}, {"VALID": "x\x00y"}} {
+	for _, bad := range []map[string]string{{"1BAD": "x"}, {"BAD NAME": "x"}, {"": "x"}, {"VALID": "x\x00y"}} {
 		e.must(422, "PATCH", path, map[string]any{"environment": bad})
 	}
 	check(e.must(200, "GET", path, nil))

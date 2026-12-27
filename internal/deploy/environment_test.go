@@ -119,6 +119,14 @@ func TestResolveEnvironment(t *testing.T) {
 	if err != nil || got["DB_HOST"] != "db.internal" || got["LOG_LEVEL"] != "debug" {
 		t.Errorf("inherited = %v, %v", got, err)
 	}
+	// Names with dots and dashes are referenced like any other.
+	got, err = resolveEnvironment(map[string]string{"node.name": "${project.cluster.name}-1", "x": "${project.my-key}"}, map[string]string{"cluster.name": "logs", "my-key": "k"}, false)
+	if err != nil || got["node.name"] != "logs-1" || got["x"] != "k" {
+		t.Errorf("dotted references = %v, %v", got, err)
+	}
+	if _, err := resolveEnvironment(map[string]string{"A": "${project.no.pe}"}, project, false); err == nil || !strings.Contains(err.Error(), "no.pe") {
+		t.Errorf("unknown dotted reference: %v", err)
+	}
 	// A reference to nothing fails.
 	if _, err := resolveEnvironment(map[string]string{"A": "${project.NOPE}"}, project, false); err == nil || !strings.Contains(err.Error(), "NOPE") {
 		t.Errorf("unknown reference: %v", err)
@@ -306,5 +314,41 @@ func TestDeployAddsPHPExtensions(t *testing.T) {
 	deploy()
 	if a, _ := e.st.GetApp(ctx, e.app.ID); len(a.Environment) != 0 {
 		t.Fatalf("Node project got %v", a.Environment)
+	}
+}
+
+// Variables named with dots reach the container as they are. When a shell starts the
+// program, which may drop them, the log says so.
+func TestDeployDottedEnvironment(t *testing.T) {
+	e, ctx := newEnv(t), context.Background()
+	rec := &environmentExecutor{Executor: e.ex}
+	e.svc.opts.Executor = rec
+	want := map[string]string{"discovery.type": "single-node", "xpack.security.enabled": "false", "ES_JAVA_OPTS": "-Xms256m -Xmx256m"}
+	const warning = "their names have a dot or a dash: discovery.type, xpack.security.enabled"
+	for _, tc := range []struct {
+		command   string
+		processes []store.AppProcess
+		warns     bool
+	}{
+		{"", nil, false},
+		{"bin/es", nil, true},
+		{"", []store.AppProcess{{Name: "worker", Command: "work"}}, true},
+	} {
+		in := appInputWithEnv(e, want)
+		in.StartCommand, in.Processes = tc.command, tc.processes
+		var err error
+		if e.app, err = e.st.UpdateApp(ctx, e.app.ID, in); err != nil {
+			t.Fatal(err)
+		}
+		dep := e.deploy()
+		if dep.Status != store.DeploySucceeded {
+			t.Fatalf("deployment: %s", dep.Error)
+		}
+		if !reflect.DeepEqual(rec.environment, want) {
+			t.Errorf("container got %v", rec.environment)
+		}
+		if got := strings.Contains(e.log(dep), warning); got != tc.warns {
+			t.Errorf("command %q, %d processes: warned %v\n%s", tc.command, len(tc.processes), got, e.log(dep))
+		}
 	}
 }

@@ -115,7 +115,7 @@ func TestBuildStatic(t *testing.T) {
 		Image: StaticImage, OutputDir: "out", SPA: true,
 		BuildCommand: "mkdir -p out && test \"$TOKEN\" = s3cr3t-value && echo \"app $GREETING\" > out/index.html",
 	}}
-	vars := Vars{Args: map[string]string{"GREETING": "hello"}, Secrets: map[string]string{"TOKEN": "s3cr3t-value"}}
+	vars := Vars{Args: map[string]string{"GREETING": "hello", "discovery.type": "x"}, Secrets: map[string]string{"TOKEN": "s3cr3t-value", "xpack.key": "k3y value"}}
 	lines = nil
 	if err := b.Build(ctx, src, app, tag2, "app2", vars, func(l string) { lines = append(lines, l) }); err != nil {
 		t.Fatalf("build: %v\n%s", err, strings.Join(lines, "\n"))
@@ -171,7 +171,8 @@ require("fs").writeFileSync("built.txt", "built " + process.env.GREETING)`+"\n")
 	var lines []string
 	b := &Local{Nixpacks: np}
 	src := store.GitSource{Builder: store.BuilderNixpacks}
-	vars := Vars{Args: map[string]string{"GREETING": "hello"}, Secrets: map[string]string{"TOKEN": "s3cr3t-value"}}
+	// Nixpacks would cut PATH.x to PATH, and leave the build without one.
+	vars := Vars{Args: map[string]string{"GREETING": "hello", "PATH.x": ""}, Secrets: map[string]string{"TOKEN": "s3cr3t-value", "xpack.key": "k3y value"}}
 	if err := b.Build(context.Background(), src, dir, tag, "app1", vars, func(l string) { lines = append(lines, l) }); err != nil {
 		t.Fatalf("build: %v\n%s", err, strings.Join(lines, "\n"))
 	}
@@ -322,6 +323,61 @@ func TestProcessVariable(t *testing.T) {
 	for _, name := range []string{"NPM_TOKEN", "DATABASE_URL", "RAILPACK_NODE_VERSION", "PATHS", "MY_PATH", "LDAP_PASSWORD"} {
 		if processVariable(name) {
 			t.Errorf("%s is an ordinary name", name)
+		}
+	}
+}
+
+// Only the app's own Dockerfile is given names a shell cannot hold. Railpack and Nixpacks
+// cut one at its first dot, so for them, Buildpacks and Static sites it is left out, and
+// the log names it.
+func TestShellVars(t *testing.T) {
+	var log []string
+	line := func(l string) { log = append(log, l) }
+	got := shellVars(Vars{
+		Args:    map[string]string{"NODE_VERSION": "22", "PATH.x": "p"},
+		Secrets: map[string]string{"TOKEN": "s3cret", "xpack.key": "k3y-value", "my-key": "v"},
+	}, line)
+	if len(got.Args) != 1 || got.Args["NODE_VERSION"] != "22" || len(got.Secrets) != 1 || got.Secrets["TOKEN"] != "s3cret" {
+		t.Errorf("kept %+v", got)
+	}
+	if len(log) != 1 || !strings.HasSuffix(log[0], ": PATH.x, my-key, xpack.key") || strings.Contains(log[0], "k3y-value") {
+		t.Errorf("log = %q", log)
+	}
+	log = nil
+	if got := shellVars(Vars{Args: map[string]string{"A": "1"}}, line); got.Args["A"] != "1" || log != nil {
+		t.Errorf("kept %+v, log %q", got, log)
+	}
+}
+
+// The generated Dockerfiles never hold a name that is not a plain identifier, whoever calls.
+func TestGeneratedDockerfileNames(t *testing.T) {
+	bad := []string{"a.b", "a-b", "X\nRUN id", "X,src=/etc/passwd", "X Y"}
+	for _, out := range []string{
+		staticDockerfile(store.BuildOptions{BuildCommand: "make"}, append([]string{"GOOD"}, bad...), append([]string{"KEY"}, bad...)),
+		mountSecrets("FROM x\nRUN make\n", append([]string{"KEY"}, bad...)),
+	} {
+		if !strings.Contains(out, "id=KEY,env=KEY") {
+			t.Errorf("misses the good name:\n%s", out)
+		}
+		for _, name := range bad {
+			if strings.Contains(out, name) {
+				t.Errorf("holds %q:\n%s", name, out)
+			}
+		}
+	}
+}
+
+// A name the API would refuse stops every build before anything is written or run.
+func TestBuildRefusesUnsafeNames(t *testing.T) {
+	for _, builder := range []string{store.BuilderDockerfile, store.BuilderRailpack, store.BuilderNixpacks, store.BuilderBuildpacks, store.BuilderStatic, store.BuilderAuto} {
+		for _, name := range []string{"", "../../x", "a/b", "A=B", "A\nB", "A,src=/etc/passwd", "--x"} {
+			for _, vars := range []Vars{{Args: map[string]string{name: "v"}}, {Secrets: map[string]string{name: "v"}}} {
+				l := &Local{Docker: "/nonexistent", Railpack: "/nonexistent", Nixpacks: "/nonexistent"}
+				err := l.Build(context.Background(), store.GitSource{Builder: builder}, t.TempDir(), "t", "app1", vars, nil)
+				if err == nil || !strings.Contains(err.Error(), "does not have a valid name") {
+					t.Errorf("%s with %q: %v", builder, name, err)
+				}
+			}
 		}
 	}
 }

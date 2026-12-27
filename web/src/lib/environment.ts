@@ -3,6 +3,10 @@ export type EnvironmentRow = { key: string; value: string }
 /** A variable with the comment and blank lines written above it. */
 export type EnvironmentLine = EnvironmentRow & { before: string[] }
 
+/** The names the server accepts (store.ValidEnvName): dots and dashes too, for programs
+ * configured with names like discovery.type. */
+const envName = /^[A-Za-z_][A-Za-z0-9_.-]*$/
+
 /**
  * .env text as variables in the order written. Comment ("# …") and blank lines are kept
  * with the variable under them; the ones after the last variable are the tail.
@@ -13,7 +17,7 @@ export function parseEnvironmentText(text: string): { rows: EnvironmentLine[]; t
   text.split(/\r?\n/).forEach((line, index) => {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) { notes.push(trimmed); return }
-    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/)
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$/)
     if (!match) throw new Error(String(index + 1))
     let value = match[2]
     if (value.startsWith('"')) {
@@ -51,7 +55,7 @@ export function serializeEnvironmentText(rows: EnvironmentLine[], tail: string[]
 export function environmentMap(rows: EnvironmentRow[]): Record<string, string> {
   const result: Record<string, string> = Object.create(null)
   for (const { key, value } of rows) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key.length > 256 || key in result || value.includes('\0')) throw new Error(key)
+    if (!envName.test(key) || key.length > 256 || key in result || value.includes('\0')) throw new Error(key)
     result[key] = value
   }
   return result

@@ -253,3 +253,15 @@ func TestEnvOrder(t *testing.T) {
 		t.Fatalf("project order = %q, %v", got, err)
 	}
 }
+
+func TestEnvNames(t *testing.T) {
+	for name, want := range map[string]struct{ valid, shell bool }{
+		"APP_ENV": {true, true}, "_x1": {true, true}, "discovery.type": {true, false}, "my-key": {true, false},
+		strings.Repeat("a", MaxEnvName): {true, true}, strings.Repeat("a", MaxEnvName+1): {false, true},
+		"": {}, "1A": {}, ".a": {}, "..": {}, "-e": {}, "A=B": {}, "A B": {}, "A\nB": {}, "A\n": {}, "A\x00": {}, "a/b": {}, "a,b": {}, "a$b": {}, "é": {},
+	} {
+		if ValidEnvName(name) != want.valid || ShellEnvName(name) != want.shell {
+			t.Errorf("%q: valid %v, shell %v", name, ValidEnvName(name), ShellEnvName(name))
+		}
+	}
+}

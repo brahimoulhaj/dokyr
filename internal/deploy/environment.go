@@ -11,7 +11,7 @@ import (
 )
 
 // projectRef is a reference to a project variable inside an app's value: ${project.NAME}.
-var projectRef = regexp.MustCompile(`\$\{project\.([A-Za-z_][A-Za-z0-9_]*)\}`)
+var projectRef = regexp.MustCompile(`\$\{project\.([A-Za-z_][A-Za-z0-9_.-]*)\}`)
 
 // resolveEnvironment builds what a container gets: the project's variables when the project
 // lets its apps inherit them, the app's own on top, and every ${project.NAME} replaced by
@@ -133,6 +133,19 @@ func runtimeEnvironment(env map[string]string, meta map[string]store.EnvVarMeta)
 			out[name] = value
 		}
 	}
+	return out
+}
+
+// notForShell lists the variables of a container a shell may not pass on to the program it
+// starts, sorted: see store.ShellEnvName.
+func notForShell(env map[string]string) []string {
+	var out []string
+	for name := range env {
+		if !store.ShellEnvName(name) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

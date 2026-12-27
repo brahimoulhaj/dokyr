@@ -322,7 +322,9 @@ func TestBuildRailpack(t *testing.T) {
 	var lines []string
 	b := &Local{Railpack: rp}
 	src := store.GitSource{Builder: store.BuilderAuto, Dockerfile: "Dockerfile"}
-	if err := b.Build(context.Background(), src, dir, tag, "app1", Vars{}, func(l string) { lines = append(lines, l) }); err != nil {
+	// Railpack would cut discovery.type to "discovery" and fail on a secret it was not given.
+	vars := Vars{Args: map[string]string{"GREETING": "hello", "discovery.type": "single-node"}, Secrets: map[string]string{"xpack.key": "k3y value"}}
+	if err := b.Build(context.Background(), src, dir, tag, "app1", vars, func(l string) { lines = append(lines, l) }); err != nil {
 		t.Fatalf("build: %v\n%s", err, strings.Join(lines, "\n"))
 	}
 	out, err := exec.Command("docker", "image", "inspect", "-f", `{{index .Config.Labels "dokyr.build"}} {{json .Config.Cmd}}`, tag).Output()
@@ -694,11 +696,15 @@ func TestBuildSecretNotInImage(t *testing.T) {
 	write(t, filepath.Join(dir, "Dockerfile"), `FROM busybox:1.36
 ARG NODE_VERSION
 RUN --mount=type=secret,id=NPM_TOKEN test "$(wc -c < /run/secrets/NPM_TOKEN)" -eq 16 && echo "node $NODE_VERSION" > /built
+ARG discovery.type
+RUN ["sh", "-c", "env | grep -x discovery.type=single-node"]
+RUN --mount=type=secret,id=xpack.key test "$(cat /run/secrets/xpack.key)" = "k3y value"
 `)
 	tag := "panel-builder-test:" + strings.ToLower(t.Name())
 	t.Cleanup(func() { exec.Command("docker", "image", "rm", "-f", tag).Run() })
 	src := store.GitSource{Builder: store.BuilderDockerfile, Dockerfile: "Dockerfile"}
-	vars := Vars{Args: map[string]string{"NODE_VERSION": "22"}, Secrets: map[string]string{"NPM_TOKEN": "npm_s3cret-value"}}
+	vars := Vars{Args: map[string]string{"NODE_VERSION": "22", "discovery.type": "single-node"},
+		Secrets: map[string]string{"NPM_TOKEN": "npm_s3cret-value", "xpack.key": "k3y value"}}
 	var lines []string
 	if err := (&Local{}).Build(context.Background(), src, dir, tag, "app1", vars, func(l string) { lines = append(lines, l) }); err != nil {
 		t.Fatalf("build: %v\n%s", err, strings.Join(lines, "\n"))

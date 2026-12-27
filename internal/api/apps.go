@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -629,8 +632,6 @@ func validGitURL(raw string) bool {
 		u.RawQuery == "" && u.Fragment == ""
 }
 
-var environmentNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
 // validEnvironment checks variable names and sizes, for apps and projects alike.
 func validEnvironment(w http.ResponseWriter, env map[string]string) bool {
 	if len(env) > 500 {
@@ -638,10 +639,21 @@ func validEnvironment(w http.ResponseWriter, env map[string]string) bool {
 		return false
 	}
 	total := 0
-	for key, value := range env {
+	for _, key := range slices.Sorted(maps.Keys(env)) {
+		value := env[key]
 		total += len(key) + len(value)
-		if !environmentNameRe.MatchString(key) || len(key) > 256 || strings.ContainsRune(value, 0) {
-			invalid(w, "environment variable names must contain letters, digits or underscores and cannot start with a digit; values cannot contain NUL")
+		switch {
+		case key == "":
+			invalid(w, "an environment variable has no name")
+			return false
+		case len(key) > store.MaxEnvName:
+			invalid(w, "an environment variable name is at most 256 characters")
+			return false
+		case !store.ValidEnvName(key):
+			invalid(w, fmt.Sprintf("environment variable %q: use only letters, digits, underscores, dots and dashes, and start with a letter or an underscore", key))
+			return false
+		case strings.ContainsRune(value, 0):
+			invalid(w, fmt.Sprintf("environment variable %s: the value cannot contain NUL", key))
 			return false
 		}
 	}

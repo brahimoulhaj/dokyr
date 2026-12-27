@@ -35,8 +35,6 @@ func (l *Local) nixpacks() string {
 // ansi matches terminal colour and cursor sequences.
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
-var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
 // buildNixpacks lets Nixpacks detect the language and write a Dockerfile (nothing is
 // built by Nixpacks itself), then builds that Dockerfile with buildx like any other, so
 // build limits, the build label and secrets work the same way.
@@ -145,6 +143,9 @@ func mountSecrets(dockerfile string, names []string) string {
 	}
 	var mounts strings.Builder
 	for _, n := range names {
+		if !store.ShellEnvName(n) {
+			continue
+		}
 		fmt.Fprintf(&mounts, "--mount=type=secret,id=%s,env=%s ", n, n)
 	}
 	lines := strings.Split(dockerfile, "\n")
@@ -209,7 +210,7 @@ func (l *Local) buildBuildpacks(ctx context.Context, src store.GitSource, dir, t
 	}
 	for _, m := range []map[string]string{vars.Args, vars.Secrets} {
 		for name, v := range m {
-			if !envName.MatchString(name) {
+			if !store.ShellEnvName(name) {
 				continue
 			}
 			if err := os.WriteFile(filepath.Join(envDir, name), []byte(v), 0o600); err != nil {
@@ -475,7 +476,7 @@ func staticDockerfile(o store.BuildOptions, args, secrets []string) string {
 	fmt.Fprintf(&b, "FROM %s AS site\nWORKDIR /src\n", image)
 	if o.BuildCommand != "" {
 		for _, n := range args {
-			if envName.MatchString(n) {
+			if store.ShellEnvName(n) {
 				fmt.Fprintf(&b, "ARG %s\n", n)
 			}
 		}
@@ -485,7 +486,7 @@ func staticDockerfile(o store.BuildOptions, args, secrets []string) string {
 	if o.BuildCommand != "" {
 		b.WriteString("RUN ")
 		for _, n := range secrets {
-			if envName.MatchString(n) {
+			if store.ShellEnvName(n) {
 				fmt.Fprintf(&b, "--mount=type=secret,id=%s,env=%s ", n, n)
 			}
 		}

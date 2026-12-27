@@ -505,13 +505,14 @@ func TestLoginThenProjects(t *testing.T) {
 	// Creating an app: from an image, from Git, and what a script must say.
 	out.Reset()
 	if err := run(context.Background(), []string{"apps", "create", "cache", "-p", "shop", "--image", "redis:7", "--port", "6379",
-		"--memory", "256", "--cpu", "0.5", "-e", "A=1", "-e", "B=x=y"}, plain(&out)); err != nil || !strings.Contains(out.String(), "Created app cache in project shop") {
+		"--memory", "256", "--cpu", "0.5", "-e", "A=1", "-e", "B=x=y", "-e", "discovery.type=single-node", "-e", "ES_JAVA_OPTS=-Xms256m -Xmx256m"}, plain(&out)); err != nil || !strings.Contains(out.String(), "Created app cache in project shop") {
 		t.Fatalf("apps create = %v %q", err, out.String())
 	}
 	got := created[len(created)-1]
 	env, _ := got["environment"].(map[string]any)
 	if got["project"] != "01P" || got["source_type"] != "image" || got["image"] != "redis:7" || got["port"] != float64(6379) ||
-		got["memory_limit_mb"] != float64(256) || got["cpu_limit"] != 0.5 || env["A"] != "1" || env["B"] != "x=y" {
+		got["memory_limit_mb"] != float64(256) || got["cpu_limit"] != 0.5 || env["A"] != "1" || env["B"] != "x=y" ||
+		env["discovery.type"] != "single-node" || env["ES_JAVA_OPTS"] != "-Xms256m -Xmx256m" {
 		t.Fatalf("apps create sent %v", got)
 	}
 	if _, has := got["git_repository"]; has {

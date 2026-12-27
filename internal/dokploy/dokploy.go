@@ -265,7 +265,6 @@ type Result struct {
 var (
 	appNameRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 	aliasRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	envKeyRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	nonSlugRe   = regexp.MustCompile(`[^a-z0-9-]+`)
 	multiDashRe = regexp.MustCompile(`-+`)
 	dokployRef  = regexp.MustCompile(`\$\{\{\s*(project|environment)\.([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}`)
@@ -865,8 +864,8 @@ func applyEnv(appName, raw string, projEnv, envVars, dst map[string]string, note
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if !envKeyRe.MatchString(k) {
-			note(notes, appName, compose.Skipped, "environment variable %q: names may only have letters, digits and underscores, and not start with a digit.", k)
+		if !store.ValidEnvName(k) {
+			note(notes, appName, compose.Skipped, "environment variable %q: names may only have letters, digits, underscores, dots and dashes, and start with a letter or an underscore.", k)
 			continue
 		}
 		val := dokployRef.ReplaceAllStringFunc(parsed[k], func(match string) string {

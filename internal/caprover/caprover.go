@@ -90,7 +90,6 @@ type appDefinition struct {
 
 var (
 	appName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
-	envKey  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 )
 
 // Convert reads config-captain.json. The error is for a file nothing can be made from.
@@ -160,7 +159,7 @@ func convertApp(name string, d appDefinition, root string, notes *[]Note) (App, 
 	}
 	for _, e := range d.EnvVars {
 		key := strings.TrimSpace(e.Key)
-		if !envKey.MatchString(key) {
+		if !store.ValidEnvName(key) {
 			note(notes, name, compose.Skipped, "the variable %q: not a valid name.", e.Key)
 			continue
 		}
