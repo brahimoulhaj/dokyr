@@ -1,0 +1,6 @@
+# svgo (through Astro) still asks for css-select 6 and css-what 7, which have known
+# vulnerabilities; css-select 7 also brings the fixed domutils. Remove these overrides
+# once svgo asks for these versions itself.
+overrides:
+  svgo>css-select: ^7.0.0
+  svgo>css-what: ^8.1.0
