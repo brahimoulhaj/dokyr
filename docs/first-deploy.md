@@ -66,6 +66,14 @@ On the app page, before the first deploy:
   project, `${db.main.URL}` the connection string of a database on the same VPC
   ([Databases](databases.md)). A value marked *Secret* is never shown again (type a new
   one to replace it); *Build time* makes it available to the build.
+  A name starts with a letter or an underscore and may have dots and dashes, as in
+  `discovery.type`. Shells cannot use such a name, which matters in two places:
+  - *At build time* only a Dockerfile of your own gets it: `RUN --mount=type=secret,id=a.b`
+    reads a secret, and `ARG a.b` sets it for a `RUN ["program"]` without a shell. Railpack,
+    Nixpacks, Buildpacks and Static builds leave it out, and the build log names it.
+  - *With a start command or a process*, `/bin/sh` starts the program. In Debian and Ubuntu
+    images that shell drops these variables, and the deployment log warns about it. Set them
+    in the command instead: `exec env discovery.type=single-node program`.
 - **Mounts**: a named volume for data that must survive a deploy. An app with a volume
   deploys with *recreate* (the old container stops before the new one starts, a gap of a
   few seconds) instead of *rolling*.

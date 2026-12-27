@@ -904,6 +904,10 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 	if command != nil {
 		logw.printf("Start command: %s", app.StartCommand)
 	}
+	// The shell of a start command or a process stands between Docker and the program.
+	if names := notForShell(withEnv.Environment); len(names) > 0 && (command != nil || len(app.Processes) > 0) {
+		logw.printf("Warning: /bin/sh in some images (Debian, Ubuntu) does not pass these variables on, as their names have a dot or a dash: %s", strings.Join(names, ", "))
+	}
 	containerID, err := ex.CreateContainer(ctx, executor.ContainerSpec{
 		Name:           name,
 		Replicas:       replicas,

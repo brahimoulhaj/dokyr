@@ -3,6 +3,7 @@ package dokploy
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -342,13 +343,14 @@ func TestConvertSource(t *testing.T) {
 func TestConvertSkipsUnsupportedVariableNames(t *testing.T) {
 	snap := Snapshot{Projects: []Project{{Name: "Shop", Applications: []Application{{
 		ApplicationID: "a-1", Name: "web", SourceType: "docker", DockerImage: "nginx:1.27",
-		Env: "GOOD_1=a\nspring.profile=b\nMY-KEY=c",
+		Env: "GOOD_1=a\nspring.profile=b\nMY-KEY=c\n1ST=d\nmy/key=e\nES_JAVA_OPTS=-Xms256m -Xmx256m",
 	}}}}}
 	res, err := Convert(snap, nil, Existing{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env := res.Apps[0].Input.Environment; len(env) != 1 || env["GOOD_1"] != "a" {
+	want := map[string]string{"GOOD_1": "a", "spring.profile": "b", "MY-KEY": "c", "ES_JAVA_OPTS": "-Xms256m -Xmx256m"}
+	if env := res.Apps[0].Input.Environment; !maps.Equal(env, want) {
 		t.Fatalf("environment = %v", env)
 	}
 	if len(res.Notes) != 2 || res.Notes[0].Kind != compose.Skipped || res.Notes[1].Kind != compose.Skipped {

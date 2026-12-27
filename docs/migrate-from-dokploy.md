@@ -35,9 +35,9 @@ array.
 An app Dokyr cannot accept is left out, with a `skipped` note that says why; the others are
 still imported. The usual reason is its Git address: Dokyr takes `https://` addresses without
 a login or token in them, and SSH ones (`git@host:org/app.git`). Correct it in Dokploy and
-import again. A variable whose name has a dot or a dash is left out the same way, without its
-app. Settle every `skipped` note before the cutover: once Dokploy's Traefik stops, a skipped
-app's domains no longer answer.
+import again. A variable whose name Dokyr does not accept (one with a space, a slash or a digit
+in front, for example) is left out the same way, without its app. Settle every `skipped` note
+before the cutover: once Dokploy's Traefik stops, a skipped app's domains no longer answer.
 
 ### Compose stacks
 

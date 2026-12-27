@@ -172,7 +172,7 @@ export function EnvironmentEditor(props: {
               <span />
             </div>
             {rows.map((row, index) => <div key={index} className={cx('grid gap-2 border-b border-line pb-3 sm:border-0 sm:pb-0', line)}>
-              <input aria-label={`${t.environmentKey} ${index + 1}`} placeholder={t.environmentKey} name={`env-key-${index}`} dir="ltr" autoComplete="off" spellCheck={false} className={inputClass} value={row.key} onChange={(e) => update(index, { key: e.target.value })} />
+              <input aria-label={`${t.environmentKey} ${index + 1}`} placeholder={t.environmentKey} name={`env-key-${index}`} dir="ltr" autoComplete="off" spellCheck={false} className={inputClass} title={row.key} value={row.key} onChange={(e) => update(index, { key: e.target.value })} />
               <input aria-label={`${t.environmentValue} ${index + 1}`} placeholder={row.stored ? t.environmentSecretSaved : t.environmentValue} name={`env-value-${index}`} type={row.secret ? 'password' : 'text'} dir="ltr" autoComplete={row.secret ? 'new-password' : 'off'} spellCheck={false} className={inputClass} value={row.value} onChange={(e) => update(index, { value: e.target.value })} />
               {/* On a phone the checkboxes and the remove button share one line under the fields, each with its label. */}
               <div className="flex items-center gap-4 sm:contents">

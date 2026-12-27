@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -125,6 +126,27 @@ func (s *Store) SetProjectEnvironment(ctx context.Context, projectID string, env
 	return affected(s.db.ExecContext(ctx, `UPDATE projects SET environment = ?, env_inherit = ?, updated_at = ? WHERE id = ?`,
 		sealed, inherit, now(), projectID))
 }
+
+// MaxEnvName is the longest name of a variable, in bytes.
+const MaxEnvName = 256
+
+var (
+	envName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+	shellEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// ValidEnvName reports whether an app or a project may have a variable of this name. Docker
+// takes any name without "=" or NUL, and programs do use more than a shell can: settings of
+// Elasticsearch are named discovery.type. Dots and dashes are allowed for them. Everything
+// else stays out, because names are also written into file names, build flags and
+// Dockerfiles: no space, quote, comma, slash, "$" or control character, and no dot or dash
+// in front, where it would read as a hidden file, a parent folder or an option.
+func ValidEnvName(name string) bool { return len(name) <= MaxEnvName && envName.MatchString(name) }
+
+// ShellEnvName reports whether a shell can hold a variable of this name. It cannot with a
+// dot or a dash: "$a.b" is $a followed by ".b", and some shells (dash, /bin/sh in Debian and
+// Ubuntu) do not even pass such a variable on to the programs they start.
+func ShellEnvName(name string) bool { return shellEnvName.MatchString(name) }
 
 // Where an app variable is available.
 const (

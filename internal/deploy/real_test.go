@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,12 @@ import (
 
 // realImage is small, starts fast and stays up; a start command that exits makes it fail.
 const realImage = "caddy:2.10.2-alpine"
+
+// realEnv has what Elasticsearch is configured with: names with dots, a value with a space.
+var realEnv = map[string]string{
+	"RELEASE": "1", "discovery.type": "single-node", "cluster.routing.allocation.disk.watermark.flood_stage": "128mb",
+	"ES_JAVA_OPTS": "-Xms256m -Xmx256m", "with-dash": "x",
+}
 
 // TestRealDeploy deploys an image app on a real Docker daemon, end to end: the first
 // deployment, a rolling redeploy that replaces the container, a deployment that fails and
@@ -99,7 +107,7 @@ func TestRealDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	projectID = p.ID
-	app, err := st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", SourceType: store.SourceImage, Image: realImage, Port: 80, Environment: map[string]string{"RELEASE": "1"}})
+	app, err := st.CreateApp(ctx, p.ID, store.AppInput{Name: "web", SourceType: store.SourceImage, Image: realImage, Port: 80, Environment: realEnv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +149,23 @@ func TestRealDeploy(t *testing.T) {
 		targets, err := ex.ProbeTargets(ctx, first.ContainerName)
 		if err != nil || len(targets) != replicas {
 			t.Fatalf("replica addresses %v: %v", targets, err)
+		}
+	}
+	// Every variable is in the running containers, name and value unchanged.
+	ids, err := exec.CommandContext(ctx, "docker", "ps", "-q", "--filter", "name="+first.ContainerName).Output()
+	if err != nil || len(strings.Fields(string(ids))) != max(replicas, 1) {
+		t.Fatalf("containers of %s: %q, %v", first.ContainerName, ids, err)
+	}
+	for _, id := range strings.Fields(string(ids)) {
+		raw, err := exec.CommandContext(ctx, "docker", "exec", id, "env").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(raw), "\n")
+		for name, value := range realEnv {
+			if !slices.Contains(lines, name+"="+value) {
+				t.Errorf("container %s misses %s=%s:\n%s", id, name, value, raw)
+			}
 		}
 	}
 	one := running()

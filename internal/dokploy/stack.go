@@ -175,8 +175,8 @@ func convertStack(projectName, source string, c Compose, projEnv, envVars map[st
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(in.Environment)) {
-			if !envKeyRe.MatchString(key) {
-				note(notes, in.Name, compose.Skipped, "environment variable %q: names may only have letters, digits and underscores, and not start with a digit.", key)
+			if !store.ValidEnvName(key) {
+				note(notes, in.Name, compose.Skipped, "environment variable %q: names may only have letters, digits, underscores, dots and dashes, and start with a letter or an underscore.", key)
 				delete(in.Environment, key)
 			}
 		}

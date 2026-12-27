@@ -438,28 +438,67 @@ func sortedKeys(m map[string]string) []string {
 
 // Build builds the workspace in dir into the local image tag, with the builder the app
 // chose. appID is recorded as an image label so the app's images can be found later.
+//
+// The app's own Dockerfile gets every variable: ARG and RUN --mount=type=secret take names
+// with dots and dashes. The other builders get those a shell can hold (see shellVars).
 func (l *Local) Build(ctx context.Context, src store.GitSource, dir, tag, appID string, vars Vars, line LineFunc) error {
+	// Names become file names, build flags and Dockerfile lines below. The API refuses the
+	// ones that are unsafe there; one that got past it stops here.
+	for _, m := range []map[string]string{vars.Args, vars.Secrets} {
+		for _, name := range sortedKeys(m) {
+			if !store.ValidEnvName(name) {
+				return fmt.Errorf("the build variable %q does not have a valid name", name)
+			}
+		}
+	}
 	switch src.Builder {
 	case store.BuilderDockerfile:
 		return l.buildDockerfile(ctx, src, dir, tag, appID, vars, line)
 	case store.BuilderRailpack:
-		return l.buildRailpack(ctx, src, dir, tag, appID, vars, line)
+		return l.buildRailpack(ctx, src, dir, tag, appID, shellVars(vars, line), line)
 	case store.BuilderNixpacks:
-		return l.buildNixpacks(ctx, src, dir, tag, appID, vars, line)
+		return l.buildNixpacks(ctx, src, dir, tag, appID, shellVars(vars, line), line)
 	case store.BuilderBuildpacks:
-		return l.buildBuildpacks(ctx, src, dir, tag, appID, vars, line)
+		return l.buildBuildpacks(ctx, src, dir, tag, appID, shellVars(vars, line), line)
 	case store.BuilderStatic:
-		return l.buildStatic(ctx, src, dir, tag, appID, vars, line)
+		return l.buildStatic(ctx, src, dir, tag, appID, shellVars(vars, line), line)
 	case store.BuilderAuto:
 		if hasDockerfile(dir, src) {
 			say(line, fmt.Sprintf("Found %s: building with the Dockerfile", displayPath(path.Join(src.BuildContext, src.Dockerfile))))
 			return l.buildDockerfile(ctx, src, dir, tag, appID, vars, line)
 		}
 		say(line, fmt.Sprintf("No %s: building with Railpack %s", displayPath(path.Join(src.BuildContext, src.Dockerfile)), RailpackVersion))
-		return l.buildRailpack(ctx, src, dir, tag, appID, vars, line)
+		return l.buildRailpack(ctx, src, dir, tag, appID, shellVars(vars, line), line)
 	default:
 		return fmt.Errorf("unknown builder %q", src.Builder)
 	}
+}
+
+// shellVars is vars without the names a shell cannot hold, which it lists in the build log.
+// Railpack and Nixpacks cut such a name at its first dot, so discovery.type would fail the
+// build or set another variable (PATH.x: PATH); a build command could not read it anyway.
+func shellVars(vars Vars, line LineFunc) Vars {
+	var left []string
+	keep := func(m map[string]string) map[string]string {
+		var out map[string]string
+		for _, name := range sortedKeys(m) {
+			if !store.ShellEnvName(name) {
+				left = append(left, name)
+				continue
+			}
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[name] = m[name]
+		}
+		return out
+	}
+	kept := Vars{Args: keep(vars.Args), Secrets: keep(vars.Secrets)}
+	if len(left) > 0 {
+		sort.Strings(left)
+		say(line, "Warning: left out of the build, as only a Dockerfile of your own can read a variable with a dot or a dash in its name: "+strings.Join(left, ", "))
+	}
+	return kept
 }
 
 func (l *Local) buildDockerfile(ctx context.Context, src store.GitSource, dir, tag, appID string, vars Vars, line LineFunc) error {
