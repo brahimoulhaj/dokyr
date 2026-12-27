@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.65.0',
+    date: '2026-12-27',
+    changes: {
+      en: [
+        'Environment variable names can have dots and dashes, like discovery.type for Elasticsearch, in apps, projects and imports. At build time only your own Dockerfile gets them. A ${project.NAME} reference with such a name now stops the deployment if the project variable does not exist.',
+        'Live logs no longer say that the container stopped when only the panel restarts.',
+      ],
+      fr: [
+        'Les noms de variables d’environnement peuvent contenir des points et des tirets, comme discovery.type pour Elasticsearch, dans les applications, les projets et les imports. Au build, seul votre propre Dockerfile les reçoit. Une référence ${project.NOM} avec un tel nom arrête maintenant le déploiement si la variable du projet n’existe pas.',
+        'Les logs en direct n’indiquent plus que le conteneur s’est arrêté quand seul le panneau redémarre.',
+      ],
+      ar: [
+        'يمكن أن تحتوي أسماء متغيرات البيئة على نقاط وشرطات، مثل discovery.type في Elasticsearch، في التطبيقات والمشاريع وعمليات الاستيراد. أثناء البناء لا يتلقاها إلا ملف Dockerfile الخاص بك. والمرجع ${project.NAME} الذي يحمل اسمًا كهذا يوقف النشر الآن إذا لم يكن متغير المشروع موجودًا.',
+        'لم تعد السجلات المباشرة تقول إن الحاوية توقفت عندما يُعاد تشغيل اللوحة فقط.',
+      ],
+      es: [
+        'Los nombres de las variables de entorno pueden llevar puntos y guiones, como discovery.type en Elasticsearch, en apps, proyectos e importaciones. Durante el build solo los recibe tu propio Dockerfile. Una referencia ${project.NOMBRE} con un nombre así ahora detiene el despliegue si la variable del proyecto no existe.',
+        'Los logs en vivo ya no dicen que el contenedor se detuvo cuando solo se reinicia el panel.',
+      ],
+    },
+  },
+  {
     version: '0.64.0',
     date: '2026-12-26',
     changes: {
