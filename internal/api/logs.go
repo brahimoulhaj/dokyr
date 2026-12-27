@@ -99,13 +99,16 @@ func (s *Server) handleAppLogStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case err := <-done:
+			if ctx.Err() != nil {
+				return // the panel or the browser ended the stream, not the container
+			}
 			for len(lines) > 0 { // what was read before the stream ended
 				if send(<-lines) != nil {
 					return
 				}
 			}
 			reason := "the container stopped"
-			if err != nil && ctx.Err() == nil {
+			if err != nil {
 				s.log.Error("log stream", "app", a.Name, "error", err)
 				reason = "the log stream failed"
 			}
