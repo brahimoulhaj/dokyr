@@ -352,7 +352,7 @@ function SourceRow({ source }: { source: GitSource }) {
       {can.remove && (
         <span className="flex gap-2">
           {gitlab && (
-            <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(true)}>
+            <Button variant="ghost" onClick={() => setEditing(true)}>
               {t.settingsGit.editGitLab}
             </Button>
           )}

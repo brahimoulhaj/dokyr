@@ -47,7 +47,7 @@ other. Connect GitHub again to get a connection with the webhook.
 
 GitLab has no app that reports every push, so the panel can make the webhooks itself. This is
 off until you ask for it: tick **Deploy at once on push** when you connect GitLab, or on an
-existing connection with **Change** in Settings → Git connections (admins only). It needs:
+existing connection with **Change** in Git connections (admins only). It needs:
 
 - an access token with the `api` scope as well as `read_repository`, and the Maintainer role
   on the projects. That scope can also change your projects: without it, the panel follows

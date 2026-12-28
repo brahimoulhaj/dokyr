@@ -42,7 +42,7 @@ In the project, add an app and pick its source.
 ### From a Git repository
 
 - **Repository access**: *Public repository, by URL* (an https URL), or a Git connection
-  from Settings → Git connections (GitHub App, GitLab token, or a deploy key with an SSH
+  from Git connections (GitHub App, GitLab token, or a deploy key with an SSH
   URL).
 - **Branch**, and a **build context** when the app lives in a sub-folder.
 - **Builder**: *Automatic* uses the repository's Dockerfile when there is one and Railpack
