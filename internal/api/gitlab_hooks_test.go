@@ -115,6 +115,15 @@ func TestGitLabHook(t *testing.T) {
 	if !reported("web") || reported("other") {
 		t.Error("after a delivery, its repository's pushes are reported, and only those")
 	}
+	// Turned off while GitLab did not answer: the webhook is still there, and is refused.
+	defer func() {
+		if err := st.SetGitConnectionSecret(ctx, conn.ID, seal(`{"token":"t"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := post(hook.ID, "s3cret", "Push Hook", push); code != 401 {
+			t.Errorf("push after webhooks were turned off = %d, want 401", code)
+		}
+	}()
 	src := e.list("/api/git-sources")[0]
 	repos := src["webhook_repos"].([]any)
 	if src["webhooks"] != true || len(repos) != 1 || repos[0].(map[string]any)["last_delivery_at"] == nil {
@@ -123,6 +132,43 @@ func TestGitLabHook(t *testing.T) {
 	if raw, _ := json.Marshal(src); strings.Contains(string(raw), "s3cret") {
 		t.Error("the webhook's secret is in the answer")
 	}
+}
+
+// A push that changes nothing for an app must not hide an earlier one whose delivery was
+// lost: the branch is then looked at from the last commit that was dealt with.
+func TestIgnoredPushKeepsLostOne(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	ctx := context.Background()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Mono"})["id"].(string)
+	aid := gitApp(e, pid, "api", []string{"services/api"})
+	hook := e.must(200, "GET", "/api/apps/"+aid+"/deploy-hook", nil)["token"].(string)
+	push := func(before, after string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.url+"/api/hooks/deploy/"+hook, strings.NewReader(
+			`{"ref":"refs/heads/main","before":"`+before+`","after":"`+after+`","commits":[{"modified":["README.md"]}]}`))
+		req.Header.Set("X-GitHub-Event", "push")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("push = %d", res.StatusCode)
+		}
+	}
+	at := func(want, what string) {
+		t.Helper()
+		if a, err := e.srv.store.GetApp(ctx, aid); err != nil || a.BranchCommit != want {
+			t.Errorf("%s: at %q, %v; want %q", what, a.BranchCommit, err, want)
+		}
+	}
+	push("c0", "c1")
+	at("c1", "the first push seen")
+	push("c1", "c2")
+	at("c2", "the next one")
+	push("c3", "c4") // c2..c3 was never reported
+	at("c2", "after a gap")
 }
 
 // Webhooks need an address GitLab reaches, and an admin.

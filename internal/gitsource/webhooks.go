@@ -47,7 +47,8 @@ type Webhook struct {
 	Secret       string
 }
 
-// GitLabWebhook finds a webhook by the id in its URL; store.ErrNotFound when there is none.
+// GitLabWebhook finds a webhook by the id in its URL; store.ErrNotFound when there is none,
+// or its connection's webhooks are turned off.
 func (s *Service) GitLabWebhook(ctx context.Context, webhookID string) (Webhook, error) {
 	h, err := s.st.GetGitWebhook(ctx, webhookID)
 	if err != nil {
@@ -56,6 +57,13 @@ func (s *Service) GitLabWebhook(ctx context.Context, webhookID string) (Webhook,
 	row, err := s.st.GetGitConnection(ctx, h.ConnectionID)
 	if err != nil {
 		return Webhook{}, err
+	}
+	c, err := s.open(row)
+	if err != nil {
+		return Webhook{}, err
+	}
+	if !c.Webhooks { // turned off, and GitLab did not let go of it yet
+		return Webhook{}, store.ErrNotFound
 	}
 	secret, err := s.box.Decrypt(h.Secret)
 	if err != nil {

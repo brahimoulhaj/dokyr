@@ -81,6 +81,7 @@ type hookEvent struct {
 	branch string // push: the branch pushed; "" for a tag push
 	delete bool   // push: the branch was deleted
 	tag    string // call: deploy this image tag
+	before string // push: the commit the branch pointed at, when the host says
 	after  string // push: the commit the branch now points at, when the host says
 	repo   string // push: owner/name of the repository, when the host says
 	// push: the paths the pushed commits added, changed or removed. filesKnown is false
@@ -108,6 +109,7 @@ func parseHookEvent(r *http.Request, raw []byte) (hookEvent, error) {
 		Deleted bool   `json:"deleted"`
 		Created bool   `json:"created"`
 		Forced  bool   `json:"forced"`
+		Before  string `json:"before"`
 		After   string `json:"after"`
 		Tag     string `json:"tag"`
 		Commits []struct {
@@ -148,7 +150,7 @@ func parseHookEvent(r *http.Request, raw []byte) (hookEvent, error) {
 			e.branch = b
 		}
 		if !e.delete {
-			e.after = body.After
+			e.before, e.after = body.Before, body.After
 		}
 		e.repo = cmp.Or(body.Repository.FullName, body.Repository.PathWithNamespace, body.Project.PathWithNamespace)
 		for _, c := range body.Commits {
@@ -228,7 +230,7 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 			ignore("push to " + ev.branch + "; the app deploys " + a.Git.Branch)
 			return
 		case ev.filesKnown && !watchMatch(a.WatchPaths, ev.files):
-			s.noteCommit(r.Context(), a, ev.after)
+			s.noteIgnored(r.Context(), a, ev)
 			ignore("the push changed nothing under the app's watch paths")
 			return
 		case s.pushes.seen(a.ID, ev.after):
@@ -289,6 +291,15 @@ func (s *Server) noteCommit(ctx context.Context, a store.App, commit string) {
 	}
 	if err := s.store.NoteBranchCommit(ctx, a, commit); err != nil {
 		s.log.Error("note pushed commit", "app", a.ID, "error", err)
+	}
+}
+
+// noteIgnored records a push that changed nothing for the app, when it follows the last
+// commit dealt with. Otherwise a push in between was not reported: the commit stays, and
+// FollowBranches compares everything since.
+func (s *Server) noteIgnored(ctx context.Context, a store.App, ev hookEvent) {
+	if a.BranchCommit == "" || a.BranchCommit == ev.before {
+		s.noteCommit(ctx, a, ev.after)
 	}
 }
 
@@ -419,7 +430,7 @@ func (s *Server) deployPush(w http.ResponseWriter, r *http.Request, ev hookEvent
 			ignored[a.Name] = "deploy on push is off"
 			continue
 		case ev.filesKnown && !watchMatch(a.WatchPaths, ev.files):
-			s.noteCommit(ctx, a, ev.after)
+			s.noteIgnored(ctx, a, ev)
 			ignored[a.Name] = "the push changed nothing under the app's watch paths"
 			continue
 		case s.pushes.seen(a.ID, ev.after):
