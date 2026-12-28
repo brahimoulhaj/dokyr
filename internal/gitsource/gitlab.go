@@ -10,8 +10,9 @@ import (
 )
 
 // AddGitLab stores an access token for gitlab.com or a self-hosted GitLab, after checking
-// that it can list projects. The token needs the read_api and read_repository scopes.
-func (s *Service) AddGitLab(ctx context.Context, name, baseURL, token string) (Connection, error) {
+// that it can list projects. The token needs the read_api and read_repository scopes, or api
+// and read_repository for the panel to make webhooks with it (see SyncWebhooks).
+func (s *Service) AddGitLab(ctx context.Context, name, baseURL, token string, webhooks bool) (Connection, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		baseURL = "https://gitlab.com"
@@ -20,10 +21,6 @@ func (s *Service) AddGitLab(ctx context.Context, name, baseURL, token string) (C
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return Connection{}, invalidf("base_url must be the https address of a GitLab, like https://gitlab.com")
 	}
-	token = strings.TrimSpace(token)
-	if token == "" || len(token) > 500 || strings.ContainsAny(token, " \t\r\n") {
-		return Connection{}, invalidf("token must be a GitLab access token")
-	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = u.Host
@@ -31,14 +28,31 @@ func (s *Service) AddGitLab(ctx context.Context, name, baseURL, token string) (C
 	if len(name) > 64 {
 		return Connection{}, invalidf("name must be at most 64 characters")
 	}
+	if token, err = s.checkGitLabToken(ctx, baseURL, token); err != nil {
+		return Connection{}, err
+	}
+	if webhooks {
+		if err := s.checkWebhookScope(ctx, baseURL, token); err != nil {
+			return Connection{}, err
+		}
+	}
+	return s.save(ctx, store.GitTypeGitLab, name, baseURL, creds{Token: token, Webhooks: webhooks})
+}
+
+// checkGitLabToken returns the token as it is stored, once GitLab took it.
+func (s *Service) checkGitLabToken(ctx context.Context, baseURL, token string) (string, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || len(token) > 500 || strings.ContainsAny(token, " \t\r\n") {
+		return "", invalidf("token must be a GitLab access token")
+	}
 	if _, err := s.gitlabRepos(ctx, baseURL, token, ""); err != nil {
 		var ae *apiError
 		if errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403) {
-			return Connection{}, invalidf("GitLab refused the token (%d). It needs the read_api and read_repository scopes", ae.Status)
+			return "", invalidf("GitLab refused the token (%d). It needs the read_api and read_repository scopes", ae.Status)
 		}
-		return Connection{}, invalidf("%s", err.Error())
+		return "", invalidf("%s", err.Error())
 	}
-	return s.save(ctx, store.GitTypeGitLab, name, baseURL, creds{Token: token})
+	return token, nil
 }
 
 func gitlabAuth(token string) map[string]string { return map[string]string{"PRIVATE-TOKEN": token} }

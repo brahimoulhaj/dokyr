@@ -492,6 +492,9 @@ export type GitSource = {
   public_key?: string
   /** GitHub: the app's own webhook reports pushes, so its apps deploy on push without a webhook per repository. */
   push_events: boolean
+  /** GitLab: the panel makes a push webhook in the repositories its apps use. */
+  webhooks: boolean
+  webhook_repos: { repository: string; installed: boolean; last_delivery_at: string | null; error?: string }[]
   created_at: string
 }
 

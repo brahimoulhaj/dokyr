@@ -179,6 +179,24 @@ func TestRegistryAPI(t *testing.T) {
 	}
 	e.deployer.Wait()
 
+	// An image without a tag is the latest one.
+	bare := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "bare", "image": "registry.example.com/shop/api", "port": 80})["id"].(string)
+	tagged := push
+	push = strings.Replace(push, `"tag":"1.0"`, `"tag":"latest"`, 1)
+	report("Bearer events")
+	push = tagged
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		if deps, _ := e.srv.store.ListDeployments(ctx, bare, 10); len(deps) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a push of latest did not deploy the app whose image names no tag")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.deployer.Wait()
+
 	// Turned off for the app: a push no longer deploys.
 	if got := e.must(200, "PUT", "/api/apps/"+appID+"/push-deploy", map[string]any{"on": false}); got["push_deploy"] != false {
 		t.Fatalf("push deploy off = %v", got)

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Sheet, SheetActions } from '../components/sheet'
-import { Badge, Button, ConfirmButton, Empty, ErrorNote, Field, HelpTip, Panel, QueryState } from '../components/ui'
+import { Badge, Button, CheckOption, ConfirmButton, Empty, ErrorNote, Field, HelpTip, Panel, QueryState } from '../components/ui'
 import { api, gitSourcesQuery, type GitHubManifest, type GitSource } from '../lib/api'
 import { dateTime, timeAgo } from '../lib/format'
 import { rich, useT } from '../lib/i18n'
@@ -135,13 +135,17 @@ function ConnectGitHub({ onCancel }: { onCancel: () => void }) {
   )
 }
 
-function ConnectGitLab({ onDone }: { onDone: () => void }) {
+/** A new GitLab connection, or a change of the token and webhooks of `source`. */
+function ConnectGitLab({ source, onDone }: { source?: GitSource; onDone: () => void }) {
   const queryClient = useQueryClient()
   const t = useT()
   const [baseUrl, setBaseUrl] = useState('https://gitlab.com')
   const [token, setToken] = useState('')
+  const [webhooks, setWebhooks] = useState(source?.webhooks ?? false)
   const add = useMutation({
-    mutationFn: () => api<GitSource>('/git-sources/gitlab', { method: 'POST', body: { base_url: baseUrl.trim(), token: token.trim() } }),
+    mutationFn: () => source
+      ? api<GitSource>(`/git-sources/${source.id}/gitlab`, { method: 'PUT', body: { token: token.trim(), webhooks } })
+      : api<GitSource>('/git-sources/gitlab', { method: 'POST', body: { base_url: baseUrl.trim(), token: token.trim(), webhooks } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: gitSourcesQuery.queryKey })
       onDone()
@@ -156,7 +160,7 @@ function ConnectGitLab({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-5 p-5">
       <p className="text-xs text-muted">
-        {rich(t.settingsGit.gitlabIntro, {
+        {rich(webhooks ? t.settingsGit.gitlabIntroWebhooks : t.settingsGit.gitlabIntro, {
           c: (scope) => (
             <code className="text-fg" dir="ltr">
               {scope}
@@ -165,33 +169,37 @@ function ConnectGitLab({ onDone }: { onDone: () => void }) {
         })}
       </p>
       <div className="space-y-5">
+        {!source && (
+          <Field
+            label={t.settingsGit.gitlabAddress}
+            name="gitlab-url"
+            type="url"
+            required
+            pattern="https://.+"
+            title={t.settingsGit.httpsUrl}
+            dir="ltr"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+          />
+        )}
         <Field
-          label={t.settingsGit.gitlabAddress}
-          name="gitlab-url"
-          type="url"
-          required
-          pattern="https://.+"
-          title={t.settingsGit.httpsUrl}
-          dir="ltr"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-        <Field
-          label={t.settingsGit.accessToken}
+          label={source ? t.settingsGit.newToken : t.settingsGit.accessToken}
           name="gitlab-token"
           type="password"
-          required
+          required={!source}
+          hint={source ? t.settingsGit.newTokenHint : undefined}
           placeholder="glpat-…"
           dir="ltr"
           value={token}
           onChange={(e) => setToken(e.target.value)}
           autoComplete="off"
         />
+        <CheckOption checked={webhooks} onChange={setWebhooks} label={t.settingsGit.webhooks} hint={t.settingsGit.webhooksHint} />
       </div>
       {add.error && <ErrorNote>{add.error.message}</ErrorNote>}
       <SheetActions>
-        <Button type="submit" disabled={!token.trim() || add.isPending}>
-          {add.isPending ? t.settingsGit.checkingToken : t.settingsGit.connect}
+        <Button type="submit" disabled={add.isPending || (source ? !token.trim() && webhooks === source.webhooks : !token.trim())}>
+          {add.isPending ? t.settingsGit.checkingToken : source ? t.common.save : t.settingsGit.connect}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
           {t.common.cancel}
@@ -275,12 +283,36 @@ function PublicKey({ value }: { value: string }) {
   )
 }
 
+/** Where the panel is with the webhooks of a GitLab connection, project by project. */
+function Webhooks({ source }: { source: GitSource }) {
+  const t = useT()
+  if (source.webhook_repos.length === 0) return source.webhooks ? <p className="mt-1 text-xs text-muted">{t.settingsGit.webhooksNone}</p> : null
+  return (
+    <ul className="mt-2 space-y-1 text-xs text-muted">
+      {source.webhook_repos.map((r) => (
+        <li key={r.repository} className="flex flex-wrap gap-x-2">
+          <span dir="ltr" className="text-fg">{r.repository}</span>
+          {r.error ? (
+            <span className="text-danger">{r.error}</span>
+          ) : r.last_delivery_at ? (
+            <span title={dateTime(r.last_delivery_at)}>{t.settingsGit.webhookReports}</span>
+          ) : (
+            <span>{r.installed ? t.settingsGit.webhookWaiting : t.settingsGit.webhookPending}</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function SourceRow({ source }: { source: GitSource }) {
   const can = useCan()
   const queryClient = useQueryClient()
   const t = useT()
   const github = source.type === 'github_app'
   const deployKey = source.type === 'deploy_key'
+  const gitlab = source.type === 'gitlab'
+  const [editing, setEditing] = useState(false)
   const remove = useMutation({
     mutationFn: () => api<void>(`/git-sources/${source.id}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: gitSourcesQuery.queryKey }),
@@ -290,6 +322,7 @@ function SourceRow({ source }: { source: GitSource }) {
       <div className={deployKey ? 'min-w-0 flex-1' : 'min-w-0'}>
         <p className="flex items-center gap-2 truncate text-sm">
           {source.name} <Badge tone="muted">{github ? 'GitHub App' : deployKey ? t.settingsGit.deployKeyBadge : 'GitLab'}</Badge>
+          {source.webhooks && <Badge tone="muted">{t.settingsGit.webhooksOn}</Badge>}
         </p>
         <p className="text-xs text-muted">
           {deployKey ? t.settingsGit.anyHost : <span dir="ltr">{source.base_url.replace(/^https:\/\//, '')}</span>} ·{' '}
@@ -310,12 +343,27 @@ function SourceRow({ source }: { source: GitSource }) {
           </p>
         )}
         {deployKey && source.public_key && <PublicKey value={source.public_key} />}
+        {gitlab && <Webhooks source={source} />}
         {remove.error && <p className="text-xs text-danger">{remove.error.message}</p>}
         {github && can.remove && remove.isIdle && (
           <p className="mt-1 text-xs text-muted">{t.settingsGit.removeNote}</p>
         )}
       </div>
-      {can.remove && <ConfirmButton label={t.common.remove} confirm={t.common.yesRemove} pending={remove.isPending} onConfirm={() => remove.mutate()} />}
+      {can.remove && (
+        <span className="flex gap-2">
+          {gitlab && (
+            <Button variant="ghost" onClick={() => setEditing(true)}>
+              {t.settingsGit.editGitLab}
+            </Button>
+          )}
+          <ConfirmButton label={t.common.remove} confirm={t.common.yesRemove} pending={remove.isPending} onConfirm={() => remove.mutate()} />
+        </span>
+      )}
+      {gitlab && (
+        <Sheet open={editing} onOpenChange={setEditing} title={t.settingsGit.editGitLabTitle}>
+          {editing && <ConnectGitLab source={source} onDone={() => setEditing(false)} />}
+        </Sheet>
+      )}
     </li>
   )
 }

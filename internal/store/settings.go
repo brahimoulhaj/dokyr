@@ -26,6 +26,7 @@ const (
 	SettingBuildMax     = "build_concurrent"      // how many Git builds run at once; absent = the environment's default
 	SettingRegistry     = "registry"              // JSON RegistrySettings of the built-in registry
 	SettingRegistryS3   = "registry_s3"           // id of the S3 connection the registry stores in; absent = a Docker volume
+	SettingFollowGit    = "follow_git_branches"   // "true": the apps older than branch following were dealt with (see api.PrepareFollow)
 	SettingHostTermOff  = "host_terminal_off"     // "true": nobody can open the host terminal
 	SettingHostTermUsr  = "host_terminal_user"    // user the host terminal opens as; absent = root
 	SettingHostTermIdle = "host_terminal_idle"    // minutes without input before a host shell is closed; "0" = never; absent = 30

@@ -325,7 +325,12 @@ func (s *Server) handleRegistryEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := context.WithoutCancel(r.Context())
 	for _, p := range pushes {
-		apps, err := s.store.AppsByImage(ctx, domain+"/"+p.Repository+":"+p.Tag)
+		image := domain + "/" + p.Repository
+		images := []string{image + ":" + p.Tag}
+		if p.Tag == "latest" { // what an image without a tag means
+			images = append(images, image)
+		}
+		apps, err := s.store.AppsByImage(ctx, images...)
 		if err != nil {
 			s.log.Error("registry push: find apps", "error", err)
 			continue

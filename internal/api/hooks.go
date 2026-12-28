@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -49,12 +48,7 @@ func (s *Server) handleNewDeployHook(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get app", err, "") {
 		return
 	}
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		s.internal(w, "deploy hook", err)
-		return
-	}
-	token := hex.EncodeToString(b)
+	token := store.NewDeployHookToken()
 	if err := s.store.SetAppDeployHook(r.Context(), a.ID, token); err != nil {
 		s.internal(w, "deploy hook", err)
 		return
@@ -87,6 +81,7 @@ type hookEvent struct {
 	branch string // push: the branch pushed; "" for a tag push
 	delete bool   // push: the branch was deleted
 	tag    string // call: deploy this image tag
+	before string // push: the commit the branch pointed at, when the host says
 	after  string // push: the commit the branch now points at, when the host says
 	repo   string // push: owner/name of the repository, when the host says
 	// push: the paths the pushed commits added, changed or removed. filesKnown is false
@@ -114,6 +109,7 @@ func parseHookEvent(r *http.Request, raw []byte) (hookEvent, error) {
 		Deleted bool   `json:"deleted"`
 		Created bool   `json:"created"`
 		Forced  bool   `json:"forced"`
+		Before  string `json:"before"`
 		After   string `json:"after"`
 		Tag     string `json:"tag"`
 		Commits []struct {
@@ -154,7 +150,7 @@ func parseHookEvent(r *http.Request, raw []byte) (hookEvent, error) {
 			e.branch = b
 		}
 		if !e.delete {
-			e.after = body.After
+			e.before, e.after = body.Before, body.After
 		}
 		e.repo = cmp.Or(body.Repository.FullName, body.Repository.PathWithNamespace, body.Project.PathWithNamespace)
 		for _, c := range body.Commits {
@@ -234,6 +230,7 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 			ignore("push to " + ev.branch + "; the app deploys " + a.Git.Branch)
 			return
 		case ev.filesKnown && !watchMatch(a.WatchPaths, ev.files):
+			s.noteIgnored(r.Context(), a, ev)
 			ignore("the push changed nothing under the app's watch paths")
 			return
 		case s.pushes.seen(a.ID, ev.after):
@@ -269,6 +266,9 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 	if s.deployError(w, "deploy hook", err) {
 		return
 	}
+	if ev.kind == "push" {
+		s.noteCommit(r.Context(), a, ev.after)
+	}
 	detail := trigger
 	if ev.tag != "" {
 		detail += " " + a.Image
@@ -283,9 +283,29 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "deploying", "deployment": toDeploymentJSON(dep)})
 }
 
+// noteCommit records that a push of commit to the app's branch was dealt with, so that
+// FollowBranches does not take it for a new one.
+func (s *Server) noteCommit(ctx context.Context, a store.App, commit string) {
+	if commit == "" {
+		return
+	}
+	if err := s.store.NoteBranchCommit(ctx, a, commit); err != nil {
+		s.log.Error("note pushed commit", "app", a.ID, "error", err)
+	}
+}
+
+// noteIgnored records a push that changed nothing for the app, when it follows the last
+// commit dealt with. Otherwise a push in between was not reported: the commit stays, and
+// FollowBranches compares everything since.
+func (s *Server) noteIgnored(ctx context.Context, a store.App, ev hookEvent) {
+	if a.BranchCommit == "" || a.BranchCommit == ev.before {
+		s.noteCommit(ctx, a, ev.after)
+	}
+}
+
 // recentPushes remembers which commit each app was last told to deploy by a push, for a
-// short while: an app with both a repository webhook and the GitHub App's hears of one
-// push twice, and deploys it once.
+// short while: an app can hear of one push from a repository webhook, from its Git
+// connection's and from FollowBranches, and deploys it once.
 type recentPushes struct {
 	mu sync.Mutex
 	at map[string]time.Time // app id and commit → when
@@ -373,6 +393,15 @@ func (s *Server) handleGitHubAppHook(w http.ResponseWriter, r *http.Request) {
 		invalid(w, err.Error())
 		return
 	}
+	s.deployPush(w, r, ev, connID, "push (GitHub App)", func(a store.App) bool {
+		return ev.repo != "" && repoName(a.Git.Repository) == strings.ToLower(ev.repo)
+	})
+}
+
+// deployPush answers an event a Git connection was told of. A push deploys the apps of the
+// connection that are on the repository (as covers tells) and on the pushed branch, and have
+// deploy on push turned on. detail names the way it came, for the activity.
+func (s *Server) deployPush(w http.ResponseWriter, r *http.Request, ev hookEvent, connID, detail string, covers func(store.App) bool) {
 	switch {
 	case ev.kind == "ping":
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
@@ -380,20 +409,20 @@ func (s *Server) handleGitHubAppHook(w http.ResponseWriter, r *http.Request) {
 	case ev.kind != "push":
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ignored", "reason": ev.kind + " events do not deploy"})
 		return
-	case ev.branch == "" || ev.delete || ev.repo == "":
+	case ev.branch == "" || ev.delete:
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ignored", "reason": "not a push of commits to a branch"})
 		return
 	}
 	apps, err := s.store.AppsByGitConnection(r.Context(), connID)
 	if err != nil {
-		s.internal(w, "github hook", err)
+		s.internal(w, "push hook", err)
 		return
 	}
-	// GitHub waits ten seconds for an answer; the deploys start behind it.
+	// GitHub and GitLab wait ten seconds for an answer; the deploys start behind it.
 	ctx := context.WithoutCancel(r.Context())
 	deployed, ignored := []string{}, map[string]string{}
 	for _, a := range apps {
-		if repoName(a.Git.Repository) != strings.ToLower(ev.repo) || a.Git.Branch != ev.branch {
+		if a.Git.Branch != ev.branch || !covers(a) {
 			continue
 		}
 		switch {
@@ -401,6 +430,7 @@ func (s *Server) handleGitHubAppHook(w http.ResponseWriter, r *http.Request) {
 			ignored[a.Name] = "deploy on push is off"
 			continue
 		case ev.filesKnown && !watchMatch(a.WatchPaths, ev.files):
+			s.noteIgnored(ctx, a, ev)
 			ignored[a.Name] = "the push changed nothing under the app's watch paths"
 			continue
 		case s.pushes.seen(a.ID, ev.after):
@@ -408,12 +438,13 @@ func (s *Server) handleGitHubAppHook(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, _, err := s.deployer.DeployOrQueue(ctx, a.ID, "push"); err != nil {
-			s.log.Warn("github hook: deploy", "app", a.Name, "error", err)
+			s.log.Warn("push hook: deploy", "app", a.Name, "error", err)
 			ignored[a.Name] = "the deployment could not start"
 			continue
 		}
+		s.noteCommit(ctx, a, ev.after)
 		deployed = append(deployed, a.Name)
-		if err := s.store.AddEvent(ctx, store.Event{Actor: "webhook", Action: "app.deploy", TargetType: "app", TargetID: a.ID, TargetName: a.Name, Detail: "push (GitHub App)"}); err != nil {
+		if err := s.store.AddEvent(ctx, store.Event{Actor: "webhook", Action: "app.deploy", TargetType: "app", TargetID: a.ID, TargetName: a.Name, Detail: detail}); err != nil {
 			s.log.Error("record event", "error", err)
 		}
 	}

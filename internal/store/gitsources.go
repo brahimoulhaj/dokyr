@@ -73,6 +73,11 @@ func (s *Store) ListGitConnections(ctx context.Context) ([]GitConnection, error)
 	return out, rows.Err()
 }
 
+// SetGitConnectionSecret replaces the encrypted secret of a connection.
+func (s *Store) SetGitConnectionSecret(ctx context.Context, connID, secret string) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE git_sources SET secret = ?, updated_at = ? WHERE id = ?`, secret, now(), connID))
+}
+
 // DeleteGitConnection refuses with ErrConflict while an app still uses the connection.
 func (s *Store) DeleteGitConnection(ctx context.Context, connID string) error {
 	err := affected(s.db.ExecContext(ctx,
@@ -87,18 +92,5 @@ func (s *Store) DeleteGitConnection(ctx context.Context, connID string) error {
 
 // AppsByGitConnection lists the Git apps that fetch through a connection.
 func (s *Store) AppsByGitConnection(ctx context.Context, connID string) ([]App, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+appCols+` FROM apps WHERE source_type = ? AND git_source_id = ? ORDER BY id`, SourceGit, connID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []App{}
-	for rows.Next() {
-		a, err := s.scanApp(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return s.appsWhere(ctx, `source_type = ? AND git_source_id = ?`, SourceGit, connID)
 }

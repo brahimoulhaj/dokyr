@@ -118,25 +118,18 @@ func (s *Store) CheckRegistryToken(ctx context.Context, name, token string) (Reg
 	return scanRegistryToken(s.db.QueryRowContext(ctx, `SELECT `+registryTokenCols+` FROM registry_tokens WHERE name = ?`, name))
 }
 
-// SetAppPushDeploy turns deploy-on-push on or off for an image app on the built-in registry.
+// SetAppPushDeploy turns deploy-on-push on or off for an app. Turned on again, a Git app
+// starts from the branch as it is then: what was pushed meanwhile does not deploy by itself.
 func (s *Store) SetAppPushDeploy(ctx context.Context, appID string, on bool) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE apps SET push_deploy = ?, updated_at = ? WHERE id = ?`, on, now(), appID))
+	return affected(s.db.ExecContext(ctx, `UPDATE apps SET push_deploy = ?,
+		branch_commit = CASE WHEN push_deploy = ? THEN branch_commit ELSE '' END, updated_at = ? WHERE id = ?`, on, on, now(), appID))
 }
 
-// AppsByImage lists the image apps whose image is exactly image.
-func (s *Store) AppsByImage(ctx context.Context, image string) ([]App, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+appCols+` FROM apps WHERE source_type = ? AND image = ? ORDER BY id`, SourceImage, image)
+// AppsByImage lists the image apps whose image is exactly one of images.
+func (s *Store) AppsByImage(ctx context.Context, images ...string) ([]App, error) {
+	raw, err := json.Marshal(images)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []App{}
-	for rows.Next() {
-		a, err := s.scanApp(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return s.appsWhere(ctx, `source_type = ? AND image IN (SELECT value FROM json_each(?))`, SourceImage, string(raw))
 }

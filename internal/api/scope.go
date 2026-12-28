@@ -74,6 +74,7 @@ var scopeRules = []scopeRule{
 	{"/api/auth/sessions/{id}", "id", kindSelf},
 	{"/api/auth/passkeys/{id}", "id", kindSelf},
 	{"/api/hooks/deploy/{token}", "token", kindName}, // a credential, outside requireAuth
+	{"/api/hooks/gitlab/{id}", "id", kindName},       // its secret is checked, outside requireAuth
 	{"/api/agent-proxy/{id}", "id", kindName},        // per-agent proxy_token, outside requireAuth
 	{"/api/agent-proxy/{id}/{path...}", "path", kindName},
 	{"/api/agent-oauth/{token}", "token", kindName}, // per-agent oauth_token, outside requireAuth

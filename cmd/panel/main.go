@@ -525,6 +525,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	go cronJobs.Watch(schedulerCtx)
 	apiSrv.SetCronJobs(cronJobs)
 	apiSrv.SetGitSources(git)
+	if err := apiSrv.PrepareFollow(ctx); err != nil {
+		log.Error("Git branches are not followed: apps deploy on push by webhook only", "error", err)
+	} else {
+		go apiSrv.FollowBranches(schedulerCtx, builds, api.FollowInterval)
+	}
+	go apiSrv.KeepWebhooks(schedulerCtx, time.Minute)
 	apiSrv.SetRegistry(reg)
 	apiSrv.SetObjectStore(objects)
 	if updater := newUpdater(ctx, cfg, st, log); updater != nil {

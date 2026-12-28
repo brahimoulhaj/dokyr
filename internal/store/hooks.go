@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -15,6 +16,21 @@ func hookHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// NewDeployHookToken returns a random token for an app's deploy webhook.
+func NewDeployHookToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b) // never fails: crypto/rand ends the program instead
+	return hex.EncodeToString(b)
+}
+
+// sealHook is the stored form of a webhook token.
+func (s *Store) sealHook(token string) (string, error) {
+	if s.box == nil {
+		return token, nil
+	}
+	return s.box.Encrypt([]byte(token))
+}
+
 // SetAppDeployHook turns the app's deploy webhook on with token (a new token replaces
 // the old one, which stops working), or off when token is empty.
 func (s *Store) SetAppDeployHook(ctx context.Context, appID, token string) error {
@@ -22,12 +38,9 @@ func (s *Store) SetAppDeployHook(ctx context.Context, appID, token string) error
 		return affected(s.db.ExecContext(ctx,
 			`UPDATE apps SET deploy_hook_hash = NULL, deploy_hook = NULL, updated_at = ? WHERE id = ?`, now(), appID))
 	}
-	sealed := token
-	if s.box != nil {
-		var err error
-		if sealed, err = s.box.Encrypt([]byte(token)); err != nil {
-			return err
-		}
+	sealed, err := s.sealHook(token)
+	if err != nil {
+		return err
 	}
 	return affected(s.db.ExecContext(ctx,
 		`UPDATE apps SET deploy_hook_hash = ?, deploy_hook = ?, updated_at = ? WHERE id = ?`, hookHash(token), sealed, now(), appID))

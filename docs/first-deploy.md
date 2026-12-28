@@ -42,7 +42,7 @@ In the project, add an app and pick its source.
 ### From a Git repository
 
 - **Repository access**: *Public repository, by URL* (an https URL), or a Git connection
-  from Settings → Git connections (GitHub App, GitLab token, or a deploy key with an SSH
+  from Git connections (GitHub App, GitLab token, or a deploy key with an SSH
   URL).
 - **Branch**, and a **build context** when the app lives in a sub-folder.
 - **Builder**: *Automatic* uses the repository's Dockerfile when there is one and Railpack
@@ -114,8 +114,8 @@ routed or redirected, never both, and a redirect cannot point at another redirec
 
 ## 6. Keep it deployed
 
-- **Deploy on push**: a webhook URL per app, or the GitHub App's own webhook, with optional
-  watch paths ([Deploy on push](deploy-on-push.md)).
+- **Deploy on push**: on for a new app. The panel follows the branch, or the tag on its
+  built-in registry; a webhook makes it immediate, and watch paths narrow it ([Deploy on push](deploy-on-push.md)).
 - **Roll back**: Deployments → **Roll back to this** deploys an earlier image again without
   a build. For a Git app the next deploy or push builds the branch again.
 - **Alerts**: Settings → Notifications sends failed deploys, apps that go down, failed
