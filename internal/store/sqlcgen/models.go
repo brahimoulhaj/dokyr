@@ -105,6 +105,7 @@ type App struct {
 	ImportSource        string
 	RunAs               string
 	ExtraGroups         string
+	BranchCommit        string
 }
 
 type AppHealthCheck struct {
@@ -294,6 +295,19 @@ type GitSource struct {
 	CreatedAt string
 	UpdatedAt string
 	OrgID     string
+}
+
+type GitWebhook struct {
+	ID             string
+	GitSourceID    string
+	Repository     string
+	HookID         int64
+	Url            string
+	Secret         string
+	Error          string
+	LastDeliveryAt sql.NullString
+	CreatedAt      string
+	UpdatedAt      string
 }
 
 type LoginIdentity struct {

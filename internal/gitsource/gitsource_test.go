@@ -97,18 +97,18 @@ func TestGitLab(t *testing.T) {
 	ctx := context.Background()
 
 	for _, bad := range [][2]string{{"http://gitlab.example", token}, {"ftp://x", token}, {srv.URL, ""}, {srv.URL, "has space"}, {"https://u:p@gitlab.example", token}} {
-		if _, err := svc.AddGitLab(ctx, "", bad[0], bad[1]); !errors.Is(err, ErrInvalid) {
+		if _, err := svc.AddGitLab(ctx, "", bad[0], bad[1], false); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddGitLab(%q, %q) = %v, want invalid", bad[0], bad[1], err)
 		}
 	}
-	if _, err := svc.AddGitLab(ctx, "", srv.URL, "wrong"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "refused the token") {
+	if _, err := svc.AddGitLab(ctx, "", srv.URL, "wrong", false); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "refused the token") {
 		t.Errorf("wrong token: %v", err)
 	}
 	if list, _ := svc.List(ctx); len(list) != 0 {
 		t.Fatalf("failed adds left connections: %+v", list)
 	}
 
-	c, err := svc.AddGitLab(ctx, "", srv.URL+"/", " "+token+" ")
+	c, err := svc.AddGitLab(ctx, "", srv.URL+"/", " "+token+" ", false)
 	if err != nil {
 		t.Fatal(err)
 	}

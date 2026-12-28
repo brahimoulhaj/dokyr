@@ -237,46 +237,9 @@ type Auth struct {
 // commit it checked out. Only the one commit is downloaded. With a deploy key in auth the
 // clone goes over SSH, otherwise over https.
 func (l *Local) Fetch(ctx context.Context, src store.GitSource, auth Auth, dir string, line LineFunc) (string, error) {
-	// No prompt for credentials (a private repository fails at once instead of hanging),
-	// no credential helper from the host, and only the transport the URL was validated for.
-	transport := "https"
-	if auth.SSHKey != "" {
-		transport = "ssh"
-	}
-	args := []string{
-		"-c", "credential.helper=",
-		"-c", "protocol.allow=never", "-c", "protocol." + transport + ".allow=always",
-		"clone", "--depth", "1", "--single-branch", "--no-tags", "--branch", src.Branch,
-		"--", src.Repository, dir,
-	}
-	var env []string
-	var err error
-	if auth.SSHKey != "" {
-		var cleanup func()
-		env, cleanup, err = l.sshEnv(src.Repository, auth.SSHKey, dir)
-		if cleanup != nil {
-			defer cleanup()
-		}
-	} else {
-		env, err = gitEnv(src.Repository, auth)
-	}
-	if err != nil {
+	if err := l.remote(ctx, src.Repository, auth, dir, line, "clone", "--depth", "1", "--single-branch", "--no-tags", "--branch", src.Branch,
+		"--", src.Repository, dir); err != nil {
 		return "", err
-	}
-	var seen []string
-	collect := func(s string) {
-		if len(seen) < 200 {
-			seen = append(seen, s)
-		}
-		if line != nil {
-			line(s)
-		}
-	}
-	if err := run(ctx, collect, env, l.git(), args...); err != nil {
-		if hint := sshHint(seen); auth.SSHKey != "" && hint != "" && ctx.Err() == nil {
-			return "", fmt.Errorf("git clone: %s", hint)
-		}
-		return "", fmt.Errorf("git clone: %w", err)
 	}
 	out, err := exec.CommandContext(ctx, l.git(), "-C", dir, "rev-parse", "HEAD").Output()
 	if err != nil {
@@ -287,6 +250,58 @@ func (l *Local) Fetch(ctx context.Context, src store.GitSource, auth Auth, dir s
 		return "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
 	return sha, nil
+}
+
+// remote runs a git command that talks to repository, passing its output to line. dir is
+// the workspace of the command: a deploy key is kept next to it meanwhile.
+func (l *Local) remote(ctx context.Context, repository string, auth Auth, dir string, line LineFunc, args ...string) error {
+	// No prompt for credentials (a private repository fails at once instead of hanging),
+	// no credential helper from the host, and only the transport the URL was validated for.
+	transport := "https"
+	if auth.SSHKey != "" {
+		transport = "ssh"
+	}
+	var env []string
+	var err error
+	if auth.SSHKey != "" {
+		var cleanup func()
+		env, cleanup, err = l.sshEnv(repository, auth.SSHKey, dir)
+		if cleanup != nil {
+			defer cleanup()
+		}
+	} else {
+		env, err = gitEnv(repository, auth)
+	}
+	if err != nil {
+		return err
+	}
+	var seen []string
+	collect := func(s string) {
+		if len(seen) < 200 {
+			seen = append(seen, s)
+		}
+		if line != nil {
+			line(s)
+		}
+	}
+	what := "git"
+	for _, a := range args { // the command: the first word that is not an option
+		if !strings.HasPrefix(a, "-") {
+			what += " " + a
+			break
+		}
+	}
+	args = append([]string{
+		"-c", "credential.helper=",
+		"-c", "protocol.allow=never", "-c", "protocol." + transport + ".allow=always",
+	}, args...)
+	if err := run(ctx, collect, env, l.git(), args...); err != nil {
+		if hint := sshHint(seen); auth.SSHKey != "" && hint != "" && ctx.Err() == nil {
+			return fmt.Errorf("%s: %s", what, hint)
+		}
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
 }
 
 // maxMessage caps a stored commit message, in characters.

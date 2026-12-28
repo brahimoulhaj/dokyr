@@ -114,8 +114,8 @@ routed or redirected, never both, and a redirect cannot point at another redirec
 
 ## 6. Keep it deployed
 
-- **Deploy on push**: a webhook URL per app, or the GitHub App's own webhook, with optional
-  watch paths ([Deploy on push](deploy-on-push.md)).
+- **Deploy on push**: on for a new app. The panel follows the branch, or the tag on its
+  built-in registry; a webhook makes it immediate, and watch paths narrow it ([Deploy on push](deploy-on-push.md)).
 - **Roll back**: Deployments → **Roll back to this** deploys an earlier image again without
   a build. For a Git app the next deploy or push builds the branch again.
 - **Alerts**: Settings → Notifications sends failed deploys, apps that go down, failed

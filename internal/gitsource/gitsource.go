@@ -5,6 +5,7 @@
 package gitsource
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -46,7 +47,10 @@ type Connection struct {
 	InstallURL string // GitHub: where the app is installed on accounts and repositories
 	PushEvents bool   // GitHub: the app's webhook reports pushes, so its apps can deploy on push
 	PublicKey  string // deploy key: the line to add to a repository
-	CreatedAt  time.Time
+	Webhooks   bool   // GitLab: the panel makes a push webhook in the repositories its apps use
+	// WebhookRepos are the webhooks made so far, or being removed.
+	WebhookRepos []WebhookRepo
+	CreatedAt    time.Time
 }
 
 // Repo is a repository a connection can read.
@@ -68,7 +72,8 @@ type creds struct {
 	WebhookSecret string `json:"webhook_secret,omitempty"`
 	PrivateKey    string `json:"private_key,omitempty"` // PEM
 	// GitLab
-	Token string `json:"token,omitempty"`
+	Token    string `json:"token,omitempty"`
+	Webhooks bool   `json:"webhooks,omitempty"` // the token may be used to manage webhooks
 	// Deploy key (PrivateKey above holds its private half)
 	PublicKey string `json:"public_key,omitempty"`
 }
@@ -81,6 +86,8 @@ type Service struct {
 	// GitHub's addresses; tests point them at a fake.
 	GitHubURL string // https://github.com
 	GitHubAPI string // https://api.github.com
+
+	hooks sync.Mutex // one change of webhooks at a time
 
 	mu      sync.Mutex
 	pending map[string]time.Time   // manifest states → expiry
@@ -130,12 +137,16 @@ func (s *Service) open(row store.GitConnection) (creds, error) {
 	return c, json.Unmarshal(plain, &c)
 }
 
-func (s *Service) save(ctx context.Context, typ, name, baseURL string, c creds) (Connection, error) {
+func (s *Service) seal(c creds) (string, error) {
 	plain, err := json.Marshal(c)
 	if err != nil {
-		return Connection{}, err
+		return "", err
 	}
-	sealed, err := s.box.Encrypt(plain)
+	return s.box.Encrypt(plain)
+}
+
+func (s *Service) save(ctx context.Context, typ, name, baseURL string, c creds) (Connection, error) {
+	sealed, err := s.seal(c)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -155,6 +166,8 @@ func (s *Service) public(row store.GitConnection, c creds) Connection {
 		out.PushEvents = c.WebhookSecret != ""
 	case store.GitTypeDeployKey:
 		out.PublicKey = c.PublicKey
+	case store.GitTypeGitLab:
+		out.Webhooks = c.Webhooks
 	}
 	return out
 }
@@ -170,7 +183,11 @@ func (s *Service) List(ctx context.Context) ([]Connection, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, s.public(row, c))
+		conn, err := s.withWebhooks(ctx, row, s.public(row, c))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, conn)
 	}
 	return out, nil
 }
@@ -180,12 +197,25 @@ func (s *Service) Get(ctx context.Context, id string) (Connection, error) {
 	if err != nil {
 		return Connection{}, err
 	}
-	return s.public(row, c), nil
+	return s.withWebhooks(ctx, row, s.public(row, c))
 }
 
 // Delete forgets a connection; store.ErrConflict while an app still uses it. A GitHub
 // App is not deleted on GitHub: only its owner can do that, from the app's settings page.
+// The webhooks made in GitLab repositories are removed first.
 func (s *Service) Delete(ctx context.Context, id string) error {
+	s.hooks.Lock()
+	defer s.hooks.Unlock()
+	apps, err := s.st.AppsByGitConnection(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row, c, err := s.load(ctx, id); err == nil && len(apps) == 0 && row.Type == store.GitTypeGitLab {
+		// A GitLab that does not answer must not keep the connection alive.
+		hookCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_ = s.removeWebhooks(hookCtx, row, c)
+		cancel()
+	}
 	return s.st.DeleteGitConnection(ctx, id)
 }
 
@@ -330,12 +360,28 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("the Git host answered %d: %s", e.Status, e.Message)
 }
 
-// call sends a JSON request and decodes a 2xx answer into out (when not nil). It returns
+// call sends a request without a body and decodes a 2xx answer into out (when not nil). It returns
 // the response headers, for pagination.
 func (s *Service) call(ctx context.Context, method, rawURL string, header map[string]string, out any) (http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
+	return s.send(ctx, method, rawURL, header, nil, out)
+}
+
+// send is call with a JSON body, when in is not nil.
+func (s *Service) send(ctx context.Context, method, rawURL string, header map[string]string, in, out any) (http.Header, error) {
+	var payload io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		payload = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, payload)
 	if err != nil {
 		return nil, err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "panel")
@@ -358,14 +404,19 @@ func (s *Service) call(ctx context.Context, method, rawURL string, header map[st
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		var m struct {
-			Message string `json:"message"`
-			Error   string `json:"error"`
+			Message any `json:"message"` // GitLab: a text, or an object of reasons by field
+			Error   any `json:"error"`
 		}
 		_ = json.Unmarshal(body, &m)
-		if m.Message == "" {
+		if m.Message == nil || m.Message == "" {
 			m.Message = m.Error
 		}
-		return nil, &apiError{Status: res.StatusCode, Message: m.Message}
+		message, ok := m.Message.(string)
+		if !ok && m.Message != nil {
+			raw, _ := json.Marshal(m.Message)
+			message = string(raw)
+		}
+		return nil, &apiError{Status: res.StatusCode, Message: message}
 	}
 	if out != nil {
 		if err := json.Unmarshal(body, out); err != nil {

@@ -61,6 +61,11 @@ privately to the maintainers rather than in a public issue.
   is read. It can only deploy that app's configured branch or image tag.
 - The GitHub App's webhook is verified with HMAC-SHA256 over the raw body, compared in
   constant time, before anything is parsed.
+- A webhook the panel made in a GitLab project carries its own 192-bit secret, sealed at rest
+  and compared in constant time before the body is read. It only deploys the apps of its
+  connection on that project. Making them is opt-in, because it takes a GitLab token with
+  the `api` scope, which can change projects; the panel uses it to read, to clone and to
+  manage its own webhooks, and never shows it.
 - Calls are limited per address; repeated pushes of the same commit are ignored for two
   minutes.
 

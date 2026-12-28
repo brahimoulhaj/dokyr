@@ -26,6 +26,7 @@ const readers: Record<string, QueryKey[]> = {
   registries: [['registries'], ['command-search']],
   registry_tokens: [['registry']],
   git_sources: [['git-sources'], ['command-search']],
+  git_webhooks: [['git-sources']],
   s3_connections: [['s3-connections'], ['command-search']],
   s3_access_keys: [['object-store', 'keys']],
   notification_channels: [['notifications']],

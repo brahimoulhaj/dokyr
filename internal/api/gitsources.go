@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"panel/internal/gitsource"
+	"panel/internal/i18n"
 	"panel/internal/store"
 )
 
@@ -16,19 +17,37 @@ import (
 func (s *Server) SetGitSources(g *gitsource.Service) { s.git = g }
 
 type gitSourceJSON struct {
-	ID         string    `json:"id"`
-	Type       string    `json:"type"`
-	Name       string    `json:"name"`
-	BaseURL    string    `json:"base_url"`
-	AppURL     string    `json:"app_url,omitempty"`     // GitHub: the app's page
-	InstallURL string    `json:"install_url,omitempty"` // GitHub: choose accounts and repositories
-	PublicKey  string    `json:"public_key,omitempty"`  // deploy key: add it to the repository
-	PushEvents bool      `json:"push_events"`           // GitHub: the app's webhook reports pushes
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	BaseURL    string `json:"base_url"`
+	AppURL     string `json:"app_url,omitempty"`     // GitHub: the app's page
+	InstallURL string `json:"install_url,omitempty"` // GitHub: choose accounts and repositories
+	PublicKey  string `json:"public_key,omitempty"`  // deploy key: add it to the repository
+	PushEvents bool   `json:"push_events"`           // GitHub: the app's webhook reports pushes
+	// GitLab: the panel makes a push webhook in the repositories its apps use, and where it is with them.
+	Webhooks     bool              `json:"webhooks"`
+	WebhookRepos []webhookRepoJSON `json:"webhook_repos"`
+	CreatedAt    time.Time         `json:"created_at"`
+}
+
+type webhookRepoJSON struct {
+	Repository     string     `json:"repository"`
+	Installed      bool       `json:"installed"`
+	LastDeliveryAt *time.Time `json:"last_delivery_at"` // null: GitLab reported no push yet
+	Error          string     `json:"error,omitempty"`
 }
 
 func toGitSourceJSON(c gitsource.Connection) gitSourceJSON {
-	return gitSourceJSON{c.ID, c.Type, c.Name, c.BaseURL, c.AppURL, c.InstallURL, c.PublicKey, c.PushEvents, c.CreatedAt}
+	repos := make([]webhookRepoJSON, 0, len(c.WebhookRepos))
+	for _, r := range c.WebhookRepos {
+		j := webhookRepoJSON{Repository: r.Repository, Installed: r.Installed, Error: r.Error}
+		if !r.LastDeliveryAt.IsZero() {
+			j.LastDeliveryAt = &r.LastDeliveryAt
+		}
+		repos = append(repos, j)
+	}
+	return gitSourceJSON{c.ID, c.Type, c.Name, c.BaseURL, c.AppURL, c.InstallURL, c.PublicKey, c.PushEvents, c.Webhooks, repos, c.CreatedAt}
 }
 
 // withGit answers 503 when Git connections are not available.
@@ -68,22 +87,30 @@ func (s *Server) handleListGitSources(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list git sources", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, mapSlice(list, toGitSourceJSON))
+	lang := i18n.FromRequest(r)
+	writeJSON(w, http.StatusOK, mapSlice(list, func(c gitsource.Connection) gitSourceJSON {
+		out := toGitSourceJSON(c)
+		for i := range out.WebhookRepos {
+			out.WebhookRepos[i].Error = i18n.Translate(lang, out.WebhookRepos[i].Error)
+		}
+		return out
+	}))
 }
 
 func (s *Server) handleAddGitLab(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name    string `json:"name"`
-		BaseURL string `json:"base_url"`
-		Token   string `json:"token"`
+		Name     string `json:"name"`
+		BaseURL  string `json:"base_url"`
+		Token    string `json:"token"`
+		Webhooks bool   `json:"webhooks"` // make push webhooks with the token, which needs the api scope
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !s.webhooksPossible(w, r, in.Webhooks) {
 		return
 	}
 	if u, err := url.Parse(strings.TrimSpace(in.BaseURL)); err == nil && u.Host != "" && !s.mayReach(w, r, u.Host) {
 		return
 	}
-	c, err := s.git.AddGitLab(r.Context(), in.Name, in.BaseURL, in.Token)
+	c, err := s.git.AddGitLab(r.Context(), in.Name, in.BaseURL, in.Token, in.Webhooks)
 	if s.gitError(w, "add gitlab connection", err) {
 		return
 	}

@@ -207,7 +207,8 @@ type App struct {
 	SourceType          string
 	Image               string
 	DeployHook          bool     // the deploy webhook is on (its token is read with AppDeployHook)
-	PushDeploy          bool     // an image on the built-in registry deploys when its tag is pushed; a Git app on a GitHub App connection, when its branch is
+	PushDeploy          bool     // an image on the built-in registry deploys when its tag is pushed; a Git app, when its branch is
+	BranchCommit        string   // Git apps: the newest commit of the branch built or reported by a push; "" = not known
 	WatchPaths          []string // Git apps: a push deploys only when it touches one of these patterns; empty = every push
 	RegistryID          string   // registry an image app is pulled from with credentials; "" = public
 	StartCommand        string   // replaces the image's entrypoint and command, run by /bin/sh -c; "" = the image's own
@@ -227,7 +228,7 @@ type App struct {
 
 const appCols = `id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb,
 	desired_state, COALESCE(current_deployment_id, ''),
-	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases,vpc,pending_vpc, run_as, extra_groups`
+	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases,vpc,pending_vpc, run_as, extra_groups, branch_commit`
 
 func (s *Store) scanApp(row scanner) (App, error) {
 	var a App
@@ -235,7 +236,7 @@ func (s *Store) scanApp(row scanner) (App, error) {
 	var created, updated string
 	err := row.Scan(&a.ID, &a.ProjectID, &a.Name, &a.SourceType, &a.Image, &a.Port, &a.CPULimit, &a.MemoryMB,
 		&a.DesiredState, &a.CurrentDeploymentID,
-		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases, &a.VPC, &a.PendingVPC, &a.RunAs, &groups)
+		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases, &a.VPC, &a.PendingVPC, &a.RunAs, &groups, &a.BranchCommit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -429,8 +430,14 @@ func (in AppInput) normalized() AppInput {
 	return in
 }
 
+// CreateApp adds an app to the project, with its deploy webhook on.
 func (s *Store) CreateApp(ctx context.Context, projectID string, in AppInput) (App, error) {
 	in = in.normalized()
+	hook := NewDeployHookToken()
+	sealedHook, err := s.sealHook(hook)
+	if err != nil {
+		return App{}, err
+	}
 	mounts, err := json.Marshal(in.Mounts)
 	if err != nil {
 		return App{}, err
@@ -454,10 +461,10 @@ func (s *Store) CreateApp(ctx context.Context, projectID string, in AppInput) (A
 	aid, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO apps (id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb, desired_state,
-			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases,vpc,import_source, run_as, extra_groups)
-		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
+			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases,vpc,import_source, run_as, extra_groups, deploy_hook_hash, deploy_hook)
+		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
 		aid, in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB, StateStopped,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.VPC, in.ImportSource, in.RunAs, jsonList(in.Groups), projectID)
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.VPC, in.ImportSource, in.RunAs, jsonList(in.Groups), hookHash(hook), sealedHook, projectID)
 	if err != nil {
 		return App{}, conflict(err)
 	}
@@ -603,10 +610,11 @@ func (s *Store) UpdateApp(ctx context.Context, appID string, in AppInput) (App, 
 			git_repository = ?, git_branch = ?, builder = ?, build_context = ?, dockerfile_path = ?,
 			git_source_id = NULLIF(?, ''), environment = ?, updated_at = ?, mounts = ?, start_command = ?,
 			registry_id = NULLIF(?, ''), processes = ?, environment_meta = ?, environment_order = ?, build_options = ?, watch_paths = ?,
-			published_ports = ?, aliases = ?, run_as = ?, extra_groups = ?
+			published_ports = ?, aliases = ?, run_as = ?, extra_groups = ?,
+			branch_commit = CASE WHEN git_repository = ? AND git_branch = ? THEN branch_commit ELSE '' END
 		WHERE id = ?`,
 		in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.RunAs, jsonList(in.Groups), appID))
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.RunAs, jsonList(in.Groups), in.Git.Repository, in.Git.Branch, appID))
 	if err != nil {
 		return App{}, err
 	}

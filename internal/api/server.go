@@ -217,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/git-sources/deploy-key", s.requireAuth(s.withGit(s.handleAddDeployKey)))
 	mux.HandleFunc("POST /api/git-sources/github", s.requireAuth(s.withGit(s.handleStartGitHub)))
 	mux.HandleFunc("GET "+gitsource.CallbackPath, s.requireAuth(s.withGit(s.handleGitHubCallback)))
+	mux.HandleFunc("PUT /api/git-sources/{id}/gitlab", s.requireAuth(adminOnly(s.withGit(s.handleUpdateGitLab))))
 	mux.HandleFunc("DELETE /api/git-sources/{id}", s.requireAuth(s.withGit(s.handleDeleteGitSource)))
 	mux.HandleFunc("GET /api/git-sources/{id}/repos", s.requireAuth(s.withGit(s.handleGitSourceRepos)))
 	mux.HandleFunc("GET /api/git-sources/{id}/branches", s.requireAuth(s.withGit(s.handleGitSourceBranches)))
@@ -419,6 +420,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{id}/deploy-hook", s.requireAuth(s.handleNewDeployHook))
 	mux.HandleFunc("DELETE /api/apps/{id}/deploy-hook", s.requireAuth(s.handleDeleteDeployHook))
 	mux.HandleFunc("POST /api/hooks/deploy/{token}", s.limit(s.hookRate, s.handleDeployHook))
+	mux.HandleFunc("POST /api/hooks/gitlab/{id}", s.limit(s.hookRate, s.handleGitLabHook))
 	mux.HandleFunc("POST "+gitsource.WebhookPath, s.limit(s.hookRate, s.handleGitHubAppHook))
 
 	mux.HandleFunc("GET /api/deployments/active", s.requireAuth(s.handleActiveDeployments))

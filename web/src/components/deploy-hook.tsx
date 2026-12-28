@@ -93,13 +93,16 @@ export function DeployHookPanel({ app }: { app: App }) {
   )
 }
 
-/** Deploy on push for a Git app: the GitHub App's own webhook, and the paths a push must touch. */
+/** Deploy on push for a Git app: on or off, and the paths a push must touch. */
 export function PushDeployPanel({ app }: { app: App }) {
   const t = useT()
   const th = t.deployHook
   const queryClient = useQueryClient()
   const sources = useQuery({ ...gitSourcesQuery, retry: false, enabled: !!app.git_source_id })
-  const viaApp = sources.data?.find((s) => s.id === app.git_source_id)?.push_events ?? false
+  const source = sources.data?.find((s) => s.id === app.git_source_id)
+  const viaApp = source?.push_events ?? false
+  const repository = app.git_repository.toLowerCase().replace(/\/+$/, '').replace(/\.git$/, '')
+  const viaGitLab = source?.webhook_repos.some((r) => r.last_delivery_at && !r.error && repository === `${source.base_url}/${r.repository}`.toLowerCase()) ?? false
   const refresh = () => queryClient.invalidateQueries({ queryKey: appQuery(app.id).queryKey, exact: true })
   const toggle = useMutation({
     mutationFn: (on: boolean) => api<App>(`/apps/${app.id}/push-deploy`, { method: 'PUT', body: { on } }),
@@ -116,12 +119,10 @@ export function PushDeployPanel({ app }: { app: App }) {
   return (
     <Panel title={<span className="inline-flex items-center gap-2">{th.pushTitle}<HelpTip label={th.pushTitle}>{th.pushIntro}</HelpTip></span>}>
       <div className="space-y-4 p-4">
-        {viaApp && (
-          <div className="space-y-1">
-            <CheckOption checked={app.push_deploy} disabled={toggle.isPending} onChange={(on) => toggle.mutate(on)} label={th.appPush(app.git_branch)} hint={th.appPushHint} />
-            {toggle.error && <ErrorNote>{toggle.error.message}</ErrorNote>}
-          </div>
-        )}
+        <div className="space-y-1">
+          <CheckOption checked={app.push_deploy} disabled={toggle.isPending} onChange={(on) => toggle.mutate(on)} label={th.appPush(app.git_branch)} hint={viaApp ? th.appPushHint : viaGitLab ? th.gitlabHint : th.followHint} />
+          {toggle.error && <ErrorNote>{toggle.error.message}</ErrorNote>}
+        </div>
         <form onSubmit={(e) => { e.preventDefault(); save.mutate() }} className="space-y-2">
           <label htmlFor="watch-paths" className="block text-xs text-muted">{th.watchPaths}</label>
           <textarea

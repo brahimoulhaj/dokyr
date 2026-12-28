@@ -1350,6 +1350,9 @@ func (s *Service) build(ctx, final context.Context, app *store.App, dep store.De
 	if err := st.SetDeploymentCommit(final, dep.ID, commit, message); err != nil {
 		return "", err
 	}
+	if err := st.SetBuiltCommit(final, app.ID, src, commit); err != nil {
+		return "", err
+	}
 
 	vars = s.addPHPExtensions(final, app, dir, vars, logw)
 	tag := imageTag(app.ID, commit)

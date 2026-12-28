@@ -48,15 +48,14 @@ func TestDeployHook(t *testing.T) {
 	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
 	app := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "ghcr.io/org/web:1", "port": 80})
 	id := app["id"].(string)
-	if app["deploy_hook"] != false {
-		t.Fatalf("hook on by default: %v", app)
+	// A new app has its webhook on.
+	if app["deploy_hook"] != true {
+		t.Fatalf("hook off by default: %v", app)
 	}
-	if h := e.must(200, "GET", "/api/apps/"+id+"/deploy-hook", nil); h["enabled"] != false || h["token"] != nil {
+	h := e.must(200, "GET", "/api/apps/"+id+"/deploy-hook", nil)
+	token, _ := h["token"].(string)
+	if h["enabled"] != true || len(token) != 48 {
 		t.Fatalf("hook = %v", h)
-	}
-	token := e.must(200, "POST", "/api/apps/"+id+"/deploy-hook", nil)["token"].(string)
-	if len(token) != 48 || e.must(200, "GET", "/api/apps/"+id, nil)["deploy_hook"] != true {
-		t.Fatalf("token %q", token)
 	}
 	if code, _ := e.hook("not-a-token", nil, ""); code != 404 {
 		t.Errorf("unknown token = %d", code)

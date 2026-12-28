@@ -78,7 +78,7 @@ CREATE TABLE apps (
     desired_state         TEXT NOT NULL DEFAULT 'stopped',  -- running | stopped
     current_deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
     created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]', vpc TEXT, pending_vpc TEXT, import_source TEXT NOT NULL DEFAULT '', run_as TEXT NOT NULL DEFAULT '', extra_groups TEXT NOT NULL DEFAULT '[]',
+    updated_at            TEXT NOT NULL, git_repository  TEXT NOT NULL DEFAULT '', git_branch      TEXT NOT NULL DEFAULT '', builder         TEXT NOT NULL DEFAULT '', build_context   TEXT NOT NULL DEFAULT '', dockerfile_path TEXT NOT NULL DEFAULT '', git_source_id TEXT REFERENCES git_sources(id), environment TEXT NOT NULL DEFAULT '{}', mounts TEXT NOT NULL DEFAULT '[]', start_command TEXT NOT NULL DEFAULT '', registry_id TEXT REFERENCES registries(id), deploy_hook_hash TEXT, deploy_hook TEXT, push_deploy INTEGER NOT NULL DEFAULT 1 CHECK (push_deploy IN (0, 1)), processes TEXT NOT NULL DEFAULT '[]', environment_meta TEXT NOT NULL DEFAULT '{}', environment_order TEXT NOT NULL DEFAULT '[]', template TEXT NOT NULL DEFAULT '', deployed_config TEXT NOT NULL DEFAULT '', build_options TEXT NOT NULL DEFAULT '{}', watch_paths TEXT NOT NULL DEFAULT '[]', published_ports TEXT NOT NULL DEFAULT '[]', aliases TEXT NOT NULL DEFAULT '[]', vpc TEXT, pending_vpc TEXT, import_source TEXT NOT NULL DEFAULT '', run_as TEXT NOT NULL DEFAULT '', extra_groups TEXT NOT NULL DEFAULT '[]', branch_commit TEXT NOT NULL DEFAULT '',
     UNIQUE (project_id, name)
 );
 
@@ -243,6 +243,20 @@ CREATE TABLE git_sources (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 , org_id TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE git_webhooks (
+    id               TEXT PRIMARY KEY,
+    git_source_id    TEXT NOT NULL REFERENCES git_sources(id) ON DELETE CASCADE,
+    repository       TEXT NOT NULL COLLATE NOCASE,
+    hook_id          INTEGER NOT NULL DEFAULT 0,
+    url              TEXT NOT NULL DEFAULT '',
+    secret           TEXT NOT NULL,
+    error            TEXT NOT NULL DEFAULT '',
+    last_delivery_at TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    UNIQUE (git_source_id, repository)
+);
 
 CREATE TABLE login_identities (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
