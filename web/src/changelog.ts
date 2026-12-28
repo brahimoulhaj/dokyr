@@ -15,6 +15,32 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.66.0',
+    date: '2026-12-28',
+    changes: {
+      en: [
+        'Deploy on push for every Git app: the panel follows the branch itself, with no webhook to add, for public repositories, GitLab and deploy keys too. It is on for new apps; for the Git apps you already have, turn it on in Settings → Webhook.',
+        'New apps have their deploy webhook ready, and an image without a tag deploys when latest is pushed to the built-in registry.',
+        'GitLab: let the panel make the push webhooks itself, so that a push deploys at once. Turn it on in Git connections, with an access token that has the api scope. The panel removes a webhook when no app needs it any more.',
+      ],
+      fr: [
+        'Déploiement au push pour toutes les apps Git : le panneau suit la branche lui-même, sans webhook à ajouter, aussi pour les dépôts publics, GitLab et les clés de déploiement. Il est activé pour les nouvelles apps ; pour vos apps Git existantes, activez-le dans Paramètres → Webhook.',
+        'Les nouvelles apps ont leur webhook de déploiement prêt, et une image sans tag se déploie quand latest est poussé vers le registre intégré.',
+        'GitLab : laissez le panneau créer lui-même les webhooks de push, pour qu’un push se déploie aussitôt. Activez-le dans Connexions Git, avec un jeton d’accès qui a la portée api. Le panneau retire un webhook quand plus aucune app n’en a besoin.',
+      ],
+      ar: [
+        'النشر عند الدفع لكل تطبيقات Git: تتابع اللوحة الفرع بنفسها دون إضافة webhook، حتى للمستودعات العامة وGitLab ومفاتيح النشر. وهو مفعّل للتطبيقات الجديدة؛ أما تطبيقات Git الموجودة لديك ففعّله من الإعدادات ← Webhook.',
+        'للتطبيقات الجديدة webhook نشر جاهز، والصورة بلا وسم تُنشر عند دفع latest إلى السجل المدمج.',
+        'GitLab: دع اللوحة تنشئ webhooks الدفع بنفسها ليُنشر كل دفع فورًا. فعّل ذلك من اتصالات Git برمز وصول له الصلاحية api. تزيل اللوحة الـ webhook حين لا يحتاجه أي تطبيق.',
+      ],
+      es: [
+        'Despliegue al hacer push para todas las apps Git: el panel sigue la rama por sí mismo, sin añadir un webhook, también con repositorios públicos, GitLab y claves de despliegue. Está activado en las apps nuevas; en las apps Git que ya tienes, actívalo en Ajustes → Webhook.',
+        'Las apps nuevas tienen listo su webhook de despliegue, y una imagen sin tag se despliega cuando se sube latest al registro integrado.',
+        'GitLab: deja que el panel cree él mismo los webhooks de push, para que un push se despliegue al momento. Actívalo en Conexiones Git, con un token de acceso que tenga el scope api. El panel quita un webhook cuando ninguna app lo necesita.',
+      ],
+    },
+  },
+  {
     version: '0.65.0',
     date: '2026-12-27',
     changes: {
