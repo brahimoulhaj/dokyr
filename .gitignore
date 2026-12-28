@@ -21,3 +21,6 @@ internal/webui/dist/*
 /storage/*.sqlite-wal
 /storage/logs/*.log
 /storage/panel/
+
+# Teaser videos and their sources: too large for the repository
+/media/
