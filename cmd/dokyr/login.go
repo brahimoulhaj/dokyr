@@ -294,15 +294,19 @@ func callbackHandler(state, product string, result chan<- callback) http.Handler
 		if cb.code == "" && cb.err == "" {
 			cb.err = "no code"
 		}
+		page := callbackPage(product, "Signed in", "You can close this tab and go back to your terminal.")
+		if cb.err != "" {
+			page = callbackPage(product, "Sign-in denied", "Nothing was granted. You can close this tab.")
+		}
+		// The command may end, and close this server, as soon as it has the result: the
+		// browser must have the whole page first. With its length given, a flush sends it all.
+		w.Header().Set("Content-Length", strconv.Itoa(len(page)))
+		fmt.Fprint(w, page)
+		_ = http.NewResponseController(w).Flush()
 		select {
 		case result <- cb:
 		default: // a second visit of the same link: the first one counts
 		}
-		if cb.err != "" {
-			fmt.Fprint(w, callbackPage(product, "Sign-in denied", "Nothing was granted. You can close this tab."))
-			return
-		}
-		fmt.Fprint(w, callbackPage(product, "Signed in", "You can close this tab and go back to your terminal."))
 	})
 }
 
