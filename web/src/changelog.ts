@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.66.2',
+    date: '2026-12-29',
+    changes: {
+      en: [
+        'Two databases that the same apps can see can no longer have the same name. If you already have such a pair, rename one of them in its Settings → Name, then give the apps that use it the new reference.',
+        'Each database of an instance has its own reference, like ${db.main.shop.URL} for the database shop of the instance main. Copy it from the Connection tab. ${db.main.URL} still means the first one.',
+      ],
+      fr: [
+        'Deux bases de données visibles des mêmes applications ne peuvent plus avoir le même nom. Si vous avez déjà deux bases dans ce cas, renommez-en une dans ses Paramètres → Nom, puis donnez la nouvelle référence aux applications qui l’utilisent.',
+        'Chaque base de données d’une instance a sa propre référence, comme ${db.main.shop.URL} pour la base shop de l’instance main. Copiez-la depuis l’onglet Connexion. ${db.main.URL} désigne toujours la première.',
+      ],
+      ar: [
+        'لم يعد ممكنًا أن تحمل قاعدتا بيانات تراهما التطبيقات نفسها الاسم نفسه. إن كان لديك قاعدتان كهاتين، فأعد تسمية إحداهما من الإعدادات ← الاسم، ثم أعطِ التطبيقات التي تستخدمها المرجع الجديد.',
+        'لكل قاعدة بيانات في المثيل مرجعها الخاص، مثل \u2066${db.main.shop.URL}\u2069 لقاعدة البيانات shop في المثيل main. انسخه من تبويب الاتصال. ويبقى \u2066${db.main.URL}\u2069 للقاعدة الأولى.',
+      ],
+      es: [
+        'Dos bases de datos visibles para las mismas aplicaciones ya no pueden tener el mismo nombre. Si ya tienes dos así, cambia el nombre de una en sus Ajustes → Nombre y da la nueva referencia a las aplicaciones que la usan.',
+        'Cada base de datos de una instancia tiene su propia referencia, como ${db.main.shop.URL} para la base shop de la instancia main. Cópiala desde la pestaña Conexión. ${db.main.URL} sigue siendo la primera.',
+      ],
+    },
+  },
+  {
     version: '0.66.1',
     date: '2026-12-29',
     changes: {
