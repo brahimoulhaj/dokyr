@@ -11,6 +11,29 @@ the panel key. Instances have no published host ports; applications on the same 
 network connect internally. PostgreSQL's application user is not a superuser; MySQL's and
 MariaDB's application user has privileges on its initial database only.
 
+### Names
+
+An app names a database in `${db.<name>.URL}`, so a name is used once:
+
+- in a project,
+- in a VPC, whatever the projects,
+- among the instances of the team that are
+  [accessible from all projects](#access-from-all-projects).
+
+The panel refuses a second one wherever it could appear: when an instance is created, copied or
+restored, renamed, moved to another project, put on a VPC or opened to all projects. The same name
+in two projects is fine while no app sees both, for example a `main` for staging and one for
+production, each on its own VPC. Another team's names never count.
+
+**Settings → Name** renames an instance (`PATCH /api/databases/{id}` with `{"name":"cache"}`, or
+`dokyr databases rename`). Its data, container, internal host and passwords do not change, and it
+keeps running. Give the apps that use `${db.<old name>.…}` the new reference before their next
+deployment, which fails otherwise.
+
+Instances that shared a name before the panel checked this keep running. A reference that could
+mean either fails the deployment, and the instance's **Connection** tab says so: rename one of
+the two.
+
 ### pgvector
 
 PostgreSQL 16, 17 and 18 are also offered **with pgvector** (versions `18-pgvector`,
@@ -157,9 +180,8 @@ VPC and runtime → Accessible from all projects**. It is off by default.
   connections of apps outside the instance's own VPC, and their next deployment fails while they
   use its reference.
 
-A database on the app's own network wins over a shared one of the same name. When two shared
-instances have the same name, a reference to it is ambiguous and the deployment fails: turn one
-off, or put the app and the right instance on the same VPC.
+A database on the app's own network wins over a shared one of the same name. Two shared
+instances cannot have the same name (see [Names](#names)).
 
 It is refused, with the reason, for:
 
@@ -184,6 +206,19 @@ or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
 `${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads), then the instances
 [accessible from all projects](#access-from-all-projects),
 and apply on its next deployment; a missing or stopped instance fails the deploy.
+
+These mean the database the instance was created with. For another database of the instance, put
+its name before the field: `${db.main.shop.URL}` is the database `shop` of the instance `main`,
+and `${db.main.shop.HOST}`, `.PORT`, `.DATABASE`, `.USERNAME` and `.PASSWORD` work too. The name
+is written as **Databases & users** lists it, dots and dashes included. The **Connection** tab has
+the reference of each database, ready to copy.
+
+Every reference is for the instance's application user, the one it was created with. A database
+added later is closed to this user: open it with **Give full access** in the **Connection** tab, or
+choose a permission under **Databases & users**. Without access, the deployment fails and says so.
+Every app that can use the instance can then use that database. One that only another user has
+access to cannot be referenced: for that, give the app the user's connection details.
+
 Connection → Reveal shows only the application credentials and requires a browser session.
 
 The connection screen is framework-neutral. Use the environment variable names and URL

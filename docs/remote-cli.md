@@ -177,6 +177,7 @@ dokyr databases list                         # every instance: engine, state, la
 dokyr databases show main --project Demo     # one instance: where apps reach it, limits, backups
 dokyr databases create main -p Demo --engine postgres
 dokyr databases stop main                    # also: start, restart
+dokyr databases rename main cache            # its data, host and passwords stay
 dokyr databases delete main
 ```
 
@@ -193,6 +194,11 @@ asked for. The first creation of an engine downloads its image and can take minu
 **The password is never shown by the CLI.** Connection details need a signed-in browser:
 read them on the instance's page in the panel, or connect the instance to an app there.
 The same goes for creating databases and users inside an instance, backups and restores.
+
+**Rename** changes the name in the instance's references: give the apps that use
+`${db.main.URL}` the new one before their next deployment. A name is refused when an app
+could not tell two databases apart, on **create** as well: see
+[Names](databases.md#names).
 
 **Delete** stops and removes the instance's container and takes the instance out of the
 panel with its databases, users and backup schedules. **Its data volume stays on the

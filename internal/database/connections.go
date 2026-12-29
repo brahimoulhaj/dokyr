@@ -35,7 +35,13 @@ func Connection(d store.DBInstance, creds map[string]string) map[string]string {
 // little makes it resolve, unlike a stopped or failed one.
 var ErrStarting = errors.New("it is still starting")
 
-var dbRef = regexp.MustCompile(`\$\{db\.([a-z][a-z0-9-]{0,47})\.([A-Z_]+)\}`)
+// ErrReference marks a reference that names a database the app cannot be given.
+var ErrReference = errors.New("this database reference cannot be used")
+
+// dbRef is ${db.INSTANCE.FIELD}, the database an instance was created with, or
+// ${db.INSTANCE.DATABASE.FIELD}, any database of it. Neither an instance's name nor a field
+// has a dot, so a database's name may (serverName): it is what stands between the two.
+var dbRef = regexp.MustCompile(`\$\{db\.([a-z][a-z0-9-]{0,47})(?:\.([A-Za-z0-9_][A-Za-z0-9_$.-]*))?\.([A-Z_]+)\}`)
 
 // ResolveEnvironment resolves only references actually used, and only to databases the
 // app can reach: those on its network, and those its team shares. Generated values are
@@ -81,17 +87,27 @@ func ResolveAppEnvironment(ctx context.Context, st *store.Store, app store.App, 
 				refErr = fmt.Errorf("database %s must be running before deploying the app", d.Name)
 				return ref
 			}
-			fields, ok := cache[d.ID]
+			name, field := match[2], match[3]
+			if name == "" {
+				name = d.DatabaseName
+			}
+			fields, ok := cache[d.ID+"."+name]
 			if !ok {
+				if err := usable(ctx, st, d, name, ref); err != nil {
+					refErr = err
+					return ref
+				}
 				creds, err := st.DBInstanceCredentials(ctx, d.ID)
 				if err != nil {
 					refErr = fmt.Errorf("database %s credentials could not be read", d.Name)
 					return ref
 				}
-				fields = Connection(d, creds)
-				cache[d.ID] = fields
+				named := d
+				named.DatabaseName = name
+				fields = Connection(named, creds)
+				cache[d.ID+"."+name] = fields
 			}
-			val, ok := fields[match[2]]
+			val, ok := fields[field]
 			if !ok {
 				refErr = fmt.Errorf("unknown database connection field in %s", ref)
 				return ref
@@ -107,4 +123,38 @@ func ResolveAppEnvironment(ctx context.Context, st *store.Store, app store.App, 
 		}
 	}
 	return out, nil
+}
+
+// usable tells whether an app may be given a database of an instance it reaches. A
+// reference is for the instance's application user, whose password the app can have
+// anyway: a database this user has no access to stays closed to apps, and no reference
+// gives away the password of another user.
+func usable(ctx context.Context, st *store.Store, d store.DBInstance, name, ref string) error {
+	if name == d.DatabaseName {
+		return nil // always the application user's; the catalog may not list it yet
+	}
+	catalog, err := st.DatabaseCatalog(ctx, d.ID)
+	if err != nil {
+		return fmt.Errorf("databases of %s could not be read", d.Name)
+	}
+	database := ""
+	for _, db := range catalog.Databases {
+		if db.Name == name {
+			database = db.ID
+		}
+	}
+	if database == "" {
+		return fmt.Errorf("%w: the instance %s has no database %s (%s)", ErrReference, d.Name, name, ref)
+	}
+	for _, u := range catalog.Users {
+		if !u.Initial {
+			continue
+		}
+		for _, g := range catalog.Grants {
+			if g.UserID == u.ID && g.DatabaseID == database {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%w: the user %s has no access to database %s of %s; give it access under Databases & users (%s)", ErrReference, d.Username, name, d.Name, ref)
 }

@@ -34,6 +34,11 @@ instance [accessible from all projects](databases.md#access-from-all-projects) o
 closes it (admins and the owner, browser session only). It answers the instance, whose
 `shared` field says which. The change applies at once to a running instance.
 
+`PATCH /api/databases/{id}` with `{"name":"cache"}` renames an instance, and with
+`{"project_id":"…"}` moves it to another project, one at a time. Like creating, sharing or placing
+one, it answers `409` with the code `conflict` when an app could not tell two databases of that
+name apart (see [Names](databases.md#names)).
+
 The project `private_network` and `network_phase` fields and the
 `/api/projects/{id}/network` migration endpoint concern legacy workloads only.
 See [networking](architecture.md#project-boundaries).

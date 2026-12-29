@@ -73,9 +73,16 @@ func runtimeName(d store.DBInstance) string {
 }
 func VolumeName(id string) string { return ContainerName(id) + "-data" }
 
-func Validate(d store.DBInstance) error {
-	if !instanceName.MatchString(d.Name) {
+func validName(name string) error {
+	if !instanceName.MatchString(name) {
 		return fmt.Errorf("%w: name must start with a letter and contain up to 48 lowercase letters, digits or hyphens", ErrInvalid)
+	}
+	return nil
+}
+
+func Validate(d store.DBInstance) error {
+	if err := validName(d.Name); err != nil {
+		return err
 	}
 	names := []string{d.DatabaseName, d.Username}
 	if d.Engine == "redis" {
@@ -241,6 +248,19 @@ func (s *Service) MoveProject(ctx context.Context, id, projectID string) (store.
 		err = ErrBusy
 	}
 	return d, err
+}
+
+// Rename changes the name of an instance, and so ${db.NAME.…}: apps that use the old one
+// must be given the new one before their next deployment. Nothing changes in Docker.
+func (s *Service) Rename(ctx context.Context, id, name string) (store.DBInstance, error) {
+	if err := validName(name); err != nil {
+		return store.DBInstance{}, err
+	}
+	if !s.acquire(id) {
+		return store.DBInstance{}, ErrBusy
+	}
+	defer s.release(id)
+	return s.st.RenameDBInstance(ctx, id, name)
 }
 
 func (s *Service) launch(op store.DBOperation) {

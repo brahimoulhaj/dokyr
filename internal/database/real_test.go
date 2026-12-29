@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -206,6 +207,26 @@ func TestRealDatabaseInstances(t *testing.T) {
 			}
 			if err := asReporter("SELECT * FROM future_records;\n"); err != nil {
 				t.Fatal("future table is not readable", err)
+			}
+			// An app's reference to this database opens once the application user may use it.
+			reference := func() (map[string]string, error) {
+				return ResolveEnvironment(ctx, st, d.ProjectID, map[string]string{"USER": "${db.main.analytics_data.USERNAME}",
+					"PASS": "${db.main.analytics_data.PASSWORD}", "DB": "${db.main.analytics_data.DATABASE}"})
+			}
+			if _, err := reference(); !errors.Is(err, ErrReference) {
+				t.Fatalf("reference without access: %v", err)
+			}
+			for _, user := range catalog.Users {
+				if user.Initial {
+					manage("grant_update", map[string]string{"user_id": user.ID, "database_id": databaseID, "access": "full"}, "succeeded")
+				}
+			}
+			env, err := reference()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ex.Exec(ctx, ContainerName(did), userCommand(d, env["USER"], env["PASS"], env["DB"], "SELECT * FROM records;\nCREATE TABLE from_app (n INTEGER);\n")); err != nil {
+				t.Fatal("the referenced connection does not work", err)
 			}
 			grant("read_write", "succeeded")
 			synced("nothing to change")

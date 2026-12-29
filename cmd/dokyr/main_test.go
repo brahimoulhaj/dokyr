@@ -218,6 +218,17 @@ func fakePanel(t *testing.T, challenge *string, revoked *[]string, created *[]ma
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, `{"id":"`+r.PathValue("id")+`","operation":{"id":"OP`+r.PathValue("action")+`","status":"queued"}}`)
 	})
+	mux.HandleFunc("PATCH /api/databases/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Name string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in.Name == "taken" {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"conflict","message":"a database named taken is already accessible from all projects"}}`)
+			return
+		}
+		*deleted = append(*deleted, "rename "+r.PathValue("id"))
+		_, _ = io.WriteString(w, `{"id":"`+r.PathValue("id")+`","name":"`+in.Name+`"}`)
+	})
 	mux.HandleFunc("DELETE /api/databases/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Name string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
@@ -639,6 +650,13 @@ func TestLoginThenProjects(t *testing.T) {
 	if err := run(context.Background(), []string{"databases", "restart", "main", "-p", "shop"}, plain(&out)); err != nil || !strings.Contains(out.String(), "Restarted database instance main") {
 		t.Fatalf("databases restart = %v %q", err, out.String())
 	}
+	out.Reset()
+	if err := run(context.Background(), []string{"db", "rename", "main", "cache", "-p", "blog"}, plain(&out)); err != nil || !strings.Contains(out.String(), "Renamed database instance main to cache") || !strings.Contains(out.String(), "${db.cache.URL}") {
+		t.Fatalf("db rename = %v %q", err, out.String())
+	}
+	if err := run(context.Background(), []string{"db", "rename", "DB1", "taken"}, plain(io.Discard)); err == nil || !strings.Contains(err.Error(), "already accessible from all projects") {
+		t.Fatalf("db rename to a taken name = %v", err)
+	}
 	if err := run(context.Background(), []string{"databases", "delete", "main", "-p", "shop"}, plain(io.Discard)); err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Fatalf("databases delete without --yes = %v", err)
 	}
@@ -646,7 +664,7 @@ func TestLoginThenProjects(t *testing.T) {
 	if err := run(context.Background(), []string{"db", "rm", "DB2", "--yes"}, plain(&out)); err != nil || !strings.Contains(out.String(), "Removed database instance main from project Blog") || !strings.Contains(out.String(), "dokyr-db-db2-data") {
 		t.Fatalf("db rm = %v %q", err, out.String())
 	}
-	if got := strings.Join(deleted[before:], ","); got != "restart DB1,delete DB2" {
+	if got := strings.Join(deleted[before:], ","); got != "restart DB1,rename DB2,delete DB2" {
 		t.Fatalf("reached the panel: %s", got)
 	}
 

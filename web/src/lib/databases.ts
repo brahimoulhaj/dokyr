@@ -30,6 +30,11 @@ export function databasesFor(app: { vpc: string | null; project_id: string }, al
   const own = all.filter((d) => (app.vpc == null ? d.vpc == null && d.project_id === app.project_id : !!app.vpc && d.vpc === app.vpc))
   return [...own, ...all.filter((d) => d.shared && !own.some((o) => o.name === d.name))]
 }
+/** Another database of the same name that some app could mean by the same reference: one shared
+ *  like this one, or on its VPC. New ones are refused; this finds those made before that. */
+export function nameClash(d: DatabaseInstance, all: DatabaseInstance[]) {
+  return all.some((o) => o.id !== d.id && o.name === d.name && ((o.shared && d.shared) || (!!d.vpc && o.vpc === d.vpc)))
+}
 export type DatabaseOperation = {
   id: string; instance_id: string; project_id: string; instance_name: string; engine: string; version: string
   action: 'create' | 'start' | 'stop' | 'restart' | 'delete' | 'database_create' | 'user_create' | 'grant_update' | 'backup' | 'restore' | 'database_delete' | 'user_delete' | 'password_rotate' | 'catalog_sync'

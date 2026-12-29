@@ -13,9 +13,33 @@ import (
 
 // SetDBInstanceShared opens the instance to every project of its organisation, or closes
 // it. ErrConflict when it cannot be shared: on a worker, a Swarm service, or on the network
-// of a legacy project.
+// of a legacy project; a *DBNameTaken when a shared one has its name.
 func (s *Store) SetDBInstanceShared(ctx context.Context, did string, shared bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE db_instances SET shared=?1, updated_at=?2
+	return s.setDBInstanceShared(ctx, did, shared, shared)
+}
+
+// KeepDBInstanceShared marks an instance as shared again after closing it failed. It does
+// not look at its name: what is still open must never show as closed.
+func (s *Store) KeepDBInstanceShared(ctx context.Context, did string) error {
+	return s.setDBInstanceShared(ctx, did, true, false)
+}
+
+func (s *Store) setDBInstanceShared(ctx context.Context, did string, shared, checkName bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if checkName {
+		d, err := scanDBInstance(tx.QueryRowContext(ctx, `SELECT `+dbInstanceCols+` FROM db_instances WHERE id = ?`, did))
+		if err != nil {
+			return err
+		}
+		if err := dbNameFree(ctx, tx, did, d.Name, d.ProjectID, nil, true); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE db_instances SET shared=?1, updated_at=?2
  WHERE id=?3 AND (?1=0 OR (vpc IS NOT NULL AND swarm_service=0 AND worker_id=''))`, shared, now(), did)
 	if err != nil {
 		return err
@@ -23,7 +47,7 @@ func (s *Store) SetDBInstanceShared(ctx context.Context, did string, shared bool
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrConflict
 	}
-	return nil
+	return tx.Commit()
 }
 
 // SetDBInstanceProblem replaces the message shown on a running instance, if it is still

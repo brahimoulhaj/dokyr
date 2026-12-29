@@ -159,7 +159,15 @@ func (s *Store) SwitchAppNetwork(ctx context.Context, a App, dep, state string, 
 }
 
 func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *string, swarm bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE db_instances SET vpc=?,swarm_service=?,require_volume=1,updated_at=?
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := placementNameFree(ctx, tx, d, vpc); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE db_instances SET vpc=?,swarm_service=?,require_volume=1,updated_at=?
  WHERE id=? AND project_id=? AND status='stopped' AND desired_state='stopped' AND (shared=0 OR ?=0)
  AND vpc IS ? AND swarm_service=? AND NOT EXISTS(SELECT 1 FROM db_operations WHERE instance_id=? AND status IN ('queued','running'))
  AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='')`, vpc, swarm, now(), d.ID, d.ProjectID, swarm, d.VPC, d.SwarmService, d.ID)
@@ -169,5 +177,5 @@ func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *st
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrConflict
 	}
-	return nil
+	return tx.Commit()
 }

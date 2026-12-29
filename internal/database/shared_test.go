@@ -128,9 +128,11 @@ func TestSharedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two shared ones of the same name.
-	setShared(t, svc, near, true)
-	refused(q, ptr(""), "ambiguous database reference ${db.main.HOST}: 2 databases accessible from all projects are named main")
+	// Two shared ones of the same name, as a panel from before the check may have.
+	if err := svc.st.KeepDBInstanceShared(ctx, near.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused(q, ptr(""), "2 databases accessible from all projects are named main; rename all but one (${db.main.HOST})")
 	means(q, ptr("web"), near)
 	refused(outside, ptr("web"), "does not exist")
 	setShared(t, svc, near, false)

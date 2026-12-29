@@ -244,7 +244,7 @@ func (s *Server) handleImportDokploy(w http.ResponseWriter, r *http.Request) {
 			Redirects:     []dokployRedirectJ{},
 		}
 		if app.Database != nil && copiableKind(app.Kind) {
-			item.Copy = s.databaseCopy(app.Input.Image, app.Input.Name, app.Database.DatabaseName, app.Database.DatabaseUser, p.ID, app.Source, databases, copied)
+			item.Copy = s.databaseCopy(app.Input.Image, app.Input.Name, app.Database.DatabaseName, app.Database.DatabaseUser, p.ID, nil, app.Source, databases, copied)
 		}
 		for _, reg := range registries {
 			if reg.ID == app.Input.RegistryID {

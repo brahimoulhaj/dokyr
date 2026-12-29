@@ -89,7 +89,7 @@ func newDatabasesCmd(s streams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "databases",
 		Aliases: []string{"database", "db"},
-		Short:   "List, show, create, start, stop and delete database instances",
+		Short:   "List, show, create, rename, start, stop and delete database instances",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
@@ -123,7 +123,7 @@ func newDatabasesCmd(s streams) *cobra.Command {
 	show.Flags().StringVarP(&showProject, "project", "p", "", "the project the instance is in (name or id)")
 	show.Flags().BoolVar(&showJSON, "json", false, "print the instance as JSON, as the API returns it")
 
-	cmd.AddCommand(list, show, newDatabasesCreateCmd(s), newDatabasesDeleteCmd(s))
+	cmd.AddCommand(list, show, newDatabasesCreateCmd(s), newDatabasesRenameCmd(s), newDatabasesDeleteCmd(s))
 	for _, action := range []string{"start", "stop", "restart"} {
 		cmd.AddCommand(newDatabasesActionCmd(s, action))
 	}
@@ -591,6 +591,37 @@ func newDatabasesActionCmd(s streams, action string) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&projectRef, "project", "p", "", "the project the instance is in (name or id)")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return once the "+action+" is accepted")
+	return cmd
+}
+
+func newDatabasesRenameCmd(s streams) *cobra.Command {
+	var projectRef string
+	cmd := &cobra.Command{
+		Use:   "rename DATABASE NAME",
+		Short: "Give an instance another name; its data, host and passwords stay",
+		Long: "Give a database instance another name. The name is part of its references: apps that\n" +
+			"use ${db.OLD.URL} fail their next deployment until they are given ${db.NEW.URL}.\n" +
+			"Running apps are not touched.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name, pc, client, err := signedIn()
+			if err != nil {
+				return err
+			}
+			d, _, err := findDatabase(cmd.Context(), client, args[0], projectRef)
+			if err != nil {
+				return again(err, name, pc)
+			}
+			var out dbInstance
+			if err := client.do(cmd.Context(), http.MethodPatch, "/api/databases/"+url.PathEscape(d.ID), map[string]string{"name": args[1]}, &out); err != nil {
+				return again(err, name, pc)
+			}
+			s.done("Renamed database instance %s to %s.", d.Name, s.accent(out.Name))
+			s.say("%s", s.muted("Apps that use ${db."+d.Name+".URL} need ${db."+out.Name+".URL} before their next deployment."))
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&projectRef, "project", "p", "", "the project the instance is in (name or id)")
 	return cmd
 }
 

@@ -40,7 +40,7 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, database.ErrInvalid) {
+	if errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrReference) {
 		invalid(w, err.Error())
 		return true
 	}
@@ -50,6 +50,15 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 	}
 	if errors.Is(err, database.ErrBusy) {
 		writeError(w, 409, "busy", err.Error())
+		return true
+	}
+	var taken *store.DBNameTaken
+	if errors.As(err, &taken) {
+		if taken.VPC != "" {
+			writeError(w, 409, "conflict", "the VPC "+taken.VPC+" already has a database named "+taken.Name+", in project "+taken.Project+"; apps on it could not tell the two apart, so choose another name")
+		} else {
+			writeError(w, 409, "conflict", "a database named "+taken.Name+" is already accessible from all projects, in project "+taken.Project+"; apps could not tell the two apart, so rename one of them first")
+		}
 		return true
 	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict) {
@@ -154,14 +163,35 @@ func (s *Server) handleGetDatabase(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.databaseJSON(r.Context(), d))
 }
 
+// handleUpdateDatabase renames an instance or puts it in another project, one at a time.
 func (s *Server) handleUpdateDatabase(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDatabases(w) {
 		return
 	}
 	var in struct {
-		ProjectID string `json:"project_id"`
+		ProjectID string  `json:"project_id"`
+		Name      *string `json:"name"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Name != nil {
+		if in.ProjectID != "" {
+			invalid(w, "change the name or the project of a database, not both at once")
+			return
+		}
+		before, err := s.store.GetDBInstance(r.Context(), r.PathValue("id"))
+		if s.storeError(w, "get database", err, "") {
+			return
+		}
+		d, err := s.databases.Rename(r.Context(), before.ID, *in.Name)
+		if s.databaseError(w, err) {
+			return
+		}
+		if d.Name != before.Name {
+			s.audit(r, "database.rename", "database", d.ID, d.Name, before.Name+" → "+d.Name)
+		}
+		writeJSON(w, 200, s.databaseJSON(r.Context(), d))
 		return
 	}
 	d, err := s.databases.MoveProject(r.Context(), r.PathValue("id"), in.ProjectID)

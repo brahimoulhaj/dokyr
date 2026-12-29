@@ -58,14 +58,14 @@ func (s *Server) copiedDatabases(ctx context.Context) ([]store.DBInstance, map[s
 }
 
 // databaseCopy says how a database running image would be copied into projectID, nil when
-// it cannot be.
-func (s *Server) databaseCopy(image, name, databaseName, username, projectID, source string, existing []store.DBInstance, copied map[string][]databaseCopyDone) *databaseCopyJSON {
+// it cannot be. vpc is the network the copy would be on.
+func (s *Server) databaseCopy(image, name, databaseName, username, projectID string, vpc *string, source string, existing []store.DBInstance, copied map[string][]databaseCopyDone) *databaseCopyJSON {
 	if s.databases == nil {
 		return nil
 	}
 	offer := database.Offer(image, name, databaseName, username, func(n string) bool {
 		return slices.ContainsFunc(existing, func(d store.DBInstance) bool {
-			return d.ProjectID == projectID && strings.EqualFold(d.Name, n)
+			return (d.ProjectID == projectID || store.SameNetwork(projectID, vpc, d.ProjectID, d.VPC)) && strings.EqualFold(d.Name, n)
 		})
 	})
 	if offer == nil {
@@ -149,7 +149,7 @@ func (s *Server) handleAppDatabaseCopy(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list copied databases", err)
 		return
 	}
-	offer := s.databaseCopy(a.Image, a.Name, from.Database, cmp.Or(from.AppUser, from.Username), a.ProjectID, source, existing, copied)
+	offer := s.databaseCopy(a.Image, a.Name, from.Database, cmp.Or(from.AppUser, from.Username), a.ProjectID, a.VPC, source, existing, copied)
 	if offer == nil {
 		invalid(w, "no managed version is as new as this app's; it cannot be copied")
 		return

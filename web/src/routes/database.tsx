@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { Button, CheckOption, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import { api, projectsQuery } from '../lib/api'
-import { databaseOperationsQuery, databaseQuery, engineLabel, versionLabel, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation } from '../lib/databases'
+import { databaseCatalogQuery, databaseOperationsQuery, databaseQuery, databasesQuery, engineLabel, nameClash, versionLabel, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation, type ManagedDatabase } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
@@ -73,11 +73,12 @@ export function DatabasePage() {
         <p className="text-xs text-muted">{t.databases.privateHint}{!sql && ` ${t.databases.redisHint}`}</p>
       </>}
       {tab === 'backups' && <DatabaseBackups d={d} busy={!!busy} />}
-      {tab === 'connection' && <Connection key={d.id} d={d} />}
+      {tab === 'connection' && <Connection key={d.id} d={d} busy={busy} />}
       {tab === 'access' && <DatabaseAccess d={d} busy={busy} />}
       {tab === 'logs' && <DatabaseLogs id={d.id} />}
       {tab === 'metrics' && <ResourceMetrics kind="databases" id={d.id} />}
       {tab === 'settings' && <div className="space-y-5">
+        <RenameDatabase key={`${d.id}:${d.name}`} d={d} busy={busy} />
         <DatabasePlacement key={JSON.stringify([d.id, d.vpc, d.swarm_service])} d={d} busy={busy} />
         <DatabaseProject key={`${d.id}:${d.project_id}`} d={d} busy={busy} />
         {sql && <DatabasePublicAccess d={d} busy={busy} />}
@@ -100,16 +101,18 @@ function CopyValue({ value }: { value: string }) {
   </div>{failed && <ErrorNote>{t.databases.copyFailed}</ErrorNote>}</div>
 }
 
-function Connection({ d }: { d: DatabaseInstance }) {
+function Connection({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
   const t = useT()
+  const all = useQuery(databasesQuery)
   // Credentials stay in component memory only, not the shared query cache.
   const [details, setDetails] = useState<Record<string, string> | null>(null)
   const reveal = useMutation({ mutationFn: () => api<Record<string, string>>(`/databases/${d.id}/connection`), onSuccess: setDetails, gcTime: 0 })
   return <div className="space-y-5">
     <Panel title={t.databases.reference}><div className="space-y-3 p-4">
+      {nameClash(d, all.data ?? []) && <p className="text-xs text-warn">{t.databases.nameClash(d.name)} <Link to="/databases/$databaseId" params={{ databaseId: d.id }} search={{ tab: 'settings' }} className="underline">{t.databases.rename}</Link></p>}
       <p className="text-xs text-muted">{d.shared ? t.databases.sharedReferenceHint : t.databases.referenceHint}</p><CopyValue value={`\${db.${d.name}.URL}`} />
       <p className="text-xs text-muted">{['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD'].map((key) => `\${db.${d.name}.${key}}`).join(' · ')}</p>
-    </div></Panel>
+    </div>{d.engine !== 'redis' && <OtherReferences d={d} busy={busy} />}</Panel>
     <Panel title={t.databases.connection}><div className="space-y-4 p-4">
       <p className="text-xs text-muted">{t.databases.revealHint}</p>
       <Button variant="ghost" disabled={reveal.isPending} onClick={() => { if (details) { setDetails(null); reveal.reset() } else reveal.mutate() }}>{details ? t.databases.hide : t.databases.reveal}</Button>
@@ -117,6 +120,37 @@ function Connection({ d }: { d: DatabaseInstance }) {
       {details && <div className="space-y-4">{Object.entries(details).map(([key, value]) => <div key={key}><p className="mb-1 text-xs text-muted">{key}</p><CopyValue value={value} /></div>)}</div>}
     </div></Panel>
     <PublicConnection d={d} copy={(value) => <CopyValue value={value} />} />
+  </div>
+}
+
+/** The references of the databases added to the instance after its first one. */
+function OtherReferences({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+  const t = useT().databases
+  const qc = useQueryClient()
+  const catalog = useQuery(databaseCatalogQuery(d.id))
+  const [asking, setAsking] = useState(false)
+  const [target, setTarget] = useState<ManagedDatabase | null>(null) // kept while the dialog closes
+  const user = catalog.data?.users.find((u) => u.initial)
+  const give = useMutation({
+    mutationFn: (database: string) => submitDatabaseOperation(() => api<{ operation: DatabaseOperation }>(`/databases/${d.id}/grants`, { method: 'PUT', body: { user_id: user?.id, database_id: database, access: 'full' } }), t.operationRunning.grant_update(d.name)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: databaseOperationsQuery.queryKey }),
+  })
+  const others = catalog.data?.databases.filter((db) => db.name !== d.database_name) ?? []
+  if (catalog.error) return <div className="border-t border-line p-4"><ErrorNote>{catalog.error.message}</ErrorNote></div>
+  if (!others.length) return null
+  return <div className="space-y-4 border-t border-line p-4">
+    <div className="space-y-1"><h3 className="text-sm">{t.otherReferences}</h3><p className="text-xs text-muted">{t.otherReferencesHint(d.username)}</p></div>
+    <ul className="space-y-4">{others.map((db) => <li key={db.id}>
+      <p className="mb-1 text-xs text-muted"><bdi>{db.name}</bdi></p>
+      {catalog.data?.grants.some((g) => g.user_id === user?.id && g.database_id === db.id)
+        ? <CopyValue value={`\${db.${d.name}.${db.name}.URL}`} />
+        : <div className="flex flex-wrap items-center justify-between gap-2 border border-line p-3 text-xs">
+            <span className="text-warn">{t.referenceNoAccess(d.username)}</span>
+            <Button variant="ghost" className="h-8! px-3! text-xs!" disabled={busy || give.isPending || d.status !== 'running' || d.runtime !== 'running'} onClick={() => { setTarget(db); setAsking(true) }}>{t.giveAccess}</Button>
+          </div>}
+    </li>)}</ul>
+    {give.error && <ErrorNote>{give.error.message}</ErrorNote>}
+    {target && <ConfirmModal open={asking} onOpenChange={setAsking} tone="primary" title={t.giveAccessTitle(d.username, target.name)} message={t.giveAccessMessage} confirm={t.giveAccess} onConfirm={() => give.mutate(target.id)} />}
   </div>
 }
 
@@ -128,6 +162,29 @@ function DatabaseLogs({ id }: { id: string }) {
       {logs.data && <pre dir="ltr" tabIndex={0} aria-label={t.databases.logs} className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-all text-xs leading-relaxed">{logs.data.length ? logs.data.map((l) => `${l.time} ${l.text}`).join('\n') : t.databases.noLogs}</pre>}
     </div>
   </Panel>
+}
+
+function RenameDatabase({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const [name, setName] = useState(d.name)
+  const save = useMutation({
+    mutationFn: () => withToast(() => api<DatabaseInstance>(`/databases/${d.id}`, { method: 'PATCH', body: { name } }), {
+      loading: t.databases.renaming, success: t.databases.renamed, error: t.databases.renameFailed,
+    }),
+    onSuccess: (next) => {
+      qc.setQueryData(databaseQuery(d.id).queryKey, next)
+      qc.invalidateQueries({ queryKey: ['databases'] })
+    },
+  })
+  return <Panel title={t.databases.renameTitle}><form className="max-w-xl space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); if (name !== d.name) save.mutate() }}>
+    <fieldset disabled={busy || save.isPending} className="space-y-4">
+      <Field name="rename-database" label={t.common.name} hint={t.databases.nameHint} required maxLength={48} pattern="[a-z][a-z0-9-]*" autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); save.reset() }} />
+      <p className="text-xs text-muted">{t.databases.renameHint(d.name)}</p>
+      {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
+      <Button disabled={!name || name === d.name}>{save.isPending ? t.common.saving : t.databases.rename}</Button>
+    </fieldset>
+  </form></Panel>
 }
 
 function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) {

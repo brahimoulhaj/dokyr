@@ -60,13 +60,24 @@ func (s *Store) CreateDBInstance(ctx context.Context, in DBInstance, credentials
 	if err != nil {
 		return DBInstance{}, err
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return DBInstance{}, err
+	}
+	defer tx.Rollback()
 	did, ts := id.New(), now()
-	_, err = s.db.ExecContext(ctx, `INSERT INTO db_instances
+	if err := dbNameFree(ctx, tx, did, in.Name, in.ProjectID, in.VPC, false); err != nil {
+		return DBInstance{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO db_instances
  (id, project_id, name, engine, version, database_name, username, credentials, cpu_limit, memory_mb, created_at, updated_at, worker_id,vpc)
  VALUES (?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, did, in.ProjectID, in.Name, in.Engine, in.Version,
 		in.DatabaseName, in.Username, sealed, in.CPULimit, in.MemoryMB, ts, ts, in.WorkerID, in.VPC)
 	if err != nil {
 		return DBInstance{}, conflict(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return DBInstance{}, err
 	}
 	return s.GetDBInstance(ctx, did)
 }

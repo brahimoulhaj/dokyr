@@ -15,6 +15,14 @@ func init() {
 
 		"Choose a VPC or cancel the pending change": "Choisissez un VPC ou annulez le changement prévu",
 
+		"the VPC %s already has a database named %s, in project %s; apps on it could not tell the two apart, so choose another name":                 "Le VPC %s a déjà une base de données nommée %s, dans le projet %s ; ses applications ne pourraient pas distinguer les deux, choisissez donc un autre nom",
+		"a database named %s is already accessible from all projects, in project %s; apps could not tell the two apart, so rename one of them first": "Une base de données nommée %s est déjà accessible depuis tous les projets, dans le projet %s ; les applications ne pourraient pas distinguer les deux, renommez donc d’abord l’une d’elles",
+		"change the name or the project of a database, not both at once":                                                                             "Changez le nom ou le projet d’une base de données, pas les deux à la fois",
+		"this database reference cannot be used":                                                            "Cette référence de base de données ne peut pas être utilisée",
+		"the instance %s has no database %s (%s)":                                                           "l’instance %s n’a pas de base de données %s (%s)",
+		"the user %s has no access to database %s of %s; give it access under Databases & users (%s)":       "l’utilisateur %s n’a pas accès à la base de données %s de %s ; donnez-lui l’accès dans Bases de données et utilisateurs (%s)",
+		"%d databases accessible from all projects are named %s; rename all but one (%s)":                   "%d bases de données accessibles depuis tous les projets s’appellent %s ; renommez-les toutes sauf une (%s)",
+		"%d databases on this network are named %s; rename all but one (%s)":                                "%d bases de données de ce réseau s’appellent %s ; renommez-les toutes sauf une (%s)",
 		"Choose whether the database is accessible from all projects":                                       "Indiquez si la base de données est accessible depuis tous les projets",
 		"turn off Accessible from all projects before running this database on Swarm":                       "Désactivez « Accessible depuis tous les projets » avant d’exécuter cette base sur Swarm",
 		"a database on a worker cannot be accessible from all projects":                                     "Une base de données hébergée sur un nœud de travail ne peut pas être accessible depuis tous les projets",

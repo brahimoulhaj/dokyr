@@ -123,6 +123,10 @@ func (s *Service) ConfigureStopped(ctx context.Context, id string, vpc *string, 
 	if next.Shared && next.SwarmService {
 		return d, fmt.Errorf("%w: turn off Accessible from all projects before running this database on Swarm", ErrInvalid)
 	}
+	// Before its container is removed.
+	if err := s.st.CheckDBPlacementName(ctx, d, next.VPC); err != nil {
+		return d, err
+	}
 	h, err := s.host(ctx, d)
 	if err != nil {
 		return d, err

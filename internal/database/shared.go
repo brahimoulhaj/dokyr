@@ -67,7 +67,7 @@ func (s *Service) SetShared(ctx context.Context, id string, shared bool) (store.
 			undo, cancel := context.WithTimeout(ctx, sharingTimeout)
 			defer cancel()
 			if d.Shared {
-				err = errors.Join(err, s.st.SetDBInstanceShared(undo, id, true), s.syncShared(undo, id))
+				err = errors.Join(err, s.st.KeepDBInstanceShared(undo, id), s.syncShared(undo, id))
 			} else {
 				err = errors.Join(err, s.closeShared(undo, id))
 			}
@@ -252,9 +252,9 @@ func (c candidates) find(name, ref string) (store.DBInstance, error) {
 	case len(list) == 1:
 		return list[0], nil
 	case len(list) > 1 && c.shared[name]:
-		return store.DBInstance{}, fmt.Errorf("ambiguous database reference %s: %d databases accessible from all projects are named %s", ref, len(list), name)
+		return store.DBInstance{}, fmt.Errorf("%w: %d databases accessible from all projects are named %s; rename all but one (%s)", ErrReference, len(list), name, ref)
 	case len(list) > 1:
-		return store.DBInstance{}, fmt.Errorf("ambiguous database reference %s on this network", ref)
+		return store.DBInstance{}, fmt.Errorf("%w: %d databases on this network are named %s; rename all but one (%s)", ErrReference, len(list), name, ref)
 	case c.closed[name]:
 		return store.DBInstance{}, fmt.Errorf("database reference %s: %s is accessible from all projects, but this app is on the server's shared network; choose a VPC or Isolated for the app", ref, name)
 	}
@@ -271,8 +271,8 @@ func CheckReference(ctx context.Context, st *store.Store, app store.App, d store
 	if err == nil && found.ID != d.ID {
 		err = errors.New("another database named " + d.Name + " is on this app's network, and is the one its variables mean")
 	}
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	if err != nil && !errors.Is(err, ErrReference) {
+		err = fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	return nil
+	return err
 }
