@@ -2,6 +2,9 @@
 
 Back to the [docs index](README.md).
 
+The Overview shows the server in one line: CPU, RAM, disk and whether Docker answers. Click it for
+the cards below; the choice is remembered in the browser.
+
 ## Host metrics
 
 The dashboard samples host CPU, RAM, swap, load, uptime, data-disk capacity and network
@@ -18,7 +21,7 @@ totals. Metrics are available only through the authenticated `/api/host/metrics`
 The ten minutes in memory feed the card's sparklines. Beside them, a sample of the host is
 stored every 10 seconds with the containers' and rolled up like theirs: 24 hours at 10 s,
 7 days per minute, 30 days per hour, across panel restarts. **Host history** under the card
-(closed until opened, so an idle Overview sends no requests) charts CPU in cores used, RAM,
+(closed until opened, so it sends no requests) charts CPU in cores used, RAM,
 network, and how full the data disk is; `GET /api/metrics/host/history?range=1h|6h|24h|7d|30d`
 returns the same series.
 

@@ -7,7 +7,7 @@ Three things hold state on a Dokyr server, and each is backed up differently:
 | What | Where it lives | How it is backed up |
 |---|---|---|
 | The panel: projects, apps, settings, users, encrypted secrets | `/var/lib/dokyr/dokyr.db` and `/var/lib/dokyr/secret.key` | Panel backup, below |
-| Database contents | each instance's Docker volume | Database backups ([Databases](databases.md#backups-and-restore)) |
+| Database contents | each database server's Docker volume | Database backups ([Databases](databases.md#backups-and-restore)) |
 | App volumes | Docker volumes | Volume backups, below; on demand, not on a schedule |
 | Host paths mounted into apps | host folders | Not backed up by the panel: use your own tool (restic, snapshots of the disk) |
 
@@ -16,9 +16,9 @@ passwords, environment values) is encrypted with it. A panel backup always carri
 
 ## Panel backup
 
-On the **Backup** page (owner and admins). It needs an S3 storage connection first
+On the **Backup** page (owner and admins). It needs an S3 connection first
 (Settings → Storage): AWS S3, Cloudflare R2, Backblaze B2 or any S3-compatible service.
-Prefer a bucket outside the server; the built-in storage runs on the same disk as the
+Prefer a bucket outside the server; the object storage runs on the same disk as the
 panel and does not survive losing it.
 
 - **Passphrase**: at least 12 characters. Every backup is encrypted with it before it
@@ -102,7 +102,7 @@ or data:
 
 - Point the DNS records of the panel and of every app domain at the new server.
 - Redeploy each app (images are pulled or built again).
-- Start each database instance, then restore its databases from their backups
+- Start each database server, then restore its databases from their backups
   ([Databases](databases.md#backups-and-restore)).
 - App volumes come back empty: restore their content with the tool that backed them up.
 - Sessions in the backup are still valid; sign in as before. Passkeys keep working when

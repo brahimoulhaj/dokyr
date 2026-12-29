@@ -122,13 +122,14 @@ const oauthAuthorizeRoute = createRoute({
   component: OAuthAuthorizePage,
 })
 
-// Optional first-run steps, outside the shell. Reachable again from Settings.
+// The first run, outside the shell: 0 is the panel's domain, 1 the first app. Longer guides
+// of older versions had more steps; their addresses open the last one.
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
   validateSearch: (s: Record<string, unknown>): { step: number } => {
     const n = Number(s.step)
-    return { step: Number.isInteger(n) && n >= 0 ? n : 0 }
+    return { step: n >= 1 ? 1 : 0 }
   },
   beforeLoad: ({ context }) => requireUser(context.queryClient),
   component: OnboardingPage,

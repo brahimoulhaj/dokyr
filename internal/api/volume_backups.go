@@ -100,7 +100,7 @@ func (s *Server) handleStartVolumeBackup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if _, err := s.store.GetS3Connection(r.Context(), in.S3ConnectionID); errors.Is(err, store.ErrNotFound) {
-		invalid(w, "s3_connection_id must be an existing storage connection")
+		invalid(w, "s3_connection_id must be an existing S3 connection")
 		return
 	} else if err != nil {
 		s.internal(w, "get s3 connection", err)

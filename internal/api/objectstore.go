@@ -43,7 +43,7 @@ type objectStoreJSON struct {
 
 func (s *Server) requireObjectStore(w http.ResponseWriter) bool {
 	if s.objectStore == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "built-in storage is not available")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "object storage is not available")
 		return false
 	}
 	return true
@@ -97,7 +97,7 @@ func (s *Server) handlePutObjectStore(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Domain != "" {
 		if err := proxy.ValidHost(in.Domain); err != nil {
-			invalid(w, "domain must be a hostname of its own like s3.example.com")
+			invalid(w, "the domain must be one of its own, like s3.example.com")
 			return
 		}
 		panelDomain, _, err := s.store.GetSetting(ctx, store.SettingPanelDomain)
@@ -111,21 +111,21 @@ func (s *Server) handlePutObjectStore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if in.Domain == panelDomain || (rs.Enabled && in.Domain == rs.Domain) {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is used by the panel or the registry; the storage needs one of its own")
+			writeError(w, http.StatusConflict, "conflict", "the panel or the registry uses this domain; the storage needs one of its own")
 			return
 		}
 		if mailHost, err := s.mailHost(ctx); err != nil {
 			s.internal(w, "object storage settings", err)
 			return
 		} else if mailHost != "" && in.Domain == mailHost {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			writeError(w, http.StatusConflict, "conflict", "the mail server uses this domain")
 			return
 		}
 		if taken, err := s.store.HostRouted(ctx, in.Domain); err != nil {
 			s.internal(w, "object storage settings", err)
 			return
 		} else if taken {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is already used by an app")
+			writeError(w, http.StatusConflict, "conflict", "this domain is already used by an app")
 			return
 		}
 	}
@@ -176,7 +176,7 @@ func (s *Server) objectStoreError(w http.ResponseWriter, what string, err error)
 	case err == nil:
 		return false
 	case errors.Is(err, objectstore.ErrOff):
-		writeError(w, http.StatusConflict, "off", "turn the built-in storage on first")
+		writeError(w, http.StatusConflict, "off", "turn the object storage on first")
 	case errors.Is(err, objectstore.ErrInvalidName):
 		invalid(w, err.Error())
 	case errors.Is(err, objectstore.ErrNotEmpty):

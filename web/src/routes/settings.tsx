@@ -3,7 +3,8 @@ import { toast } from '@yusufceng1z/ding-react'
 import { useState, type FormEvent } from 'react'
 import { Sheet, SheetActions } from '../components/sheet'
 import { DnsHintText } from '../components/dns'
-import { Link, useSearch } from '@tanstack/react-router'
+import { useChecklist } from '../components/setup-checklist'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { SecuritySettings } from './settings-security'
 import { PanelUpdates } from './settings-updates'
 import { BuildSettingsSection } from './settings-builds'
@@ -48,15 +49,19 @@ export function SettingsPage() {
   const tabs = useSettingsTabs()
   const tab: SettingsTab = tabs.includes(search.tab as SettingsTab) ? (search.tab as SettingsTab) : 'general'
   const label = useSettingsTabLabels()
+  const can = useCan()
+  const navigate = useNavigate()
+  const checklist = useChecklist()
   return (
     <div className="space-y-6">
       <PageHeader
         title={t.common.settings}
-        actions={
-          <Link to="/onboarding" search={{ step: 0 }} className="text-xs text-muted hover:text-fg">
+        actions={can.platformAdmin && (
+          <button type="button" className="text-xs text-muted hover:text-fg" disabled={checklist.isPending}
+            onClick={() => checklist.mutate(true, { onSuccess: () => navigate({ to: '/' }) })}>
             {t.settings.setupGuide}
-          </Link>
-        }
+          </button>
+        )}
       />
       <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={t.settings.sections}>
         {tabs.map((name) => (
@@ -91,8 +96,7 @@ export function SettingsPage() {
   )
 }
 
-/** The panel domain section; `bare` drops the section title where the page already names it. */
-export function PanelDomain({ bare = false }: { bare?: boolean }) {
+export function PanelDomain() {
   const settings = useQuery(panelSettingsQuery)
   const t = useT()
   const can = useCan()
@@ -100,7 +104,7 @@ export function PanelDomain({ bare = false }: { bare?: boolean }) {
   const current = settings.data
   return (
     <Panel
-      title={bare ? undefined : t.settings.panelDomain}
+      title={t.settings.panelDomain}
       actions={current && can.admin && (
         <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>
           {current.domain ? t.common.edit : t.settings.setDomain}
@@ -240,7 +244,8 @@ function PanelDomainForm({ current, onDone }: { current: PanelSettings; onDone: 
   )
 }
 
-function CurrentDomain({ domain, httpOnly }: { domain: string; httpOnly: boolean }) {
+/** Where the panel is served, and whether its DNS points here. */
+export function CurrentDomain({ domain, httpOnly }: { domain: string; httpOnly: boolean }) {
   const dns = useQuery(panelDnsQuery(domain))
   const t = useT()
   const url = `${httpOnly ? 'http' : 'https'}://${domain}`

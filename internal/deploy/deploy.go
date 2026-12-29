@@ -1831,7 +1831,7 @@ func (s *Service) warnUnserved(ctx context.Context, appID string, logw *logWrite
 	for _, r := range routes {
 		if slices.Contains(unserved, r.Hostname) && !warned[r.Hostname] {
 			warned[r.Hostname] = true
-			logw.printf("Warning: %s is not served by this app: something else in the panel uses this hostname", r.Hostname)
+			logw.printf("Warning: %s is not served by this app: something else in the panel uses this domain", r.Hostname)
 		}
 	}
 }

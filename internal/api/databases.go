@@ -66,7 +66,7 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 		return true
 	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict) {
-		return s.storeError(w, "database", err, "a database instance with this name already exists in the project")
+		return s.storeError(w, "database", err, "a database server with this name already exists in the project")
 	}
 	// Service errors contain no SQL, environment values or raw Docker diagnostics.
 	s.log.Error("database operation", "error", err)
@@ -258,7 +258,7 @@ func (s *Server) handleDeleteDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Name != d.Name {
-		invalid(w, "confirm deletion with the instance name")
+		invalid(w, "confirm with the name of the database server")
 		return
 	}
 	op, err := s.databases.Enqueue(r.Context(), d.ID, "delete")

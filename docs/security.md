@@ -94,7 +94,7 @@ token handling, headers and sessions. Nothing was exploited live.
 
 | Finding | Was | Fix |
 |---|---|---|
-| A maintainer could mount any named volume, including the built-in storage's data (every bucket, database dumps), a database instance's files, and the panel's data volume where one is used | medium; high with `DOKYR_DATA_VOLUME` | volumes the panel owns need an admin |
+| A maintainer could mount any named volume, including the object storage's data (every bucket, database dumps), a database instance's files, and the panel's data volume where one is used | medium; high with `DOKYR_DATA_VOLUME` | volumes the panel owns need an admin |
 | A maintainer could change the image or command of, or open a terminal in, an app an admin gave a host path (the Docker socket, for example) | medium | such an app's source, image, command, processes and terminal need an admin |
 | A `*` route made before the panel's domain moved served the old hostname afterwards, receiving session cookies | medium | a retired hostname covered by a wildcard answers 404 |
 | App containers could forge ARP on the shared network and read proxy-to-panel traffic | high | `NET_RAW` dropped from every container the panel creates |

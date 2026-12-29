@@ -9,11 +9,11 @@ answer a browser session only, because they ask for a password, a passkey or a
 passphrase: restoring the panel, handing over ownership, the host terminal.
 
 AI agents reach the same API through the MCP endpoint `/mcp`, with the same permissions:
-see [AI agents (MCP)](mcp.md).
+see [AI access (MCP)](mcp.md).
 
 ## App and database networking
 
-Set `vpc` on app, database, template, Compose and whole-instance restore requests:
+Set `vpc` on app, database, template, Compose and all-databases restore requests:
 
 | `vpc` | Network |
 | --- | --- |
@@ -32,13 +32,13 @@ choice. Send `{"cancel":true}` to discard it. Never-deployed apps change
 immediately.
 
 A browser session can use `PUT /api/databases/{id}/placement` on a stopped
-instance with `vpc`, `swarm_service` or both. Omitted fields stay unchanged.
+database server with `vpc`, `swarm_service` or both. Omitted fields stay unchanged.
 Only the server owner can change the runtime. Start the database separately.
 
-`PUT /api/databases/{id}/sharing` with `{"shared":true}` or `{"shared":false}` makes an
-instance [accessible from all projects](databases.md#access-from-all-projects) of its team, or
-closes it (admins and the owner, browser session only). It answers the instance, whose
-`shared` field says which. The change applies at once to a running instance.
+`PUT /api/databases/{id}/sharing` with `{"shared":true}` or `{"shared":false}` makes a
+database server [accessible from all projects](databases.md#access-from-all-projects) of its team, or
+closes it (admins and the owner, browser session only). It answers the database server, whose
+`shared` field says which. The change applies at once to a running database server.
 
 `GET /api/apps/{id}/databases` lists the databases of the team as the app will see them after its next
 deployment. `problem` is empty when its variables can refer to the database, else `network`, `name`
@@ -55,12 +55,12 @@ variables:
 
 `variables` gives each variable its field: `HOST`, `PORT`, `DATABASE`, `USERNAME`, `PASSWORD` or
 `URL`. An app made from a template that uses a database can leave it out: the template's own variables
-are filled. `database_id` and `user_id` choose another database or user of the instance; the user must
+are filled. `database_id` and `user_id` choose another database or user of the same server; the user must
 already have access to the database. It answers `409` with the code `variable_exists` when a variable
 has another value and `replace` is not `true`, and `422` when the database is out of the app's reach.
 Nothing is deployed.
 
-`PATCH /api/databases/{id}` with `{"name":"cache"}` renames an instance, and with
+`PATCH /api/databases/{id}` with `{"name":"cache"}` renames a database server, and with
 `{"project_id":"…"}` moves it to another project, one at a time. Like creating, sharing or placing
 one, it answers `409` with the code `conflict` when an app could not tell two databases of that
 name apart (see [Names](databases.md#names)).
@@ -124,7 +124,7 @@ A refused request answers JSON with a stable `code` and a message for people, in
 language of the `Accept-Language` header when the panel has it:
 
 ```json
-{ "error": { "code": "conflict", "message": "this hostname already has routes or a redirect" } }
+{ "error": { "code": "conflict", "message": "this domain already has an app or a redirect" } }
 ```
 
 Branch on the status and the `code`, never on the message.

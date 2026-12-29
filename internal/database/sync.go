@@ -261,7 +261,7 @@ func mariaPattern(pattern, name string) bool {
 func (s *Service) syncCatalog(ctx context.Context, d store.DBInstance, c map[string]string, catalog store.DatabaseCatalog) (SyncResult, error) {
 	server, err := s.readServerCatalog(ctx, d, c)
 	if err != nil {
-		return SyncResult{}, errors.New("The server's databases and users could not be read; check the instance and retry")
+		return SyncResult{}, errors.New("The server's databases and users could not be read; check the database server and retry")
 	}
 	res := SyncResult{Skipped: server.skipped}
 	onServer := func(list []string) map[string]bool {

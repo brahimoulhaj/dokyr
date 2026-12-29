@@ -1,4 +1,4 @@
-# CLI
+# Server commands
 
 Back to the [docs index](README.md).
 
@@ -12,8 +12,8 @@ dokyr restore [--passphrase-file F] FILE           stage a panel backup; applied
 dokyr version
 ```
 
-These commands run on the server and work on the data directory. To manage a panel from your
-own machine through its API, see the [Remote CLI](remote-cli.md).
+These commands run on the server and work on the data directory. From your own computer, use the
+panel in a browser, or its [HTTP API](api.md) in scripts.
 
 On a server, the installer adds a `dokyr` host command that runs the CLI inside the panel container (see [Install](install.md)).
 Because it runs inside the container, a file given to `dokyr restore` must be inside it too

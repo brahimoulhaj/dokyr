@@ -1,7 +1,7 @@
 // Texts of the Settings page and its panel domain section.
 
 export const en = {
-  setupGuide: 'Setup guide →',
+  setupGuide: 'Setup checklist',
   panelDomain: 'Panel domain',
   general: 'General',
   sections: 'Settings sections',
@@ -28,7 +28,7 @@ export const en = {
 }
 
 export const fr: typeof en = {
-  setupGuide: 'Guide de configuration →',
+  setupGuide: 'Liste de configuration',
   panelDomain: 'Domaine du panneau',
   general: 'Général',
   sections: 'Sections des réglages',
@@ -57,7 +57,7 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
-  setupGuide: 'دليل الإعداد ←',
+  setupGuide: 'قائمة الإعداد',
   panelDomain: 'نطاق لوحة التحكم',
   general: 'عام',
   sections: 'أقسام الإعدادات',
@@ -84,7 +84,7 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
-  setupGuide: 'Guía de configuración →',
+  setupGuide: 'Lista de configuración',
   panelDomain: 'Dominio del panel',
   general: 'General',
   sections: 'Secciones de ajustes',

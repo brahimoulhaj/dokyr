@@ -132,7 +132,7 @@ func (s *Service) run(ctx context.Context, started time.Time, prune bool) (Objec
 		return Object{}, err
 	}
 	if cfg.S3ConnectionID == "" {
-		return Object{}, errors.New("choose a storage connection for panel backups")
+		return Object{}, errors.New("choose an S3 connection for panel backups")
 	}
 	if len(cfg.Passphrase) < MinPassphrase {
 		return Object{}, errors.New("set a backup passphrase first")

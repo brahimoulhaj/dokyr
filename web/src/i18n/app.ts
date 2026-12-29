@@ -72,7 +72,7 @@ export const en = {
     logs: 'Logs',
     metrics: 'Metrics',
     environment: 'Environment',
-    routing: 'Routing',
+    routing: 'Domains',
     settings: 'Settings',
   },
   settingsSections: {
@@ -130,8 +130,8 @@ export const en = {
   container: 'Container',
   runningVersion: 'Running version',
   deployedAgo: (version: string, ago: string) => `${version} · deployed ${ago}`,
-  manageDomains: 'Manage routes →',
-  noDomains: 'None. Without a route the app is not reachable from outside.',
+  manageDomains: 'Manage domains →',
+  noDomains: 'None. Without a domain the app is not reachable from outside.',
 
   deployStatus: {
     queued: 'queued',
@@ -205,7 +205,7 @@ export const en = {
   groups: 'Extra groups',
   groupsHint: 'Group IDs or names, separated by commas. To use a mounted Docker socket, add the ID that stat -c %g /var/run/docker.sock prints on the server.',
   appliesNextDeploy: 'Source, port and limits apply with the next deploy. The running container is not touched.',
-  saveSettings: 'Save settings',
+  saveSettings: 'Save',
   saveAndRedeploy: 'Save and redeploy',
   saveAndDeploy: 'Save and deploy',
   deleteApp: 'Delete app',
@@ -285,7 +285,7 @@ export const fr: typeof en = {
     logs: 'Journaux',
     metrics: 'Métriques',
     environment: 'Environnement',
-    routing: 'Routage',
+    routing: 'Domaines',
     settings: 'Paramètres',
   },
   settingsSections: {
@@ -343,8 +343,8 @@ export const fr: typeof en = {
   container: 'Conteneur',
   runningVersion: 'Version en cours d’exécution',
   deployedAgo: (version, ago) => `${version} · déployée ${ago}`,
-  manageDomains: 'Gérer les routes →',
-  noDomains: 'Aucune. Sans route, l’application n’est pas accessible de l’extérieur.',
+  manageDomains: 'Gérer les domaines →',
+  noDomains: 'Aucun. Sans domaine, l’application n’est pas accessible de l’extérieur.',
 
   deployStatus: {
     queued: 'en attente',
@@ -419,7 +419,7 @@ export const fr: typeof en = {
   groupsHint: 'Identifiants ou noms de groupes, séparés par des virgules. Pour utiliser un socket Docker monté, ajoutez l’identifiant qu’affiche stat -c %g /var/run/docker.sock sur le serveur.',
   appliesNextDeploy:
     'La source, le port et les limites s’appliquent au prochain déploiement. Le conteneur en cours d’exécution n’est pas modifié.',
-  saveSettings: 'Enregistrer les paramètres',
+  saveSettings: 'Enregistrer',
   saveAndRedeploy: 'Enregistrer et redéployer',
   saveAndDeploy: 'Enregistrer et déployer',
   deleteApp: 'Supprimer l’application',
@@ -499,7 +499,7 @@ export const ar: typeof en = {
     logs: 'السجلات',
     metrics: 'المقاييس',
     environment: 'البيئة',
-    routing: 'التوجيه',
+    routing: 'النطاقات',
     settings: 'الإعدادات',
   },
   settingsSections: {
@@ -557,8 +557,8 @@ export const ar: typeof en = {
   container: 'الحاوية',
   runningVersion: 'النسخة العاملة',
   deployedAgo: (version, ago) => `⁦${version}⁩ · نُشرت ${ago}`,
-  manageDomains: 'إدارة المسارات ←',
-  noDomains: 'لا يوجد. بدون مسار لا يمكن الوصول إلى التطبيق من الخارج.',
+  manageDomains: 'إدارة النطاقات ←',
+  noDomains: 'لا يوجد. بدون نطاق لا يمكن الوصول إلى التطبيق من الخارج.',
 
   deployStatus: {
     queued: 'في الانتظار',
@@ -632,7 +632,7 @@ export const ar: typeof en = {
   groups: 'مجموعات إضافية',
   groupsHint: 'معرّفات المجموعات أو أسماؤها، مفصولة بفواصل. لاستخدام مقبس Docker موصول، أضف المعرّف الذي يعرضه الأمر stat -c %g /var/run/docker.sock على الخادم.',
   appliesNextDeploy: 'يُطبَّق المصدر والمنفذ والحدود مع النشر التالي. لا تتأثر الحاوية العاملة.',
-  saveSettings: 'حفظ الإعدادات',
+  saveSettings: 'حفظ',
   saveAndRedeploy: 'حفظ وإعادة النشر',
   saveAndDeploy: 'حفظ ونشر',
   deleteApp: 'حذف التطبيق',
@@ -712,7 +712,7 @@ export const es: typeof en = {
     logs: 'Registros',
     metrics: 'Métricas',
     environment: 'Entorno',
-    routing: 'Enrutamiento',
+    routing: 'Dominios',
     settings: 'Ajustes',
   },
   settingsSections: {
@@ -770,8 +770,8 @@ export const es: typeof en = {
   container: 'Contenedor',
   runningVersion: 'Versión en ejecución',
   deployedAgo: (version, ago) => `${version} · desplegada ${ago}`,
-  manageDomains: 'Gestionar rutas →',
-  noDomains: 'Ninguna. Sin una ruta, la aplicación no es accesible desde fuera.',
+  manageDomains: 'Gestionar dominios →',
+  noDomains: 'Ninguno. Sin un dominio, la aplicación no es accesible desde fuera.',
 
   deployStatus: {
     queued: 'en cola',
@@ -846,7 +846,7 @@ export const es: typeof en = {
   groupsHint: 'ID o nombres de grupos, separados por comas. Para usar un socket de Docker montado, añade el ID que muestra stat -c %g /var/run/docker.sock en el servidor.',
   appliesNextDeploy:
     'El origen, el puerto y los límites se aplican en el próximo despliegue. El contenedor en ejecución no se toca.',
-  saveSettings: 'Guardar ajustes',
+  saveSettings: 'Guardar',
   saveAndRedeploy: 'Guardar y volver a desplegar',
   saveAndDeploy: 'Guardar y desplegar',
   deleteApp: 'Eliminar aplicación',

@@ -27,6 +27,7 @@ type BackupObject = { key: string; name: string; size: number; last_modified: st
 type RestoreInfo = { name: string; created_at: string; panel_version: string; schema_version: number; restarting: boolean }
 
 const settingsKey = ['settings', 'panel-backup'] as const
+export const panelBackupQuery = { queryKey: settingsKey, queryFn: () => api<PanelBackup>('/settings/panel-backup') }
 const toastId = 'panel-backup'
 const restoreToastId = 'panel-restore'
 const restoredKey = 'panel-restored' // session storage: the backup a restore reloaded the page for
@@ -42,8 +43,7 @@ export function PanelBackupSettings() {
   const started = useRef<string | null>(null)
   const [waiting, setWaiting] = useState(false)
   const settings = useQuery({
-    queryKey: settingsKey,
-    queryFn: () => api<PanelBackup>('/settings/panel-backup'),
+    ...panelBackupQuery,
     refetchInterval: waiting ? poll(2000) : false,
   })
   const storage = useQuery(s3ConnectionsQuery)
@@ -100,7 +100,7 @@ export function PanelBackupSettings() {
   return (
     <>
       <Panel
-        title={tb.panelTitle}
+        title={t.common.settings}
         actions={data && (
           <div className="flex flex-wrap gap-2">
             {data.configured && (

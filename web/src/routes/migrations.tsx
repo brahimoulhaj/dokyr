@@ -25,7 +25,7 @@ export function MigrationsPage() {
   const [editing, setEditing] = useState(!target)
   return (
     <div className="space-y-6">
-      <PageHeader title={t.title} subtitle={t.subtitle}
+      <PageHeader title={t.pageTitle} subtitle={t.subtitle}
         actions={target && !editing && <Button variant="ghost" onClick={() => setEditing(true)}>{t.change}</Button>} />
       {(editing || !target) && <Connect initial={target} onConnect={(v) => { keepDokploy(userId, v); setTarget(v); setEditing(false) }} />}
       {target && !editing && <Services target={target} />}

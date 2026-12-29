@@ -90,7 +90,7 @@ func (s *Server) handleConnectDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.store.GetDBInstance(r.Context(), in.InstanceID)
 	if err != nil {
-		invalid(w, "choose a database instance of this app's project")
+		invalid(w, "choose a database server of this app's project")
 		return
 	}
 	// As the app will be once deployed: that is when the variables are read.
@@ -191,7 +191,7 @@ func (s *Server) connectAs(w http.ResponseWriter, r *http.Request, d store.DBIns
 	})
 	u := slices.IndexFunc(catalog.Users, func(v store.DatabaseUser) bool { return v.ID == userID || userID == "" && v.Initial })
 	if db < 0 || u < 0 {
-		writeError(w, http.StatusNotFound, "not_found", "database or user not found in this instance")
+		writeError(w, http.StatusNotFound, "not_found", "database or user not found on this database server")
 		return "", "", false
 	}
 	name, user = catalog.Databases[db].Name, catalog.Users[u].Name

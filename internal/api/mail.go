@@ -220,7 +220,7 @@ func (s *Server) handlePutMailServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if taken || in.Hostname == panelDomain || in.Hostname == s.registryDomain(ctx) || in.Hostname == obs.Domain {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is already used by the panel or an app")
+			writeError(w, http.StatusConflict, "conflict", "this domain is already used by the panel or an app")
 			return
 		}
 	}

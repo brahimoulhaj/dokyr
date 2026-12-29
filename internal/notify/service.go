@@ -181,7 +181,7 @@ func (s *Service) message(ctx context.Context, event string, e store.Event) Mess
 		m.Text = e.TargetName + " crashed and was restarted."
 	case "backup.failed":
 		m.Title, m.Level = "Backup failed: "+e.TargetName, "error"
-		m.Text = "A backup of the database instance " + e.TargetName + " failed."
+		m.Text = "A backup of the database server " + e.TargetName + " failed."
 		if e.TargetType == "panel" {
 			m.Text = "The panel's own backup (its database and key) failed."
 		}

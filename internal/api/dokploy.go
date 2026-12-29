@@ -363,7 +363,7 @@ func (s *Server) otherTeamsHost(ctx context.Context, host string) string {
 	case err != nil:
 		return "could not check who uses this hostname"
 	}
-	return "another team uses this hostname"
+	return "another team uses this domain"
 }
 
 func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (status, msg string) {

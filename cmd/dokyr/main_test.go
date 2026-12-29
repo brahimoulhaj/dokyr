@@ -190,7 +190,7 @@ func fakePanel(t *testing.T, challenge *string, revoked *[]string, created *[]ma
 		*created = append(*created, in)
 		if in["name"] == "main" {
 			w.WriteHeader(http.StatusConflict)
-			_, _ = io.WriteString(w, `{"error":{"code":"conflict","message":"a database instance with this name already exists in the project"}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"conflict","message":"a database server with this name already exists in the project"}}`)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -234,7 +234,7 @@ func fakePanel(t *testing.T, challenge *string, revoked *[]string, created *[]ma
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if in.Name != "main" {
 			w.WriteHeader(http.StatusUnprocessableEntity)
-			_, _ = io.WriteString(w, `{"error":{"code":"invalid","message":"confirm deletion with the instance name"}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid","message":"confirm with the name of the database server"}}`)
 			return
 		}
 		*deleted = append(*deleted, "delete "+r.PathValue("id"))

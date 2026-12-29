@@ -370,7 +370,7 @@ func TestDokployImportOtherTeamsHostname(t *testing.T) {
 	p["applications"].([]map[string]any)[0]["redirects"] = []map[string]any{{"regex": `^https?://old.example.test/(.*)`, "replacement": "https://mine.example.test/${1}", "permanent": true}}
 	out := b.must(200, "POST", "/api/projects/"+bpid+"/import/dokploy", map[string]any{"snapshot": dokploySnapshot(p), "routes": true})
 	notes := fmt.Sprint(out["notes"])
-	if strings.Count(notes, "another team uses this hostname") != 2 || strings.Contains(notes, "routed to") || strings.Contains(notes, "secret.example.test") {
+	if strings.Count(notes, "another team uses this domain") != 2 || strings.Contains(notes, "routed to") || strings.Contains(notes, "secret.example.test") {
 		t.Errorf("notes = %s", notes)
 	}
 	routes, err := e.srv.store.HostRoutes(context.Background(), "victim.example.test")

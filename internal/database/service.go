@@ -394,7 +394,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		}
 	}
 	if err := host.EnsureNetwork(ctx); err != nil {
-		return errors.New("Docker network is unavailable; start the instance to retry")
+		return errors.New("Docker network is unavailable; start the database server to retry")
 	}
 	projectNetwork, err := s.st.WorkloadNetwork(ctx, d.ProjectID, d.ID, d.VPC)
 	if err != nil {
@@ -422,15 +422,15 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		}
 		spec.CPUs, spec.MemoryMB, spec.Restart = d.CPULimit, d.MemoryMB, executor.RestartUnlessStopped
 		if err := host.PullImage(ctx, spec.Image, nil, nil); err != nil {
-			return errors.New("the database image could not be downloaded; start the instance to retry")
+			return errors.New("the database image could not be downloaded; start the database server to retry")
 		}
 		cid, err := host.CreateContainer(ctx, spec)
 		if err != nil {
-			return errors.New("the database container could not be created; start the instance to retry")
+			return errors.New("the database container could not be created; start the database server to retry")
 		}
 		c.ID = cid
 	} else if err != nil {
-		return errors.New("Docker is unavailable; start the instance to retry")
+		return errors.New("Docker is unavailable; start the database server to retry")
 	} else if c.Kind != executor.KindDatabase || c.ResourceID != id {
 		return errors.New("the database container name belongs to another workload")
 	}
@@ -465,7 +465,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 		}
 	}
 	if err := driver.Initialize(ready, host, c.ID, d, creds); err != nil {
-		return errors.New("database user initialization failed; start the instance to retry")
+		return errors.New("database user initialization failed; start the database server to retry")
 	}
 	if err := s.st.SetDBInstanceState(ctx, id, store.StateRunning, "running", problem); err != nil {
 		return errors.New("database state could not be saved")
@@ -485,9 +485,9 @@ func (s *Service) Recover(ctx context.Context) error {
 		if op.Action == "create" && op.Status == "running" {
 			// A restore into a new instance never replays over partially loaded data.
 			if p, err := s.st.DBOperationPayload(ctx, op.ID); err == nil && p["phase"] != "" {
-				reason := "Restore was interrupted. This instance may contain partial data; delete it and restore the backup again."
+				reason := "Restore was interrupted. This database server may contain partial data; delete it and restore the backup again."
 				if p["phase"] == "copying" {
-					reason = "The copy was interrupted. The source is unchanged; delete this instance and copy again."
+					reason = "The copy was interrupted. The source is unchanged; delete this database server and copy again."
 				}
 				if err := s.st.FinishDBOperation(ctx, op.ID, reason); err != nil {
 					return err

@@ -2,6 +2,7 @@
 
 export const en = {
   title: 'Migrations',
+  pageTitle: 'Import from Dokploy',
   subtitle: 'Bring services over from Dokploy on this server, one at a time or several together.',
   connect: 'Connect to Dokploy',
   project: 'Import into project',
@@ -51,7 +52,7 @@ export const en = {
   bulkFailed: (failed: number, n: number) => `${failed} of ${n} could not be imported`,
   domains: 'Add domains',
   domainsConfirm: (name: string) => `Add the domains of ${name}?`,
-  domainsMessage: (hosts: string) => `${hosts} will be routed to this app. Do it at the switch, once Dokploy’s Traefik is stopped and Dokyr has ports 80 and 443; certificates cannot be issued before.`,
+  domainsMessage: (hosts: string) => `${hosts} will point to this app. Do it at the switch, once Dokploy’s Traefik is stopped and Dokyr has ports 80 and 443; certificates cannot be issued before.`,
   domainsAdding: 'Adding domains…',
   domainsDone: (n: number) => (n === 1 ? '1 domain in place' : `${n} domains in place`),
   domainsFailed: 'Could not add the domains',
@@ -71,6 +72,7 @@ export const en = {
 
 export const fr: typeof en = {
   title: 'Migrations',
+  pageTitle: 'Importer depuis Dokploy',
   subtitle: 'Reprenez les services de Dokploy sur ce serveur, un par un ou plusieurs à la fois.',
   connect: 'Se connecter à Dokploy',
   project: 'Importer dans le projet',
@@ -140,6 +142,7 @@ export const fr: typeof en = {
 
 export const ar: typeof en = {
   title: 'الترحيل',
+  pageTitle: 'الاستيراد من Dokploy',
   subtitle: 'انقل الخدمات من Dokploy على هذا الخادم، واحدة تلو الأخرى أو عدة معًا.',
   connect: 'الاتصال بـ Dokploy',
   project: 'الاستيراد إلى المشروع',
@@ -209,6 +212,7 @@ export const ar: typeof en = {
 
 export const es: typeof en = {
   title: 'Migraciones',
+  pageTitle: 'Importar desde Dokploy',
   subtitle: 'Trae los servicios de Dokploy en este servidor, uno por uno o varios a la vez.',
   connect: 'Conectar con Dokploy',
   project: 'Importar en el proyecto',

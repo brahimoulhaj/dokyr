@@ -30,6 +30,7 @@ import * as builtinRegistry from './builtinRegistry'
 import * as deployHook from './deployHook'
 import * as healthCheck from './healthCheck'
 import * as onboarding from './onboarding'
+import * as setupList from './setupList'
 import * as terminal from './terminal'
 import * as metrics from './metrics'
 import * as servers from './servers'
@@ -101,6 +102,7 @@ const pick = (l: Code) => ({
   deployHook: deployHook[l] as typeof deployHook.en,
   healthCheck: healthCheck[l] as typeof healthCheck.en,
   onboarding: onboarding[l] as typeof onboarding.en,
+  setupList: setupList[l] as typeof setupList.en,
 })
 
 export type Messages = ReturnType<typeof pick>

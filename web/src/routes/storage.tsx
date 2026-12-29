@@ -61,7 +61,7 @@ export function StoragePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={<>{ts.title} <Badge tone="warn">{ts.experimental}</Badge></>}
+        title={<>{ts.pageTitle} <Badge tone="warn">{ts.experimental}</Badge></>}
         subtitle={ts.intro}
         actions={data && can.admin && (data.enabled ? (
           <div className="flex flex-wrap gap-2">

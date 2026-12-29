@@ -19,6 +19,7 @@ const (
 	SettingPanelRetired = "panel_domains_retired" // JSON list of hostnames the panel used to be served on
 	SettingPanelTLS     = "panel_domain_tls"      // TLS mode of the panel domain: TLSAuto (default) or TLSHTTPOnly
 	SettingOnboarded    = "onboarded_at"          // when the owner finished or skipped the onboarding steps
+	SettingSetupList    = "setup_checklist"       // "true": the Overview shows what is left to set up
 	SettingUpdateAuto   = "update_auto"           // "true": apply panel updates on their own
 	SettingUpdateSeen   = "update_seen"           // finished_at of the last update result recorded as an event
 	SettingBuildCPUs    = "build_cpus"            // CPU cap shared by Git builds; "0" = none; absent = the environment's default

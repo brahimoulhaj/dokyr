@@ -53,7 +53,7 @@ func (s *Server) handleCreateRedirect(w http.ResponseWriter, r *http.Request) {
 	host, _ := splitAddress(in.Hostname)
 	target, _ := splitAddress(in.Target)
 	if proxy.ValidHost(host) != nil || proxy.IsWildcard(host) {
-		invalid(w, "hostname must be a name like www.example.com (no wildcard, no port)")
+		invalid(w, "the domain must be a name like www.example.com (no wildcard, no port)")
 		return
 	}
 	if proxy.ValidHost(target) != nil || proxy.IsWildcard(target) {
@@ -61,7 +61,7 @@ func (s *Server) handleCreateRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if host == target {
-		invalid(w, "a hostname cannot redirect to itself")
+		invalid(w, "a domain cannot redirect to itself")
 		return
 	}
 	if s.hostReserved(w, r, host) {
@@ -79,7 +79,7 @@ func (s *Server) handleCreateRedirect(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "check hostname", err)
 		return
 	} else if taken {
-		writeError(w, http.StatusConflict, "conflict", "this hostname already has routes or a redirect")
+		writeError(w, http.StatusConflict, "conflict", "this domain already has an app or a redirect")
 		return
 	}
 	if _, err := s.store.HostRedirect(r.Context(), target); err == nil {
@@ -90,7 +90,7 @@ func (s *Server) handleCreateRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rd, err := s.store.CreateRedirect(r.Context(), host, target, in.TLSMode)
-	if s.storeError(w, "create redirect", err, "this hostname already has routes or a redirect") {
+	if s.storeError(w, "create redirect", err, "this domain already has an app or a redirect") {
 		return
 	}
 	s.audit(r, "redirect.add", "redirect", rd.ID, rd.Hostname, rd.Target)

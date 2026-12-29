@@ -227,7 +227,7 @@ func (s *Service) client(ctx context.Context) (*minio.Client, error) {
 }
 
 // ErrOff: the built-in storage is not enabled.
-var ErrOff = errors.New("built-in storage is off")
+var ErrOff = errors.New("object storage is off")
 
 // EnsureConnection makes the default bucket and an S3 connection to it once the storage
 // answers, so it shows up wherever a storage connection can be picked. A connection
@@ -380,7 +380,7 @@ func (s *Service) DeleteBucket(ctx context.Context, name string) error {
 	}
 	for _, c := range conns {
 		if c.Bucket == name && c.Endpoint == s.Endpoint() {
-			return fmt.Errorf("%w: the storage connection %q uses it", store.ErrConflict, c.Name)
+			return fmt.Errorf("%w: the S3 connection %q uses it", store.ErrConflict, c.Name)
 		}
 	}
 	keys, err := s.opts.Store.ListS3AccessKeys(ctx, name)

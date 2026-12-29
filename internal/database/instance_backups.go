@@ -201,7 +201,7 @@ func (s *Service) RestoreInstance(ctx context.Context, sourceID, backupID string
 		return store.DBInstance{}, store.DBOperation{}, e
 	}
 	if b.Scope != "instance" || !b.Ready || b.Status != "succeeded" {
-		return store.DBInstance{}, store.DBOperation{}, fmt.Errorf("%w: select a completed whole-instance backup", ErrInvalid)
+		return store.DBInstance{}, store.DBOperation{}, fmt.Errorf("%w: select a completed backup of all databases", ErrInvalid)
 	}
 	objects, e := s.backupObjects(ctx, b.S3ConnectionID)
 	if e != nil {
@@ -255,7 +255,7 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 		return errors.New("Restore failed: " + strings.ToLower(e.Error()[:1]) + e.Error()[1:])
 	}
 	if m.Engine != d.Engine || m.Version != d.Version || m.DatabaseName != d.DatabaseName || m.Username != d.Username {
-		return errors.New("Restore failed: the backup does not match this instance")
+		return errors.New("Restore failed: the backup does not match this database server")
 	}
 	credentials, e := s.st.DBInstanceCredentials(ctx, d.ID)
 	if e != nil {
@@ -340,7 +340,7 @@ func (s *Service) restoreInstance(ctx context.Context, d store.DBInstance, p map
 		e = s.loadSpool(ctx, d, credentials, db.Name, spool)
 		spool.Close()
 		if e != nil {
-			return fmt.Errorf("Restore failed while loading database %s; delete this instance and restore again", db.Name)
+			return fmt.Errorf("Restore failed while loading database %s; delete this database server and restore again", db.Name)
 		}
 	}
 	catalog, e := s.Catalog(ctx, d.ID)

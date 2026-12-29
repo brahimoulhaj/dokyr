@@ -245,7 +245,7 @@ func (s *Server) scopeBody(w http.ResponseWriter, r *http.Request) bool {
 			return s.outOfScope(w, err)
 		}
 		if org != store.OrgFrom(r.Context()) {
-			writeError(w, http.StatusConflict, "host_taken", "another team uses this hostname")
+			writeError(w, http.StatusConflict, "host_taken", "another team uses this domain")
 			return false
 		}
 	}

@@ -50,8 +50,8 @@ func TestMailHostnameIsReserved(t *testing.T) {
 			t.Errorf("%s %v = %d %v", path, body, code, got)
 		}
 	}
-	conflict("/api/registry/settings", map[string]any{"enabled": true, "domain": host}, "mail server's domain")
-	conflict("/api/object-store", map[string]any{"enabled": true, "domain": host}, "mail server's domain")
+	conflict("/api/registry/settings", map[string]any{"enabled": true, "domain": host}, "the mail server uses this domain")
+	conflict("/api/object-store", map[string]any{"enabled": true, "domain": host}, "the mail server uses this domain")
 	set(store.MailServerSettings{})
 	if err := e.srv.store.SetRegistrySettings(ctx, store.RegistrySettings{Enabled: true, Domain: "registry.panel.test"}); err != nil {
 		t.Fatal(err)
@@ -82,8 +82,8 @@ func TestDokployRedirectReservedHosts(t *testing.T) {
 	r := httptest.NewRequest("POST", "/", nil)
 	r = r.WithContext(context.WithValue(store.WithOrg(ctx, store.DefaultOrgID), userKey, u[0]))
 	for host, want := range map[string]string{
-		"panel.panel.test": "this hostname is the panel's own domain",
-		"mail.panel.test":  "this hostname is the mail server's domain",
+		"panel.panel.test": "the panel itself uses this domain",
+		"mail.panel.test":  "the mail server uses this domain",
 	} {
 		if status, msg := e.srv.dokployRedirect(r, dokploy.HostRedirect{Hostname: host, Target: "example.com"}); status != "skipped" || msg != want {
 			t.Errorf("%s: %q %q", host, status, msg)

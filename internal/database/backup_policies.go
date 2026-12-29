@@ -90,7 +90,7 @@ func (s *Service) SaveBackupPolicy(ctx context.Context, p store.BackupPolicy) (s
 		p.Scope = "database"
 	}
 	if p.Scope != "database" && p.Scope != "instance" {
-		return p, fmt.Errorf("%w: choose a database or the whole instance", ErrInvalid)
+		return p, fmt.Errorf("%w: choose one database or all databases of the server", ErrInvalid)
 	}
 	if !s.acquire(p.InstanceID) {
 		return p, ErrBusy

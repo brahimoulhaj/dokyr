@@ -1,9 +1,9 @@
-// Texts of AI agents (MCP): the section under API tokens and the page that approves an
+// Texts of AI access (MCP): the section under API tokens and the page that approves an
 // application signing in with OAuth.
 
 export const en = {
   // API tokens page
-  title: 'AI agents (MCP)',
+  title: 'AI access',
   intro:
     'Connect Claude, ChatGPT, Cursor, VS Code or any MCP client to this panel. An agent acts as you, with your role: it can do what you can do with an API token, no more.',
   serverUrl: 'Server URL',
@@ -52,7 +52,7 @@ export const en = {
 }
 
 export const fr: typeof en = {
-  title: 'Agents IA (MCP)',
+  title: 'Accès pour l’IA',
   intro:
     "Connectez Claude, ChatGPT, Cursor, VS Code ou tout client MCP à ce panneau. Un agent agit en votre nom, avec votre rôle : il peut faire ce que vous pouvez faire avec un jeton d'API, pas plus.",
   serverUrl: 'URL du serveur',
@@ -100,7 +100,7 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
-  title: 'وكلاء الذكاء الاصطناعي (MCP)',
+  title: 'وصول الذكاء الاصطناعي',
   intro:
     'اربط Claude أو ChatGPT أو Cursor أو VS Code أو أي عميل MCP بهذه اللوحة. يتصرف الوكيل باسمك وبدورك: يمكنه فعل ما يمكنك فعله برمز API، لا أكثر.',
   serverUrl: 'عنوان الخادم',
@@ -148,7 +148,7 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
-  title: 'Agentes de IA (MCP)',
+  title: 'Acceso para la IA',
   intro:
     'Conecta Claude, ChatGPT, Cursor, VS Code o cualquier cliente MCP a este panel. Un agente actúa en tu nombre, con tu rol: puede hacer lo que tú puedes hacer con un token de API, nada más.',
   serverUrl: 'URL del servidor',

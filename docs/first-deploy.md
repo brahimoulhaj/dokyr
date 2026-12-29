@@ -11,17 +11,18 @@ panel is installed ([Install and update](install.md)) and the owner account exis
   the panel stays on `http://<server-ip>`: fine to look around, but sign-in travels in
   clear text and passkeys need HTTPS ([Sign-in methods](sign-in.md)).
 - **DNS for the app.** An `A` record (and `AAAA` if the server has IPv6) for the app's
-  hostname pointing at the server. The certificate is requested when the hostname is first
+  domain pointing at the server. The certificate is requested when the domain is first
   used, so the record has to resolve by then.
-- **Ports 80 and 443** open to the internet: Let's Encrypt checks the hostname through them.
+- **Ports 80 and 443** open to the internet: Let's Encrypt checks the domain through them.
 
-The onboarding stepper shown after setup (also under Settings) walks through the panel
-domain, storage, a registry and notifications. All of them can be skipped and done later.
+After the owner account is created, the panel asks for its domain, which can be skipped, and
+then for the first app. What is left (the panel backup, notifications, a registry) is a
+checklist on the Overview. **Dismiss** hides it, and **Settings → Setup checklist** shows it again.
 
 ## 1. Create a project
 
 Projects → **Create a project**. A project is a folder for related apps: it holds their
-routes, shared variables and databases.
+domains, shared variables and databases.
 
 The apps and databases of a project reach each other privately, and other projects do not.
 To connect services of different projects, or to keep one apart, open **Network** in its form.
@@ -32,7 +33,7 @@ See [Project boundaries](architecture.md#project-boundaries).
 In the project, add an app and pick its source. An image or a repository is all it needs: the
 name follows from it, and the rest is under **Advanced**, where the defaults suit most apps.
 
-- **Address** (optional): the hostname the app answers on, when you know it already.
+- **Domain** (optional): the domain the app answers on, when you know it already.
 - **Container port** (under Advanced): the port the app listens on inside its container. Left
   empty, the first deployment reads it from the image (`EXPOSE`): the only TCP port besides 22
   and 443, or 80 when that is one of several. When the image does not say, the panel tries 80 and
@@ -101,28 +102,28 @@ says why.
 
 Settings changed afterwards are flagged as **Changes not deployed** until the next deploy.
 
-## 5. Give it an address
+## 5. Give it a domain
 
-The panel routes traffic; DNS stays with your DNS provider. Point the record of the
-hostname at the server, then tell the panel which app answers on it:
+The panel sends visitors to the app; DNS stays with your DNS provider. Point the record of the
+domain at the server, then tell the panel which app answers on it:
 
-1. On the app, **Routing** → **Add route**.
-2. Type the address: `example.com` for the whole hostname, `example.com/api` for one path
-   of it, `*.example.com` for every other name under `example.com`. There is nothing to add
-   first: the hostname is part of the route.
-3. Save. The card of the hostname shows whether its DNS record points at this server.
+1. On the app, **Domains** → **Add domain**.
+2. Type it: `example.com` for the whole domain, `example.com/api` for one path
+   of it, `*.example.com` for every other name under `example.com`. There is nothing to
+   prepare in the panel first.
+3. Save. The card of the domain shows whether its DNS record points at this server.
 
 The longest matching path wins, so `/` can go to a frontend and `/api` to a backend, in
-the same project or not. **Routing** in the main menu lists every route of the panel.
+the same project or not. **Domains** in the main menu lists every domain of the panel.
 
 The certificate is issued on the first request; plain HTTP is redirected to HTTPS. Behind
-a CDN that terminates TLS itself, switch the hostname to **HTTP only** from its Actions.
+a CDN that terminates TLS itself, switch the domain to **HTTP only** from its Actions.
 
 To send `www.example.com` to `example.com` (or an old name to a new one), add a
-**redirect** on the Routing page: a hostname that serves nothing itself and answers every
+**redirect** on the domain's page, under Domains: a domain that serves nothing itself and answers every
 request with a permanent redirect (308) to `https://<target>`, path and query kept. Point
-its DNS record at this server too; it gets its own certificate. A hostname is either
-routed or redirected, never both, and a redirect cannot point at another redirect.
+its DNS record at this server too; it gets its own certificate. A domain has either
+apps or a redirect, never both, and a redirect cannot point at another redirect.
 
 ## 6. Keep it deployed
 
@@ -143,7 +144,7 @@ cause is a common one. **Details** holds the raw error, and **Open its log** the
 | Health check never passes | wrong container port, or the app listens on `127.0.0.1` instead of `0.0.0.0` |
 | Build is killed | over the build memory cap (Settings → Builds) |
 | Private image or repository refused | no registry or Git connection chosen for the app |
-| Hostname answers 404 | no route matches the path: the hostname has routes, but none for `/` |
+| The domain answers 404 | no app matches the path: the domain has some, but none on `/` |
 | Certificate error in the browser | the DNS record does not point at the server yet, or port 80/443 is closed |
 
 The app's **Logs** tab shows the running container's output; a container that keeps

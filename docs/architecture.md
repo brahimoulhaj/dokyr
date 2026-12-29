@@ -29,7 +29,7 @@ from Caddy to the workload. The panel configures that path during deployment.
 
 ## Choose a runtime
 
-Check **Overview → Docker** first. Docker's own Swarm status alone cannot tell
+Open **Server** on the Overview and check **Docker** first. Docker's own Swarm status alone cannot tell
 you which runtime Dokyr uses. These are the default network names.
 
 | Mode | Infrastructure and shared network | What happens on deploy |
@@ -149,7 +149,7 @@ Adding replicas does not copy disks, databases or SQLite.
 
 For a site with a frontend, API and database, point the DNS A record for
 `shop.example.com` at the manager's public IPv4. Add AAAA only if IPv6 reaches
-the same proxy. Allow inbound TCP 80 and 443. In each app's **Routing → Add route**,
+the same proxy. Allow inbound TCP 80 and 443. In each app's **Domains → Add domain**,
 save the appropriate hostname and path.
 
 ![Caddy routes the site root to the frontend and /api to the backend. Only the backend connects to the database in this example.](diagrams/routing.svg)
@@ -275,7 +275,7 @@ isolate privileged operators. See [Security](security.md) and [Users and roles](
 | --- | --- |
 | VM does not join | Check the manager's advertised address and firewall. For WireGuard, inspect the latest handshake with `sudo wg show dokyr-wg` on the VM. |
 | Worker is ready but deployment stalls | Inspect service tasks for registry errors, architecture mismatch or placement constraints. Check overlay connectivity and the app's listening port. |
-| Site fails after adding a route | Verify DNS, the matching path and certificate reachability. For upstream errors check that the process listens on the configured container port on all interfaces. |
+| Site fails after adding a domain | Verify DNS, the matching path and certificate reachability. For upstream errors check that the process listens on the configured container port on all interfaces. |
 | Worker maintenance | Pause blocks new assignments. Drain also removes existing Swarm tasks. Move pinned workloads first. Activate after maintenance. Removing a node requires [separate WireGuard revocation](install.md#automatic-private-networking-with-wireguard). |
 | Manager outage | Existing worker tasks may continue, but public routing through Caddy, the panel and scheduling depend on the manager. Keep [off-host backups](backups.md) and a [recovery plan](recovery.md). Back up WireGuard configuration separately. |
 

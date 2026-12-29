@@ -84,7 +84,7 @@ func (s *Service) Manage(ctx context.Context, id, action string, input map[strin
 		return store.DBOperation{}, err
 	}
 	if d.Status != "running" || d.DesiredState != store.StateRunning || s.Runtime(ctx, id) != "running" {
-		return store.DBOperation{}, fmt.Errorf("%w: start the instance before managing databases or users", ErrInvalid)
+		return store.DBOperation{}, fmt.Errorf("%w: start the database server before managing databases or users", ErrInvalid)
 	}
 	catalog, err := s.Catalog(ctx, id)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *Service) Manage(ctx context.Context, id, action string, input map[strin
 		}
 		// ${db.<name>.URL} references and the initial user point at this database.
 		if db.Name == d.DatabaseName {
-			return store.DBOperation{}, fmt.Errorf("%w: the initial database is used by app references and cannot be deleted; delete the instance instead", ErrInvalid)
+			return store.DBOperation{}, fmt.Errorf("%w: the initial database is used by app references and cannot be deleted; remove the whole database server instead", ErrInvalid)
 		}
 		payload["name"], detail = db.Name, db.Name
 	case "user_delete", "password_rotate":
@@ -236,7 +236,7 @@ func databaseOwner(d store.DBInstance, catalog store.DatabaseCatalog, input, pay
 func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) error {
 	d, err := s.st.GetDBInstance(ctx, op.InstanceID)
 	if err != nil {
-		return errors.New("the database instance no longer exists")
+		return errors.New("the database server no longer exists")
 	}
 	c, err := s.st.DBInstanceCredentials(ctx, d.ID)
 	if err != nil {
@@ -290,7 +290,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		return s.createUser(ctx, d, c, host, catalog, op.ID, p["name"], p["password"])
 	case "grant_update":
 		if err := run(p["database"], grantSQL(d, p, catalog)); err != nil {
-			return errors.New("Permission update failed. Check the instance; a PostgreSQL user owning objects cannot be downgraded until ownership is transferred")
+			return errors.New("Permission update failed. Check the database server; a PostgreSQL user owning objects cannot be downgraded until ownership is transferred")
 		}
 		err = s.st.SetDatabaseGrant(ctx, p["user_id"], p["database_id"], p["access"])
 	case "database_delete":
@@ -300,7 +300,7 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 			sql = "DROP DATABASE IF EXISTS " + sqlIdentifier(d.Engine, p["name"]) + ";\n"
 		}
 		if err := run("postgres", sql); err != nil {
-			return errors.New("Database deletion failed; check the instance and retry")
+			return errors.New("Database deletion failed; check the database server and retry")
 		}
 		err = s.st.RemoveManagedDatabase(ctx, d.ID, p["name"])
 	case "user_delete":
@@ -319,10 +319,10 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 				}
 			}
 			if err := run("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename="+sqlLiteral(p["name"])+";\nDROP ROLE IF EXISTS "+role+";\n"); err != nil {
-				return errors.New("User deletion failed; check the instance and retry")
+				return errors.New("User deletion failed; check the database server and retry")
 			}
 		} else if err := run("postgres", "DROP USER IF EXISTS "+mariaAccount(p["name"])+";\n"); err != nil {
-			return errors.New("User deletion failed; check the instance and retry")
+			return errors.New("User deletion failed; check the database server and retry")
 		}
 		err = s.st.RemoveDatabaseUser(ctx, d.ID, p["name"])
 	case "password_rotate":

@@ -2,6 +2,9 @@
 
 Back to the [docs index](README.md).
 
+> **Not released yet.** This page is for people who work on Dokyr. To run a panel, use the
+> [server commands](cli.md) and the web app.
+
 The remote CLI manages a panel from your own machine. It only speaks the panel's HTTP API,
 as you, with your role. It is not the [server CLI](cli.md) (`setup-token`, `owner`,
 `update`, `restore`), which works on the data directory and runs on the server.

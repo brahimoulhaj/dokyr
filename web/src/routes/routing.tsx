@@ -68,7 +68,7 @@ export function DomainsPage() {
   const query = filter.trim().toLowerCase()
   const shown = [...groups.keys()].filter(h => h.includes(query) || groups.get(h)!.children.some(child => child.includes(query))).sort()
   return <div className="space-y-6">
-    <PageHeader title={t.routing.domains} subtitle="Manage routes, redirects and DNS records."
+    <PageHeader title={t.routing.domains} subtitle={t.routing.domainsIntro}
       actions={<Button onClick={() => setAdding(true)}><Plus weight="bold" aria-hidden />{t.routing.addDomain}</Button>} />
     <Sheet open={adding} onOpenChange={setAdding} title={t.routing.addDomain}>
       {adding && <DomainSetup onOpen={(hostname, dns) => {
@@ -84,7 +84,7 @@ export function DomainsPage() {
             <span dir="ltr" className="grow break-all">{host}</span>
             <span className="flex flex-wrap justify-end gap-2">
               {!!groups.get(host)!.children.length && <Badge tone="muted">{groups.get(host)!.children.length} subdomains</Badge>}
-              {!!groups.get(host)!.routes && <Badge tone="muted">{groups.get(host)!.routes} {t.routing.what}</Badge>}
+              {!!groups.get(host)!.routes && <Badge tone="muted">{t.routing.pathCount(groups.get(host)!.routes)}</Badge>}
               {[...groups.get(host)!.labels].filter(label => label === 'Mail' || label === 'PowerDNS').map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
             </span>
             <span className="text-accent">→</span>

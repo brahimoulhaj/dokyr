@@ -364,7 +364,7 @@ func TestOnboarding(t *testing.T) {
 		t.Fatalf("signed out = %d", code)
 	}
 	e.signIn()
-	if code, m := e.call("GET", "/api/onboarding", nil); code != 200 || m["completed"] != false {
+	if code, m := e.call("GET", "/api/onboarding", nil); code != 200 || m["completed"] != false || m["checklist"] != false {
 		t.Fatalf("fresh = %d %v", code, m)
 	}
 	for range 2 { // idempotent
@@ -372,8 +372,23 @@ func TestOnboarding(t *testing.T) {
 			t.Fatalf("complete = %d", code)
 		}
 	}
-	if code, m := e.call("GET", "/api/onboarding", nil); code != 200 || m["completed"] != true {
+	if code, m := e.call("GET", "/api/onboarding", nil); code != 200 || m["completed"] != true || m["checklist"] != true {
 		t.Fatalf("after complete = %d %v", code, m)
+	}
+	// Dismissed, it stays away, even when an old tab completes the first run again; Settings
+	// brings it back.
+	if code, _ := e.call("PUT", "/api/onboarding/checklist", map[string]any{"shown": false}); code != 204 {
+		t.Fatalf("dismiss = %d", code)
+	}
+	e.call("POST", "/api/onboarding/complete", nil)
+	if _, m := e.call("GET", "/api/onboarding", nil); m["checklist"] != false {
+		t.Fatalf("after dismissing = %v", m)
+	}
+	if code, _ := e.call("PUT", "/api/onboarding/checklist", map[string]any{"shown": true}); code != 204 {
+		t.Fatalf("reopen = %d", code)
+	}
+	if _, m := e.call("GET", "/api/onboarding", nil); m["checklist"] != true {
+		t.Fatalf("after reopening = %v", m)
 	}
 }
 

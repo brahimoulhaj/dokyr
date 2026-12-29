@@ -68,7 +68,7 @@ func (s *Service) copyRedis(ctx context.Context, host foreignHost, cid string, d
 		return errors.New("Copy failed: the dump could not be read back")
 	}
 	name := runtimeName(d)
-	failed := errors.New("Copy failed while loading the data; the source is unchanged. Delete this instance and copy again")
+	failed := errors.New("Copy failed while loading the data; the source is unchanged. Delete this database server and copy again")
 	if err := s.ex.Exec(ctx, name, redisCommand(password, "CONFIG", "SET", "appendonly", "no")); err != nil {
 		return failed
 	}
@@ -88,7 +88,7 @@ func (s *Service) copyRedis(ctx context.Context, host foreignHost, cid string, d
 		}
 		if redisInfo(out, "aof_enabled") == "1" && redisInfo(out, "aof_rewrite_in_progress") == "0" && redisInfo(out, "aof_rewrite_scheduled") == "0" {
 			if redisInfo(out, "aof_last_bgrewrite_status") != "ok" {
-				return errors.New("Copy failed: the data could not be written to disk; check the free disk space, delete this instance and copy again")
+				return errors.New("Copy failed: the data could not be written to disk; check the free disk space, delete this database server and copy again")
 			}
 			return nil
 		}

@@ -130,7 +130,7 @@ func (s *Service) SetPublicAccess(ctx context.Context, id string, port int, allo
 			return d, fmt.Errorf("%w: port %d is already used by another database", ErrInvalid, port)
 		}
 		if d.Status != "running" || d.DesiredState != store.StateRunning {
-			return d, fmt.Errorf("%w: start the instance before opening a public port", ErrInvalid)
+			return d, fmt.Errorf("%w: start the database server before opening a public port", ErrInvalid)
 		}
 		if err := s.ensureCertificate(ctx, d); err != nil {
 			return d, err

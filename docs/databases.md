@@ -1,13 +1,16 @@
-# Database instances (M4, first increment)
+# Databases
+
+A **database server** is one PostgreSQL, MySQL, MariaDB or Redis container with its own data volume.
+It holds one or more **databases**. The API calls it an instance (`instance_id`).
 
 Back to the [docs index](README.md).
 
-## Instances
+## Database servers
 
-Databases → New instance creates a PostgreSQL, MySQL, MariaDB or Redis instance in a project, with
+Databases → **New database server** creates one in a project, with
 an initial database and application user, separate generated administrator credentials,
 a persistent Docker volume, and optional CPU/memory caps. Credentials are encrypted with
-the panel key. Instances have no published host ports; applications on the same Docker
+the panel key. Database servers have no published host ports; applications on the same Docker
 network connect internally. PostgreSQL's application user is not a superuser; MySQL's and
 MariaDB's application user has privileges on its initial database only.
 
@@ -17,21 +20,21 @@ An app names a database in `${db.<name>.URL}`, so a name is used once:
 
 - in a project,
 - in a named network, whatever the projects,
-- among the instances of the team that are
+- among the database servers of the team that are
   [accessible from all projects](#access-from-all-projects).
 
-The panel refuses a second one wherever it could appear: when an instance is created, copied or
+The panel refuses a second one wherever it could appear: when a database server is created, copied or
 restored, renamed, moved to another project, put on a named network or opened to all projects. The same name
 in two projects is fine while no app sees both, for example a `main` for staging and one for
 production, each on the network of its project. Another team's names never count.
 
-**Settings → Name** renames an instance (`PATCH /api/databases/{id}` with `{"name":"cache"}`, or
+**Settings → Name** renames a database server (`PATCH /api/databases/{id}` with `{"name":"cache"}`, or
 `dokyr databases rename`). Its data, container, internal host and passwords do not change, and it
 keeps running. Give the apps that use `${db.<old name>.…}` the new reference before their next
 deployment, which fails otherwise.
 
 Instances that shared a name before the panel checked this keep running. A reference that could
-mean either fails the deployment, and the instance's **Connection** tab says so: rename one of
+mean either fails the deployment, and the database server's **Connection** tab says so: rename one of
 the two.
 
 ### pgvector
@@ -40,29 +43,29 @@ PostgreSQL 16, 17 and 18 are also offered **with pgvector** (versions `18-pgvect
 `17-pgvector` and `16-pgvector`, from the `pgvector/pgvector` image). The `vector` extension is
 created in the initial database and in every database added later, since only a superuser may
 create it. Everything else, backups included, works as for plain PostgreSQL. An existing
-instance does not change version: copy its data into a new one.
+database server does not change version: copy its data into a new one.
 
 ### MySQL
 
 MySQL 9.7 and 8.4, the two long-term lines, run without a binary log (there is no replica to
 feed, and with one the application user could not create triggers or functions) and without the
-performance schema, which alone takes 200 MB. Give an instance 256 MB or more. A user name has
+performance schema, which alone takes 200 MB. Give a database server 256 MB or more. A user name has
 at most 32 characters. The reference is `mysql://<user>:<password>@<host>:3306/<database>`.
 Accounts use `caching_sha2_password`: a client that connects without TLS must be allowed to
 fetch the server's public key (`allowPublicKeyRetrieval=true` in JDBC).
 
 ### Redis
 
-Redis 8 and 7 keep their data in the volume, in an append-only file. An instance has one
+Redis 8 and 7 keep their data in the volume, in an append-only file. A database server has one
 generated password, for the user `default`, and its reference is
 `redis://default:<password>@<host>:6379/0`. It has no databases or users to manage, and
 **backups, Adminer and a public port are not available for Redis**: back up its volume from
 the server if you need its data. Without a memory limit in Redis itself, one that outgrows
-the instance's memory cap is stopped by the system and started again.
+the database server's memory cap is stopped by the system and started again.
 
 ## Adminer
 
-**Open Adminer** on a running instance opens a new tab, automatically signed in as
+**Open Adminer** on a running database server opens a new tab, automatically signed in as
 its initial application user. Existing SQL grants apply; this is not a server root login.
 The panel starts one shared `adminer:5.5.1-standalone` gateway on first use and
 checks the browser's panel session on every request. Database passwords stay on
@@ -72,9 +75,9 @@ internal gateway key. API tokens cannot open Adminer.
 
 ## Backups and restore
 
-The instance **Backups** tab creates manual, per-database gzip SQL dumps in an
+The database server **Backups** tab creates manual, per-database gzip SQL dumps in an
 existing S3 connection and lists status, compressed size and failures. Restore
-creates a **new database in the same instance** and grants its initial application
+creates a **new database on the same database server** and grants its initial application
 user access; it never overwrites an existing database. PostgreSQL dumps omit
 ownership and ACLs; database users, passwords and their grants are not backed up.
 MySQL and MariaDB use a single-transaction dump (transactional tables should use InnoDB;
@@ -82,21 +85,21 @@ avoid schema changes during a backup). S3 connections with backup records cannot
 be removed. Daily and weekly backup schedules are configurable per database in the Backups
 tab, using an explicit UTC time and (for weekly schedules) day of week. Pause a
 schedule by clearing Enabled. Schedules survive panel restarts; one missed run is
-queued when the instance becomes available, then the next future slot is used.
-Busy or stopped instances keep their due slot for retry. The next slot and its
+queued when the database server becomes available, then the next future slot is used.
+Busy or stopped database servers keep their due slot for retry. The next slot and its
 backup job are saved atomically. A failed backup is shown on the policy and is
 retried at the next scheduled slot.
 
 ## Copying a database into Databases
 
-`POST /api/projects/{id}/import/dokploy/database` creates an instance and fills it from a
+`POST /api/projects/{id}/import/dokploy/database` creates a database server and fills it from a
 PostgreSQL, MySQL, MariaDB or Redis that Dokploy runs on the same server (admins, browser session only). It takes
 `url`, `api_key`, `insecure_tls`, the `source` a dry-run import returned, `name`, `version`,
-`database_name`, `username`, `cpu_limit` and `memory_mb`, and answers `202` with the instance
+`database_name`, `username`, `cpu_limit` and `memory_mb`, and answers `202` with the database server
 and its `create` operation. The source is dumped in full before anything loads, and the load
 is one transaction, so a failed copy leaves an empty database (MySQL and MariaDB have no such
 transaction: a failed load can leave some tables). An interrupted copy is not
-resumed: delete the instance and copy again. The source's password is removed from the
+resumed: delete the database server and copy again. The source's password is removed from the
 operation when the copy starts. See [Migrate from Dokploy](migrate-from-dokploy.md).
 
 An app that runs the official `postgres`, `pgvector/pgvector`, `mysql`, `mariadb` or `redis`
@@ -128,12 +131,12 @@ may leave a partial **new** database for inspection. Restore again under a new n
 
 ## Instances in projects
 
-Each project's **Databases** tab lists only its own instances, with engine/version,
-current status and panel-managed database names. Open an instance to manage its databases,
-users and permissions, or use **New instance** to create one in that project.
+Each project's **Databases** tab lists only its own database servers, with engine/version,
+current status and panel-managed database names. Open a database server to manage its databases,
+users and permissions, or use **New database server** to create one in that project.
 `GET /api/projects/{id}/databases` provides the same scoped list without credentials.
-Use **Settings → Project** to regroup an instance. A named or
-isolated network stays the same. An instance on the project network changes network
+Use **Settings → Project** to regroup a database server. A named or
+isolated network stays the same. A database server on the project network changes network
 with its project: stop it before moving it, and start it afterwards.
 Dokyr replaces the stopped container on the destination network and reuses
 its volume and credentials. Existing clients lose their connections. It cannot move to
@@ -145,7 +148,7 @@ Update app references before redeploying. The API returns HTTP 409 with
 
 ## Changing the network or runtime
 
-1. Verify a recent backup, then stop the instance. This disconnects clients.
+1. Verify a recent backup, then stop the database server. This disconnects clients.
 2. Open **Database → Settings → Network and runtime**. Select **Project network**,
    **Isolated** or a named network, or leave the current one unchanged.
 3. With Swarm enabled, the server owner can check **Swarm** for a database
@@ -161,40 +164,40 @@ standalone container, stop the service, uncheck Swarm, save and start it.
 
 ## Access from all projects
 
-An instance is reached only by the apps on its own network: those of its project by default, those
-of the same named network, or none when it is isolated. To keep the databases of several projects in one instance, turn on **Settings →
+A database server is reached only by the apps on its own network: those of its project by default, those
+of the same named network, or none when it is isolated. To keep the databases of several projects in one database server, turn on **Settings →
 Network and runtime → Accessible from all projects**. It is off by default.
 
-- **What it opens.** Apps in every project of the same team can connect to the instance and use
+- **What it opens.** Apps in every project of the same team can connect to the database server and use
   `${db.main.URL}` and its other references. Anyone who can edit an app in the team can then read
   and change what its application user can. For apps that must not read each other's data, create a
   database and a user per app under **Databases & users**, and give each app its own user's
   connection details in place of the reference.
-- **What stays closed.** Apps are not moved: the instance's container joins the network of each
+- **What stays closed.** Apps are not moved: the database server's container joins the network of each
   app, next to its own, and the apps still cannot reach each other. Other teams never get access,
   and no port is published on the server. The database itself can open connections to the apps
   whose network it joins.
 - **Who.** Admins and the owner, in a browser session. Both changes are in the activity log.
 - **When.** At once, without a restart. Apps deployed later, moved to another network or project, and
   a database that is recreated are connected as part of that operation. Turning it off closes the
-  connections of apps outside the instance's own network, and their next deployment fails while they
+  connections of apps outside the database server's own network, and their next deployment fails while they
   use its reference.
 
 A database on the app's own network wins over a shared one of the same name. Two shared
-instances cannot have the same name (see [Names](#names)).
+database servers cannot have the same name (see [Names](#names)).
 
 It is refused, with the reason, for:
 
-| Instance or app | What to do |
+| Database server or app | What to do |
 | --- | --- |
-| Instance on a worker | Not available |
-| Instance running on Swarm | Run it as a container first. A shared instance cannot move to Swarm either |
-| Instance on the server's shared network (project from before private networks) | Choose another network for it first (see above), or give the project a private network |
-| Instance whose project got its private network while it ran | Restart it once: its container is made again on that network |
+| Database server on a worker | Not available |
+| Database server running on Swarm | Run it as a container first. A shared database server cannot move to Swarm either |
+| Database server on the server's shared network (project from before private networks) | Choose another network for it first (see above), or give the project a private network |
+| Database server whose project got its private network while it ran | Restart it once: its container is made again on that network |
 | App on the server's shared network | Choose **Isolated** or a named network for the app, or give its project a private network: that network holds the apps of every team |
 
-Apps that themselves run on Swarm or on a worker can use a shared instance: it joins their
-overlay networks. A running instance that could not be connected to every network says so on its
+Apps that themselves run on Swarm or on a worker can use a shared database server: it joins their
+overlay networks. A running database server that could not be connected to every network says so on its
 page, and in the log of the deployment that needed it; restart it, or deploy again, to retry.
 If turning the option on fails and the database cannot be taken off the networks it already
 joined, the option stays on, so that it never shows closed what is still open. Turn it off once
@@ -221,23 +224,23 @@ An isolated database, or one on the private network of another project, has no n
 join: open it to all projects, or choose another network for it in its settings.
 
 By default the variables hold references, read at each deployment. To write them yourself, set
-`DATABASE_URL=${db.main.URL}` (for an instance named `main`),
+`DATABASE_URL=${db.main.URL}` (for a database server named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
-`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References look on the app's network, then among the instances
+`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References look on the app's network, then among the database servers
 [accessible from all projects](#access-from-all-projects),
-and apply on its next deployment; a missing or stopped instance fails the deploy.
+and apply on its next deployment; a missing or stopped database server fails the deploy.
 
-These mean the database the instance was created with. For another database of the instance, put
-its name before the field: `${db.main.shop.URL}` is the database `shop` of the instance `main`,
+These mean the database created with the server. For another database of the same server, put
+its name before the field: `${db.main.shop.URL}` is the database `shop` of the database server `main`,
 and `${db.main.shop.HOST}`, `.PORT`, `.DATABASE`, `.USERNAME` and `.PASSWORD` work too. The name
 is written as **Databases & users** lists it, dots and dashes included. The **Connection** tab has
 the reference of each database, ready to copy.
 
-Every reference is for the instance's application user, the one it was created with. **Create
+Every reference is for the database server's application user, the one it was created with. **Create
 database** under **Databases & users** asks who uses it:
 
 - **The application user**, the default: the reference works at once, and every app that can use
-  the instance can read and change this database.
+  the database server can read and change this database.
 - **A new user**, for this database alone. No reference reaches it: choose the user in **Connect
   database**, which writes its connection details into the app's variables, the address and the
   password as secrets. Connect again after changing that password.
@@ -260,31 +263,31 @@ queue and the existing toast stack, and keep their progress when the user naviga
 Success toasts appear only on completion; failed operations stay visible until dismissed.
 Creation and Start/Restart report ready only after SQL readiness and user initialization.
 Operations resume after a panel restart with the same operation ID; intentionally stopped
-instances stay stopped. Remove requires the instance name and retains the named data
+database servers stay stopped. Remove requires the name of the database server and retains the named data
 volume (shown in the UI); it removes the panel record and credentials, so retain connection
 details separately if needed. Public ports, backups and restore are
 not implemented yet. **Database data has no automatic backup in this increment.**
 
-## Instance API
+## Database server API
 
 The API is authenticated: `GET/POST /api/databases`, `GET/DELETE /api/databases/{id}`,
 `POST /api/databases/{id}/start|stop|restart`, `GET /api/databases/{id}/connection`,
 `GET /api/databases/{id}/logs`, and `GET /api/database-engines`. Mutations return 202 with
 an `operation` record. Poll `GET /api/database-operations/{operation-id}` for its result or
 `GET /api/database-operations/active` for ongoing work. The final result remains available
-after instance removal. Poll the instance for its `status` and observed container `runtime`. Delete takes
+after database server removal. Poll the database server for its `status` and observed container `runtime`. Delete takes
 `{"name":"main"}`. The logs endpoint returns the last 200 container lines.
 
 ## Databases, users and grants
 
-The instance's **Databases & users** tab lists panel-managed databases, users and grants,
+The database server's **Databases & users** tab lists panel-managed databases, users and grants,
 including the initial application database and user. It creates additional databases and
 users and assigns each user **No access**, **Read only**, **Read & write** (SELECT, INSERT,
 UPDATE, DELETE), or **Full access** (also table creation) on each database. Administrator
 accounts are excluded. User passwords are generated, stored encrypted and revealed only
 through a browser session; creation/grant inputs in operation records are encrypted too.
-These operations use the shared queue/toasts and the same per-instance lifecycle lock.
-An SQL management failure does not change the healthy instance's Running status.
+These operations use the shared queue/toasts and the same lifecycle lock of each database server.
+An SQL management failure does not change the healthy database server's Running status.
 
 PostgreSQL presets cover `public`, existing tables/sequences and future objects created by
 managed users. Full access permits creation in `public`, without server administration or
@@ -292,21 +295,21 @@ arbitrary schema creation. A user owning objects must transfer ownership before 
 be reduced. Initial application access to its original database is protected. MySQL and MariaDB
 grants are scoped to one database, with underscore wildcards escaped.
 
-**Sync with server** reads the instance and makes these lists say what is there: databases,
+**Sync with server** reads the database server and makes these lists say what is there: databases,
 users and permissions made outside the panel (in Adminer, over SQL) are added, the ones
 dropped there are forgotten, and each permission is set to the level the server grants
 (a level is read from what the user can do: connect, read tables, write them, create in
 the database). It runs as a queued operation, only reads, and never changes the server.
 A user found this way is marked **Made outside the panel**: the panel has no password for
 it, so its connection details are unavailable until its password is rotated here. The
-instance's initial database, initial user and that user's access are never touched. Names
+database server's initial database, initial user and that user's access are never touched. Names
 the panel cannot handle safely (unusual characters) and administrator accounts are left out.
 
 ## Databases, users and grants API
 
 Endpoints: `GET /api/databases/{id}/catalog`, `POST /api/databases/{id}/databases` and
 `POST /api/databases/{id}/users` (body `{"name":"analytics"}`; for a database, add
-`"user_id"` to give full access to a user of the instance, or `"new_user":"reporter"` to one made
+`"user_id"` to give full access to a user of the database server, or `"new_user":"reporter"` to one made
 with it), and
 `PUT /api/databases/{id}/grants` (body `{"database_id":"…","user_id":"…","access":"read_only"}`).
 Writes require a browser session and return a tracked operation (202). User credentials:

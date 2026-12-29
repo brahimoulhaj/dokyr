@@ -156,7 +156,7 @@ func (s *Service) copyMySQL(ctx context.Context, host foreignHost, cid string, d
 	}()
 	defer r.Close() // ends the goroutine when the load stops early
 	if err := host.ExecStream(ctx, runtimeName(d), load, r, io.Discard); err != nil {
-		return errors.New("Copy failed while loading the data; the source is unchanged. Delete this instance and copy again")
+		return errors.New("Copy failed while loading the data; the source is unchanged. Delete this database server and copy again")
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-# AI agents (MCP)
+# AI access (MCP)
 
 Back to the [docs index](README.md).
 
@@ -7,7 +7,7 @@ The panel is a [Model Context Protocol](https://modelcontextprotocol.io) server.
 list projects, read logs, deploy, create apps, databases and routes, as you.
 
 The endpoint is `https://<panel-domain>/mcp` (Streamable HTTP, stateless). API tokens →
-**AI agents (MCP)** shows the address and ready-made commands for this panel.
+**AI access** shows the address and ready-made commands for this panel.
 
 ## What an agent may do
 

@@ -81,7 +81,7 @@ func (s *Server) handlePutPanelSettings(w http.ResponseWriter, r *http.Request) 
 	in.IPAccess = &ipAccess
 	if in.Domain != "" {
 		if err := proxy.ValidHost(in.Domain); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "invalid", "domain must be a hostname like panel.example.com")
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "the domain must be a name like panel.example.com")
 			return
 		}
 	}
@@ -98,18 +98,18 @@ func (s *Server) handlePutPanelSettings(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if taken {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is already used by an app")
+			writeError(w, http.StatusConflict, "conflict", "this domain is already used by an app")
 			return
 		}
 		if in.Domain == s.registryDomain(r.Context()) {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in registry's domain")
+			writeError(w, http.StatusConflict, "conflict", "the built-in registry uses this domain")
 			return
 		}
 		if mailHost, err := s.mailHost(r.Context()); err != nil {
 			s.internal(w, "panel settings", err)
 			return
 		} else if mailHost != "" && in.Domain == mailHost {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			writeError(w, http.StatusConflict, "conflict", "the mail server uses this domain")
 			return
 		}
 	}
@@ -158,24 +158,49 @@ func (s *Server) handlePanelDNS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.dnsHint(r.Context(), domain, mode == store.TLSHTTPOnly))
 }
 
-// handleGetOnboarding tells the UI whether to show the onboarding steps.
+// handleGetOnboarding tells the UI whether to show the first-run screen, and whether the
+// Overview shows the checklist of what is left to set up.
 func (s *Server) handleGetOnboarding(w http.ResponseWriter, r *http.Request) {
 	_, done, err := s.store.GetSetting(r.Context(), store.SettingOnboarded)
 	if err != nil {
 		s.internal(w, "onboarding", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"completed": done})
+	list, _, err := s.store.GetSetting(r.Context(), store.SettingSetupList)
+	if err != nil {
+		s.internal(w, "onboarding", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"completed": done, "checklist": list == "true"})
 }
 
-// handleCompleteOnboarding records that the owner finished or skipped onboarding. The
-// steps stay reachable afterwards; they are just no longer shown on their own.
+// handlePutChecklist shows or hides the checklist on the Overview, for every admin.
+func (s *Server) handlePutChecklist(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Shown bool `json:"shown"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := s.store.SetSetting(r.Context(), store.SettingSetupList, strconv.FormatBool(in.Shown)); err != nil {
+		s.internal(w, "onboarding", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCompleteOnboarding records that the owner finished or skipped the first-run screen.
+// What it did not ask becomes the Overview's checklist.
 func (s *Server) handleCompleteOnboarding(w http.ResponseWriter, r *http.Request) {
 	if _, done, err := s.store.GetSetting(r.Context(), store.SettingOnboarded); err != nil {
 		s.internal(w, "onboarding", err)
 		return
 	} else if done {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := s.store.SetSetting(r.Context(), store.SettingSetupList, "true"); err != nil {
+		s.internal(w, "onboarding", err)
 		return
 	}
 	if err := s.store.SetSetting(r.Context(), store.SettingOnboarded, time.Now().UTC().Format(time.RFC3339)); err != nil {

@@ -178,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/onboarding", s.requireAuth(s.handleGetOnboarding))
 	mux.HandleFunc("POST /api/onboarding/complete", s.requireAuth(s.handleCompleteOnboarding))
+	mux.HandleFunc("PUT /api/onboarding/checklist", s.requireAuth(sessionOnly(platformOnly(adminOnly(s.handlePutChecklist)))))
 
 	mux.HandleFunc("GET /api/apps/{id}/volume-backups", s.requireAuth(s.handleAppVolumeBackups))
 	mux.HandleFunc("POST /api/apps/{id}/volume-backups", s.requireAuth(s.handleStartVolumeBackup))

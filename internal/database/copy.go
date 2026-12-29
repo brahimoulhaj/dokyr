@@ -241,7 +241,7 @@ func (s *Service) copyInto(ctx context.Context, d store.DBInstance, src CopySour
 	has := lines(available)
 	missing := slices.DeleteFunc(lines(wanted), func(name string) bool { return slices.Contains(has, name) })
 	if len(missing) > 0 {
-		return fmt.Errorf("Copy failed: PostgreSQL %s here does not include these extensions of the source: %s. Delete this instance and import the database as an app instead", d.Version, strings.Join(missing, ", "))
+		return fmt.Errorf("Copy failed: PostgreSQL %s here does not include these extensions of the source: %s. Delete this database server and import the database as an app instead", d.Version, strings.Join(missing, ", "))
 	}
 
 	// The whole dump first: a load must not commit half of one that broke off.
@@ -255,7 +255,7 @@ func (s *Service) copyInto(ctx context.Context, d store.DBInstance, src CopySour
 		return errors.New("Copy failed: the dump could not be read back")
 	}
 	if err := host.ExecStream(ctx, runtimeName(d), copyLoadCommand(d, credentials), sql, io.Discard); err != nil {
-		return errors.New("Copy failed while loading the data; the source is unchanged. Delete this instance and copy again")
+		return errors.New("Copy failed while loading the data; the source is unchanged. Delete this database server and copy again")
 	}
 	return nil
 }

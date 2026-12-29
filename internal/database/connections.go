@@ -144,7 +144,7 @@ func usable(ctx context.Context, st *store.Store, d store.DBInstance, name, ref 
 		}
 	}
 	if database == "" {
-		return fmt.Errorf("%w: the instance %s has no database %s (%s)", ErrReference, d.Name, name, ref)
+		return fmt.Errorf("%w: the database server %s has no database %s (%s)", ErrReference, d.Name, name, ref)
 	}
 	for _, u := range catalog.Users {
 		if !u.Initial {

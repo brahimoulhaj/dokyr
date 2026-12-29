@@ -58,7 +58,7 @@ func (s *Server) handleDatabaseManage(action string) http.HandlerFunc {
 		}
 		op, err := s.databases.Manage(r.Context(), r.PathValue("id"), action, payload)
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, 409, "conflict", "A database or user with this name already exists in this instance")
+			writeError(w, 409, "conflict", "A database or user with this name already exists on this database server")
 			return
 		}
 		if s.databaseError(w, err) {
@@ -94,7 +94,7 @@ func (s *Server) handleDatabaseUserConnection(w http.ResponseWriter, r *http.Req
 		}
 	}
 	if username == "" || dbName == "" {
-		writeError(w, 404, "not_found", "database or user not found in this instance")
+		writeError(w, 404, "not_found", "database or user not found on this database server")
 		return
 	}
 	if external {

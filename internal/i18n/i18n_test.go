@@ -65,7 +65,7 @@ func TestFromRequest(t *testing.T) {
 func TestArabicIsolatesReferences(t *testing.T) {
 	const ref = "${db.main.shop.URL}"
 	for _, text := range []string{
-		"the instance main has no database shop (" + ref + ")",
+		"the database server main has no database shop (" + ref + ")",
 		"the user app has no access to database shop of main; give it access under Databases & users (" + ref + ")",
 		"2 databases accessible from all projects are named main; rename all but one (" + ref + ")",
 		"2 databases on this network are named main; rename all but one (" + ref + ")",

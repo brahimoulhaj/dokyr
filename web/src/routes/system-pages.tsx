@@ -21,7 +21,7 @@ export function BackupsPage() {
   const t = useT()
   return (
     <div className="space-y-6">
-      <PageHeader title={t.settingsBackup.title} />
+      <PageHeader title={t.settingsBackup.panelTitle} />
       <PanelBackupSettings />
     </div>
   )

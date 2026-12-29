@@ -599,7 +599,7 @@ export const oauthGrantsQuery = { queryKey: ['oauth-grants'] as const, queryFn: 
 
 export const onboardingQuery = {
   queryKey: ['onboarding'] as const,
-  queryFn: () => api<{ completed: boolean }>('/onboarding'),
+  queryFn: () => api<{ completed: boolean; checklist: boolean }>('/onboarding'),
   staleTime: Infinity,
 }
 

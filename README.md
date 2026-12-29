@@ -30,17 +30,17 @@ Each project has its own [private network](docs/architecture.md#project-boundari
 ### First steps
 
 1. Open the setup link and create the owner account.
-2. Point a domain at the server and save it in Settings → General, so the panel and
-   passkeys run over HTTPS ([Sign-in methods](docs/sign-in.md)).
-3. Invite your team from Settings → Users ([Users and roles](docs/users-and-roles.md)).
-4. Create a project, then deploy apps ([First deploy](docs/first-deploy.md)) and add
-   [databases](docs/databases.md) to it.
-5. Set up the panel backup on the Backup page ([Backups and restore](docs/backups.md)).
+2. Give the panel a domain that points at the server, so it and passkeys run over HTTPS
+   ([Sign-in methods](docs/sign-in.md)), or skip this and do it later in Settings → General.
+3. Deploy a first app ([First deploy](docs/first-deploy.md)), and add
+   [databases](docs/databases.md) to its project.
+4. Follow the checklist on the Overview, the [panel backup](docs/backups.md) first.
+5. Invite your team from Settings → Users ([Users and roles](docs/users-and-roles.md)).
 6. Optionally connect an AI agent (Claude, ChatGPT, Cursor…) to `https://<panel-domain>/mcp`
-   ([AI agents](docs/mcp.md)).
+   ([AI access](docs/mcp.md)).
 
 Lost the setup link or the owner password? Use the `dokyr` host command
-([CLI](docs/cli.md)).
+([server commands](docs/cli.md)).
 
 ### Update
 
@@ -55,12 +55,12 @@ Later versions install from the panel (Settings → General) or over SSH with `d
 | [Install and update](docs/install.md) | installer options, custom images, updates |
 | [First deploy](docs/first-deploy.md) | project, app, variables, domain and HTTPS |
 | [Configuration](docs/configuration.md) | `DOKYR_*` environment variables, builds, proxy |
-| [CLI](docs/cli.md) | `dokyr` commands |
-| [AI agents (MCP)](docs/mcp.md) | Claude, ChatGPT, Cursor, VS Code: OAuth or API token, tools |
+| [Server commands](docs/cli.md) | `dokyr` on the server: setup link, password, update, restore |
+| [AI access (MCP)](docs/mcp.md) | Claude, ChatGPT, Cursor, VS Code: OAuth or API token, tools |
 | [Users and roles](docs/users-and-roles.md) | invites, permissions, host terminal |
 | [Sign-in methods](docs/sign-in.md) | passkeys, GitHub, active sessions |
 | [Cron jobs](docs/cron-jobs.md) | scheduled commands on the host |
-| [Databases](docs/databases.md) | instances, Adminer, backups, references, API |
+| [Databases](docs/databases.md) | database servers, Adminer, backups, references, API |
 | [Monitoring](docs/monitoring.md) | host and Docker metrics, app problems |
 | [Backups and restore](docs/backups.md) | panel backup, restore, what is not covered |
 | [Recovery](docs/recovery.md) | lost link or password, unreachable panel, lost server |
@@ -75,16 +75,6 @@ make deps      # go mod tidy + pnpm install
 make dev       # everything in Docker with live reload; open http://localhost:5173
 ```
 
-Or run natively in two terminals:
-
-```sh
-make dev-api   # Go server on :10000, data in ./.data, prints a setup link; Caddy on :8880/:8443
-make dev-web   # Vite on :5173, proxies /api to :10000
-```
-
-Don't run `make dev` and `make dev-api` at the same time: two panels on one Docker host
-fight over the proxy container.
-
 Build and test:
 
 ```sh
@@ -95,5 +85,5 @@ make image VERSION=0.1.0
 
 Releases: push a tag `vX.Y.Z`; the Release workflow publishes the image and `install.sh`.
 
-The [development guide](docs/development.md) covers the Docker dev loop, data volume, CLI in
-development, releases and the code layout.
+The [development guide](docs/development.md) covers the dev loop, running without Docker images,
+the data volume, releases and the code layout.

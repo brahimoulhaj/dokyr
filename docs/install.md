@@ -77,7 +77,7 @@ This mode provides no redundancy against loss of the VPS.
 ## Upgrade a standalone host to hybrid mode
 
 Use Dokyr 0.51.0 or later. Updating alone keeps standalone Docker active.
-**Overview → Docker** shows the runtime selected by Dokyr. Docker can be
+**Docker**, under **Server** on the Overview, shows the runtime selected by Dokyr. Docker can be
 a Swarm member while Dokyr still uses the standalone runtime.
 
 1. Finish pending deployments. Save and verify off-host backups of your panel,
@@ -93,7 +93,7 @@ a Swarm member while Dokyr still uses the standalone runtime.
    a single manager and connects running managed containers and the panel
    to their corresponding overlays. Private projects use dedicated overlays and legacy workloads use `dokyr-swarm`. The snapshot contains sensitive
    data and excludes the encryption key and workload data.
-4. Check **Overview → Docker** for **Hybrid** and verify existing routes
+4. Open **Server** on the Overview, check that **Docker** says **Hybrid**, and verify existing routes
    and database connections. The original `dokyr` bridge stays in use.
    Leave `DOKYR_SWARM` unchanged. The host-specific `swarm-overlay` file in
    the panel data directory records the overlay ID across panel upgrades.

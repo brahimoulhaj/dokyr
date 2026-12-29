@@ -5,8 +5,9 @@ import { activeDeploymentsQuery, appProblemsQuery, eventsQuery, meQuery, metaQue
 import { deploymentVersion, duration, timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { EventList } from './activity'
-import { HostHistory, HostMetrics } from '../components/host-metrics'
-import { DockerMetrics } from '../components/docker-metrics'
+import { FirstApp } from '../components/first-app'
+import { ServerLine } from '../components/server-line'
+import { SetupChecklist } from '../components/setup-checklist'
 import { poll } from '../lib/live'
 
 export function OverviewPage() {
@@ -15,53 +16,53 @@ export function OverviewPage() {
   const { data: me } = useSuspenseQuery(meQuery)
   const projects = useQuery(projectsQuery)
   const events = useQuery({ ...eventsQuery(8), refetchInterval: poll(15_000) })
+  // Projects whose last deployment failed come first.
+  const shown = [...(projects.data ?? [])].sort((a, b) => Number(!!b.apps_failed) - Number(!!a.apps_failed))
   const apps = projects.data?.reduce((n, p) => n + p.app_count, 0) ?? 0
 
   return (
     <div className="space-y-6">
       <PageHeader title={t.overview.title} subtitle={t.overview.signedInAs(me?.email ?? '')} />
 
-      <ActiveDeployments />
       <AppProblems />
-      <HostMetrics />
-      <HostHistory />
-      <DockerMetrics />
+      <ActiveDeployments />
 
       <QueryState loading={projects.isPending} error={projects.error} what={t.projects.what} />
-      {projects.data &&
-        (projects.data.length === 0 ? (
-          <Panel>
-            <Empty title={t.overview.ready(meta.name)}>
-              <p>{t.overview.readyHint}</p>
-              <Link
-                to="/projects"
-                className="mt-4 inline-flex h-9 items-center border border-accent bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-transparent hover:text-accent"
-              >
-                {t.overview.createFirst}
-              </Link>
-            </Empty>
-          </Panel>
-        ) : (
-          <Panel
-            title={t.projects.title}
-            actions={
-              <span className="text-xs text-muted">
-                {t.projects.count(projects.data.length)} · {t.projects.apps(apps)}
-              </span>
-            }
-          >
-            <ul className="divide-y divide-line">
-              {projects.data.map((p) => (
-                <li key={p.id}>
-                  <Link to="/projects/$projectId" params={{ projectId: p.id }} className="flex items-center justify-between gap-4 px-4 py-2.5 hover:bg-raised">
-                    <span className="truncate text-sm">{p.name}</span>
+      {projects.data?.length === 0 && (
+        <Panel>
+          <Empty title={t.overview.ready(meta.name)}>
+            <p className="mb-5">{t.onboarding.deployIntro}</p>
+            <FirstApp />
+          </Empty>
+        </Panel>
+      )}
+      <SetupChecklist />
+      {!!projects.data?.length && (
+        <Panel
+          title={t.projects.title}
+          actions={
+            <span className="text-xs text-muted">
+              {t.projects.count(projects.data.length)} · {t.projects.apps(apps)}
+            </span>
+          }
+        >
+          <ul className="divide-y divide-line">
+            {shown.map((p) => (
+              <li key={p.id}>
+                <Link to="/projects/$projectId" params={{ projectId: p.id }} className="flex items-center justify-between gap-4 px-4 py-2.5 hover:bg-raised">
+                  <span className="truncate text-sm">{p.name}</span>
+                  <span className="flex shrink-0 gap-2">
+                    {!!p.apps_failed && <Badge tone="danger">{t.overview.failedDeploys(p.apps_failed)}</Badge>}
                     <Badge tone="muted">{t.projects.apps(p.app_count)}</Badge>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        ))}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
+      <ServerLine />
 
       <Panel
         title={t.overview.recentActivity}

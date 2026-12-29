@@ -11,21 +11,10 @@ nothing else hard-codes it.
 Go 1.26+, Node 22+, pnpm 10+, and a running Docker daemon (the panel starts without one, but
 cannot deploy; the executor tests skip themselves).
 
-## First run (native)
+## Run a local panel
 
 ```sh
-make deps      # go mod tidy (creates go.sum) + pnpm install
-make dev-api   # Go server on :10000, data in ./.data — prints a one-time setup link;
-               # also starts Caddy in Docker on :8880 (HTTP) and :8443 (HTTPS).
-               # Rebuilds and restarts on Go changes when `air` is installed (.air.toml)
-make dev-web   # in a second terminal: Vite on :5173, proxies /api to :10000
-```
-
-Open the setup link from the `dev-api` output, create the owner, and you are in.
-
-## Development with Docker (live reload)
-
-```sh
+make deps       # once: go mod tidy (creates go.sum) + pnpm install
 make dev        # builds two dev images, starts them with `docker compose watch`
 ```
 
@@ -43,6 +32,20 @@ Panel data (database, key, certificates, deployment logs) lives in the Docker vo
 `dokyr-data`, not in `./.data`. The panel is told so (`DOKYR_DATA_VOLUME`) and mounts Caddy's
 folders from that volume. It survives `make dev-down`; `docker compose down -v` deletes it.
 `make dev-import-data` replaces its content with a copy of `./.data` (from `make dev-api`).
+
+## Without the dev images
+
+The same panel run by Go and Node on your machine, for a debugger or when the images are in the
+way:
+
+```sh
+make dev-api   # Go server on :10000, data in ./.data — prints a one-time setup link;
+               # also starts Caddy in Docker on :8880 (HTTP) and :8443 (HTTPS).
+               # Rebuilds and restarts on Go changes when `air` is installed (.air.toml)
+make dev-web   # in a second terminal: Vite on :5173, proxies /api to :10000
+```
+
+Open the setup link from the `dev-api` output, create the owner, and you are in.
 
 Don't run `make dev` and `make dev-api` at the same time: two panels on one Docker host
 fight over the proxy container.

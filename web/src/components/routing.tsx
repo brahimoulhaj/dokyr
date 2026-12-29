@@ -87,8 +87,8 @@ export function RoutingBoard({ appId, projectId, intro }: { appId?: string; proj
           </Panel>
         </>
       )}
-      <Sheet open={draft !== null} onOpenChange={(o) => !o && setDraft(null)} title={draft?.route ? tr.edit : tr.add} description={tr.addressHint}>
-        {draft && <RouteForm draft={draft} appId={appId} projectId={projectId} known={all} onDone={() => setDraft(null)} />}
+      <Sheet open={draft !== null} onOpenChange={(o) => !o && setDraft(null)} title={draft?.route ? tr.edit : draft?.hostname ? tr.addPath : tr.add} description={tr.addressHint}>
+        {draft && <RouteForm draft={draft} submit={draft.hostname ? tr.addPath : tr.add} appId={appId} projectId={projectId} known={all} onDone={() => setDraft(null)} />}
       </Sheet>
     </div>
   )
@@ -149,7 +149,7 @@ export function HostSection({ hostname, routes, total, hidden, target, onRoute, 
           ariaLabel={tr.actionsFor(hostname)}
           disabled={remove.isPending || setMode.isPending}
           items={[
-            { label: tr.add, onSelect: () => onRoute() },
+            { label: tr.addPath, onSelect: () => onRoute() },
             { label: httpOnly ? t.app.useHttps : t.common.httpOnly, onSelect: () => setMode.mutate(httpOnly ? 'auto' : 'http_only') },
             ...(can.remove ? [{ label: tr.removeHost, danger: true, onSelect: () => setConfirming(true) }] : []),
           ]}
@@ -227,7 +227,7 @@ function RouteRow({ route, target, onEdit }: { route: Route; target: Target; onE
 }
 
 /** One address field does it: "shop.example.com" or "shop.example.com/api", then the app. */
-export function RouteForm({ draft, appId, projectId, known, onDone }: { draft: Draft; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
+export function RouteForm({ draft, submit, appId, projectId, known, onDone }: { draft: Draft; submit: string; appId?: string; projectId?: string; known: { hostname: string; routes: Route[] }[]; onDone: () => void }) {
   const t = useT()
   const tr = t.routing
   const refresh = useRefreshRoutes()
@@ -288,7 +288,7 @@ export function RouteForm({ draft, appId, projectId, known, onDone }: { draft: D
       {fresh && <HttpOnlyChoice checked={httpOnly} onChange={setHttpOnly} />}
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <SheetActions>
-        <Button type="submit" disabled={save.isPending || !host || !target}>{save.isPending ? t.common.saving : route ? t.common.save : tr.add}</Button>
+        <Button type="submit" disabled={save.isPending || !host || !target}>{save.isPending ? t.common.saving : route ? t.common.save : submit}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button>
       </SheetActions>
     </form>

@@ -17,8 +17,8 @@ type Channel = { id: string; name: string; kind: string; config: Record<string, 
 type Rule = { id: string; event: string; target_id: string; channel_id: string; enabled: boolean; threshold: number; duration_s: number }
 
 const kindsQuery = { queryKey: ['notifications', 'kinds'], queryFn: () => api<{ kinds: Kind[]; events: string[] }>('/notifications/kinds'), staleTime: Infinity }
-const channelsQuery = { queryKey: ['notifications', 'channels'], queryFn: () => api<Channel[]>('/notification-channels') }
-const rulesQuery = { queryKey: ['notifications', 'rules'], queryFn: () => api<Rule[]>('/alert-rules') }
+export const channelsQuery = { queryKey: ['notifications', 'channels'], queryFn: () => api<Channel[]>('/notification-channels') }
+export const rulesQuery = { queryKey: ['notifications', 'rules'], queryFn: () => api<Rule[]>('/alert-rules') }
 
 /** Settings → Notifications: channels (with a test send) and the rules that route events to them. */
 export function NotificationSettings() {

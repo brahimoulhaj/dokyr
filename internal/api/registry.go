@@ -107,7 +107,7 @@ func (s *Server) handlePutRegistrySettings(w http.ResponseWriter, r *http.Reques
 	}
 	if in.Domain != "" || in.Enabled {
 		if err := proxy.ValidHost(in.Domain); err != nil {
-			invalid(w, "domain must be a hostname of its own like registry.example.com")
+			invalid(w, "the domain must be one of its own, like registry.example.com")
 			return
 		}
 		panelDomain, _, err := s.store.GetSetting(ctx, store.SettingPanelDomain)
@@ -116,28 +116,28 @@ func (s *Server) handlePutRegistrySettings(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if in.Domain == panelDomain {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the panel's own domain; the registry needs one of its own")
+			writeError(w, http.StatusConflict, "conflict", "the panel itself uses this domain; the registry needs one of its own")
 			return
 		}
 		if obs, err := s.store.GetObjectStoreSettings(ctx); err != nil {
 			s.internal(w, "registry settings", err)
 			return
 		} else if obs.Domain != "" && in.Domain == obs.Domain {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in storage's domain; the registry needs one of its own")
+			writeError(w, http.StatusConflict, "conflict", "the object storage uses this domain; the registry needs one of its own")
 			return
 		}
 		if mailHost, err := s.mailHost(ctx); err != nil {
 			s.internal(w, "registry settings", err)
 			return
 		} else if mailHost != "" && in.Domain == mailHost {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+			writeError(w, http.StatusConflict, "conflict", "the mail server uses this domain")
 			return
 		}
 		if taken, err := s.store.HostRouted(ctx, in.Domain); err != nil {
 			s.internal(w, "registry settings", err)
 			return
 		} else if taken {
-			writeError(w, http.StatusConflict, "conflict", "this hostname is already used by an app")
+			writeError(w, http.StatusConflict, "conflict", "this domain is already used by an app")
 			return
 		}
 	}

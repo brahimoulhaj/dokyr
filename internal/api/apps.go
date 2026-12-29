@@ -470,7 +470,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.store.DeleteProject(r.Context(), p.ID)
-	if s.storeError(w, "delete project", err, "delete the project's apps and database instances first") {
+	if s.storeError(w, "delete project", err, "delete the project's apps and database servers first") {
 		return
 	}
 	if s.removeProjectNetworks != nil {
@@ -1275,7 +1275,7 @@ func (s *Server) validRoute(w http.ResponseWriter, r *http.Request, in *routeInp
 	}
 	in.Hostname = host
 	if err := proxy.ValidSiteHost(host); err != nil {
-		invalid(w, "hostname must be a name like shop.example.com, or *.example.com for every other name under example.com (no port)")
+		invalid(w, "the domain must be a name like shop.example.com, or *.example.com for every other name under example.com (no port)")
 		return false
 	}
 	if current == nil || current.Hostname != host {
@@ -1283,7 +1283,7 @@ func (s *Server) validRoute(w http.ResponseWriter, r *http.Request, in *routeInp
 			return false
 		}
 		if _, err := s.store.HostRedirect(r.Context(), host); err == nil {
-			writeError(w, http.StatusConflict, "conflict", "this hostname redirects to another; remove the redirect first")
+			writeError(w, http.StatusConflict, "conflict", "this domain redirects to another; remove the redirect first")
 			return false
 		} else if !errors.Is(err, store.ErrNotFound) {
 			s.internal(w, "check hostname", err)
@@ -1338,13 +1338,13 @@ func (s *Server) hostReserved(w http.ResponseWriter, r *http.Request, host strin
 	}
 	switch {
 	case host == panelDomain:
-		writeError(w, http.StatusConflict, "conflict", "this hostname is the panel's own domain")
+		writeError(w, http.StatusConflict, "conflict", "the panel itself uses this domain")
 	case mailHost != "" && host == mailHost:
-		writeError(w, http.StatusConflict, "conflict", "this hostname is the mail server's domain")
+		writeError(w, http.StatusConflict, "conflict", "the mail server uses this domain")
 	case host == s.registryDomain(r.Context()):
-		writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in registry's domain")
+		writeError(w, http.StatusConflict, "conflict", "the built-in registry uses this domain")
 	case obs.Domain != "" && host == obs.Domain:
-		writeError(w, http.StatusConflict, "conflict", "this hostname is the built-in storage's domain")
+		writeError(w, http.StatusConflict, "conflict", "the object storage uses this domain")
 	default:
 		return false
 	}
@@ -1386,7 +1386,7 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt, err := s.store.CreateRoute(r.Context(), in.store())
-	if s.storeError(w, "create route", err, in.Hostname+" already routes "+in.Path) {
+	if s.storeError(w, "create route", err, in.Hostname+" already has an app on "+in.Path) {
 		return
 	}
 	s.audit(r, "route.add", "app", rt.AppID, rt.AppName, rt.Hostname+rt.Path)
@@ -1406,7 +1406,7 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt, err = s.store.UpdateRoute(r.Context(), rt.ID, in.store())
-	if s.storeError(w, "update route", err, in.Hostname+" already routes "+in.Path) {
+	if s.storeError(w, "update route", err, in.Hostname+" already has an app on "+in.Path) {
 		return
 	}
 	s.audit(r, "route.update", "app", rt.AppID, rt.AppName, rt.Hostname+rt.Path)
@@ -1450,7 +1450,7 @@ func (s *Server) routedHost(w http.ResponseWriter, r *http.Request) (string, []s
 		return "", nil, false
 	}
 	if len(routes) == 0 {
-		writeError(w, http.StatusNotFound, "not_found", "nothing is routed on this hostname")
+		writeError(w, http.StatusNotFound, "not_found", "no app is connected to this domain")
 		return "", nil, false
 	}
 	return host, routes, true

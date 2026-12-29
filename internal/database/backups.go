@@ -77,7 +77,7 @@ func (s *Service) BackupAction(ctx context.Context, id, action string, input map
 		return store.DBOperation{}, e
 	}
 	if d.Status != "running" || d.DesiredState != store.StateRunning || s.Runtime(ctx, id) != "running" {
-		return store.DBOperation{}, fmt.Errorf("%w: start the instance first", ErrInvalid)
+		return store.DBOperation{}, fmt.Errorf("%w: start the database server first", ErrInvalid)
 	}
 	names, e := s.st.DBInstanceDatabaseNames(ctx, id)
 	if e != nil {
@@ -119,7 +119,7 @@ func (s *Service) BackupAction(ctx context.Context, id, action string, input map
 				return store.DBOperation{}, store.ErrNotFound
 			}
 			if o.Engine != d.Engine {
-				return store.DBOperation{}, fmt.Errorf("%w: this backup needs a %s instance", ErrInvalid, engineName(o.Engine))
+				return store.DBOperation{}, fmt.Errorf("%w: this backup needs a %s server", ErrInvalid, engineName(o.Engine))
 			}
 			payload["source_id"] = source
 		}
@@ -131,7 +131,7 @@ func (s *Service) BackupAction(ctx context.Context, id, action string, input map
 			return store.DBOperation{}, fmt.Errorf("%w: select a completed backup", ErrInvalid)
 		}
 		if b.Scope == "instance" {
-			return store.DBOperation{}, fmt.Errorf("%w: whole-instance backups are restored into a new instance", ErrInvalid)
+			return store.DBOperation{}, fmt.Errorf("%w: backups of all databases are restored into a new database server", ErrInvalid)
 		}
 		if !validSQLName(input["name"]) {
 			return store.DBOperation{}, fmt.Errorf("%w: choose a valid new database name", ErrInvalid)
@@ -156,7 +156,7 @@ func (s *Service) BackupAction(ctx context.Context, id, action string, input map
 func (s *Service) backupOperation(ctx context.Context, op store.DBOperation) error {
 	d, e := s.st.GetDBInstance(ctx, op.InstanceID)
 	if e != nil {
-		return errors.New("The database instance could not be read")
+		return errors.New("The database server could not be read")
 	}
 	p, e := s.st.DBOperationPayload(ctx, op.ID)
 	if e != nil {

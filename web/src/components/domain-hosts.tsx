@@ -45,7 +45,7 @@ export function DomainHosts({ domain, names, labels, routes, loading }: {
           <button key={id} type="button" className={cx('h-8 px-2 text-xs sm:px-3', kind === id ? 'bg-raised font-semibold text-fg' : 'text-muted hover:text-fg')}
             aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}
       </div>
-      <Button className="ms-auto shrink-0 px-2! sm:px-4!" onClick={() => setDraft({ hostname: domain })}><Plus weight="bold" aria-hidden />{tr.add}</Button>
+      <Button className="ms-auto shrink-0 px-2! sm:px-4!" onClick={() => setDraft({ hostname: domain })}><Plus weight="bold" aria-hidden />{tr.connectApp}</Button>
     </div>
     {loading && <QueryState loading error={null} what={tr.what} />}
     {!loading && <Panel>
@@ -61,8 +61,8 @@ export function DomainHosts({ domain, names, labels, routes, loading }: {
         </ul>
       </>}
     </Panel>}
-    <Sheet open={!!draft} onOpenChange={open => !open && setDraft(null)} title={draft?.route ? tr.edit : tr.add} description={tr.addressHint}>
-      {draft && <RouteForm draft={draft} known={known} onDone={() => setDraft(null)} />}
+    <Sheet open={!!draft} onOpenChange={open => !open && setDraft(null)} title={draft?.route ? tr.edit : tr.connectApp} description={tr.addressHint}>
+      {draft && <RouteForm draft={draft} submit={tr.connectApp} known={known} onDone={() => setDraft(null)} />}
     </Sheet>
   </div>
 }
