@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../lib/api'
-import { databaseCatalogQuery, databaseOperationsQuery, type DatabaseAccessLevel, type DatabaseCatalog, type DatabaseInstance, type DatabaseOperation, type DatabaseUser } from '../lib/databases'
+import { databaseCatalogQuery, databaseOperationsQuery, userMaxLength, type DatabaseAccessLevel, type DatabaseCatalog, type DatabaseInstance, type DatabaseOperation, type DatabaseUser } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
 import { DatabaseSelect } from '../routes/databases'
@@ -63,6 +63,8 @@ export function DatabaseAccess({ d, busy }: { d: DatabaseInstance; busy: boolean
           {can.remove && db.name !== d.database_name && <ActionsMenu label={t.databases.actions} ariaLabel={`${t.databases.actions} · ${db.name}`} disabled={busy || change.isPending} items={[
             { label: t.databases.deleteResource, danger: true, onSelect: () => ask({ action: 'database_delete', id: db.id, name: db.name }) },
           ]} />}
+          {catalog.data!.users.some((u) => u.initial && catalog.data!.grants.some((g) => g.user_id === u.id && g.database_id === db.id)) &&
+            <code dir="ltr" title={t.databases.reference} className="w-full text-xs text-muted select-all [overflow-wrap:anywhere] rtl:text-end">{`\${db.${d.name}${db.name === d.database_name ? '' : `.${db.name}`}.URL}`}</code>}
         </li>)}</ul> : <Empty title={t.databases.noDatabases} />}
       </Panel>
       <Panel title={t.databases.usersList} actions={<Button className="h-8! px-3! text-xs!" disabled={busy} onClick={() => setCreating('user_create')}>{t.databases.newUser}</Button>}>
@@ -91,24 +93,41 @@ export function DatabaseAccess({ d, busy }: { d: DatabaseInstance; busy: boolean
       </Sheet>
     </>}
     <Sheet open={!!creating} onOpenChange={(open) => { if (!open) setCreating(null) }} title={creating === 'user_create' ? t.databases.newUser : t.databases.newDatabase}>
-      {creating && <NewResource key={creating} d={d} action={creating} busy={busy} onDone={() => setCreating(null)} />}
+      {creating && <NewResource key={creating} d={d} action={creating} busy={busy} appUser={catalog.data?.users.find((u) => u.initial)} onDone={() => setCreating(null)} />}
     </Sheet>
   </div>
 }
 
-function NewResource({ d, action, busy, onDone }: { d: DatabaseInstance; action: 'database_create' | 'user_create'; busy: boolean; onDone: () => void }) {
+function NewResource({ d, action, busy, appUser, onDone }: { d: DatabaseInstance; action: 'database_create' | 'user_create'; busy: boolean; appUser?: DatabaseUser; onDone: () => void }) {
   const t = useT()
   const qc = useQueryClient()
   const [name, setName] = useState('')
+  // Who a new database is for. A new user is named like it until typed otherwise.
+  const [own, setOwn] = useState(false)
+  const [typed, setTyped] = useState<string | null>(null)
+  const newUser = typed ?? name.slice(0, userMaxLength(d.engine))
+  const body = action === 'user_create' ? { name } : own ? { name, new_user: newUser } : { name, user_id: appUser?.id }
   const create = useMutation({
-    mutationFn: () => submitDatabaseOperation(() => api<{ operation: DatabaseOperation }>(`/databases/${d.id}/${action === 'user_create' ? 'users' : 'databases'}`, { method: 'POST', body: { name } }), t.databases.operationRunning[action](d.name)),
+    mutationFn: () => submitDatabaseOperation(() => api<{ operation: DatabaseOperation }>(`/databases/${d.id}/${action === 'user_create' ? 'users' : 'databases'}`, { method: 'POST', body }), t.databases.operationRunning[action](d.name)),
     onSuccess: () => { qc.invalidateQueries({ queryKey: databaseOperationsQuery.queryKey }); onDone() },
   })
   return <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
     <Field name="resource-name" autoFocus label={t.common.name} hint={t.databases.sqlHint} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={name} onChange={(e) => setName(e.target.value)} />
+    {action === 'database_create' && <fieldset className="space-y-3">
+      <legend className="mb-2 text-xs text-muted">{t.databases.usedBy}</legend>
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input type="radio" name="database-for" className="mt-1 accent-[var(--color-accent)]" checked={!own} onChange={() => setOwn(false)} />
+        <span>{t.databases.usedByApp} · <bdi>{d.username}</bdi><span className="block text-xs text-muted">{t.databases.usedByAppHint}</span></span>
+      </label>
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input type="radio" name="database-for" className="mt-1 accent-[var(--color-accent)]" checked={own} onChange={() => setOwn(true)} />
+        <span>{t.databases.usedByNew}<span className="block text-xs text-muted">{t.databases.usedByNewHint}</span></span>
+      </label>
+      {own && <div className="ps-7"><Field name="database-new-user" label={t.connectDb.user} dir="ltr" required maxLength={userMaxLength(d.engine)} pattern="[a-z][a-z0-9_]*" value={newUser} onChange={(e) => setTyped(e.target.value)} /></div>}
+    </fieldset>}
     {action === 'user_create' && <p className="text-xs text-muted">{t.databases.generatedPassword}</p>}
     {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-    <SheetActions><Button disabled={busy || create.isPending}>{create.isPending ? t.common.creating : t.common.create}</Button><Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button></SheetActions>
+    <SheetActions><Button disabled={busy || create.isPending || (action === 'database_create' && !own && !appUser)}>{create.isPending ? t.common.creating : t.common.create}</Button><Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button></SheetActions>
   </form>
 }
 

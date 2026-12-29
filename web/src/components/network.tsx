@@ -112,6 +112,15 @@ export function useCurrentNetwork(value: string | null, projectId: string) {
   return value === null && ownNetwork(projects.data.find((p) => p.id === projectId)) ? projectNetwork : value
 }
 
+/** The network for a database made for this app: the one its next deployment puts it on, or the
+ *  project's when it is isolated. undefined when neither would put the two together. */
+export function useNextNetwork(app: { vpc: string | null; pending_vpc: string | null; project_id: string }) {
+  const projects = useQuery(projectsQuery)
+  const next = app.pending_vpc ?? app.vpc
+  if (next !== '') return next
+  return ownNetwork(projects.data?.find((p) => p.id === app.project_id)) ? projectNetwork : undefined
+}
+
 /** Changes the network of something that exists. undefined is a named one without its name
  *  yet, null the server's shared network, kept until another is chosen. */
 export function EditNetwork({ value, onChange, projectId, current }: {

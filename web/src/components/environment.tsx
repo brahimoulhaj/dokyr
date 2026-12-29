@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -6,6 +6,7 @@ import { api, appQuery, appsQuery, type App, type EnvMeta, type EnvScope } from 
 import { environmentMap, parseEnvironmentText, serializeEnvironmentText, type EnvironmentRow } from '../lib/environment'
 import { useT } from '../lib/i18n'
 import { ConfirmModal } from './confirm-dialog'
+import { AppDatabases } from './connect-database'
 import { Button, ErrorNote, HelpTip, Panel, cx } from './ui'
 
 /** A variable being edited. stored: a secret the server holds, whose value the panel never gets;
@@ -56,8 +57,11 @@ const inputClass = 'block h-9 w-full border border-line bg-bg px-3 text-sm text-
 export function EnvironmentSettings({ app }: { app: App }) {
   const t = useT().app
   const client = useQueryClient()
-  return (
+  const [unsaved, setUnsaved] = useState(false)
+  return <>
+    <AppDatabases app={app} unsaved={unsaved} />
     <EnvironmentEditor
+      onUnsaved={setUnsaved}
       title={t.environment}
       hint={<>{t.environmentHint} {t.environmentSecretHint}{app.source_type === 'git' && <> {t.environmentBuildHint}</>}</>}
       initial={app.environment}
@@ -69,7 +73,7 @@ export function EnvironmentSettings({ app }: { app: App }) {
         client.invalidateQueries({ queryKey: appsQuery(app.project_id).queryKey })
       }}
     />
-  )
+  </>
 }
 
 /** Edits a set of variables, as fields or as .env text. extra goes above the save button
@@ -88,6 +92,8 @@ export function EnvironmentEditor(props: {
   onSaved?: () => void
   extra?: ReactNode
   extraDirty?: boolean
+  /** Told when there are changes to save, and when there are none any more. */
+  onUnsaved?: (unsaved: boolean) => void
 }) {
   const t = useT().app
   const common = useT().common
@@ -104,6 +110,8 @@ export function EnvironmentEditor(props: {
   const [error, setError] = useState('')
   const [edited, setChanged] = useState(false)
   const changed = edited || !!props.extraDirty
+  const { onUnsaved } = props
+  useEffect(() => onUnsaved?.(changed), [onUnsaved, changed])
   const save = useMutation({
     mutationFn: (next: Draft) => { const p = payload(next); return props.save(p.environment, p.meta, p.order) },
     onSuccess: (_data, next) => {

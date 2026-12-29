@@ -57,8 +57,9 @@ limits in [Configuration](configuration.md).
 
 Templates create a ready-made app (and its database when it needs one). A pasted Compose
 file is converted into one app per service; the panel does not run Compose itself. All the apps
-made are deployed with **Create and deploy**. A template that needs a database is only created:
-connect the database, then deploy.
+made are deployed with **Create and deploy**. The database a template needs is created with it, on
+the same network, and the deployment waits for it to start. With **Use an existing one**, the app
+is only created: its page then asks which database to connect.
 
 ## 3. Set variables and storage
 
@@ -66,8 +67,8 @@ connect the database, then deploy.
 the app page before the first deploy:
 
 - **Environment**: runtime variables. `${project.NAME}` uses a shared variable of the
-  project, `${db.main.URL}` the connection string of a database of the project
-  ([Databases](databases.md)). A value marked *Secret* is never shown again (type a new
+  project, `${db.main.URL}` the connection string of a database of the project.
+  **Connect database** writes it for you ([Databases](databases.md#connecting-an-app)). A value marked *Secret* is never shown again (type a new
   one to replace it); *Build time* makes it available to the build.
   A name starts with a letter or an underscore and may have dots and dashes, as in
   `discovery.type`. Shells cannot use such a name, which matters in two places:

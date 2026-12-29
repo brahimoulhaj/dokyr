@@ -44,11 +44,17 @@ func (s *Server) handleDatabaseManage(action string) http.HandlerFunc {
 		default:
 			var in struct {
 				Name string `json:"name"`
+				// Who gets full access to a new database: a user of the instance, or a new one.
+				UserID  string `json:"user_id"`
+				NewUser string `json:"new_user"`
 			}
 			if !readJSON(w, r, &in) {
 				return
 			}
 			payload["name"] = in.Name
+			if action == "database_create" {
+				payload["user_id"], payload["new_user"] = in.UserID, in.NewUser
+			}
 		}
 		op, err := s.databases.Manage(r.Context(), r.PathValue("id"), action, payload)
 		if errors.Is(err, store.ErrConflict) {

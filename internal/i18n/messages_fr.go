@@ -13,6 +13,11 @@ func init() {
 		"an agent with this name already exists":                 "Un agent porte déjà ce nom",
 		"the agent operation failed; check Docker and try again": "L’opération sur l’agent a échoué. Vérifiez Docker et réessayez.",
 
+		"name the variables that receive the connection": "Nommez les variables qui reçoivent la connexion",
+		"a variable receives one of HOST, PORT, DATABASE, USERNAME, PASSWORD or URL": "Une variable reçoit HOST, PORT, DATABASE, USERNAME, PASSWORD ou URL",
+		"the variable %s already has a value": "La variable %s a déjà une valeur",
+		"the user %s has no access to the database %s; give it access under Databases & users": "L’utilisateur %s n’a pas accès à la base de données %s ; donnez-lui l’accès dans Bases de données et utilisateurs",
+		"choose an existing user or a new one, not both": "Choisissez un utilisateur existant ou un nouveau, pas les deux",
 		"Choose a network or cancel the pending change": "Choisissez un réseau ou annulez le changement prévu",
 		"that project is still on the server's shared network, which the apps of every team can reach; give it a private network, or first put what you move on Isolated or a named network (an app changes network when it is deployed)": "Ce projet est encore sur le réseau partagé du serveur, que les applications de toutes les équipes peuvent joindre ; donnez-lui un réseau privé, ou mettez d’abord ce que vous déplacez sur Isolé ou un réseau nommé (une application change de réseau à son déploiement)",
 		"restart this database first: its container is from before its project had a private network": "Redémarrez d’abord cette base de données : son conteneur date d’avant le réseau privé du projet",

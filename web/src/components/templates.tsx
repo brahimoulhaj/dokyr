@@ -1,5 +1,5 @@
 import { NetworkChoice, useNetwork } from './network'
-import { ServerPicker, nodesKey, useServers } from './app-placement'
+import { ServerPicker, nodesKey } from './app-placement'
 import { databasesQuery } from '../lib/databases'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -7,7 +7,7 @@ import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, templatesQuery, type App, type Template } from '../lib/api'
 import { engineLabel } from '../lib/databases'
 import { useT } from '../lib/i18n'
-import { deployNew, wantsDeploy } from '../lib/new-app'
+import { connectNext, deployNew, wantsDeploy } from '../lib/new-app'
 import { CreateActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout'
 import { SourceToggle, type OtherSource, type SourceForm } from './source'
 import { cx, Empty, ErrorNote, Field, QueryState } from './ui'
@@ -17,8 +17,9 @@ import { TemplateIcon } from './template-icon'
 /**
  * The new app form with a template as the source: pick one, name it, and the app is created
  * with its volumes and variables, and deployed, beside the other apps of a template made of
- * several. A template that needs a database is only created: the app page asks to connect
- * one, or the one made with it is still starting. onSource leaves for another source.
+ * several. The database it needs is created with it, and the deployment waits for it to start;
+ * to use an existing one, the app is only created and its page asks which. onSource leaves for
+ * another source.
  */
 export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: string; onDone: () => void; onSource: (v: SourceForm['source_type'] | OtherSource) => void }) {
   const t = useT()
@@ -26,9 +27,8 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const navigate = useNavigate()
   const templates = useQuery(templatesQuery)
   const [runtime, setRuntime] = useState('')
-  const [withDatabase, setWithDatabase] = useState(false)
+  const [existing, setExisting] = useState(false)
   const [worker, setWorker] = useState('')
-  const servers = useServers()
   const [picked, setPicked] = useState('')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
@@ -50,19 +50,20 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
 
   const persistent = !!template && (template.volumes.length > 0 || template.services.some(s => s.volumes.length))
   const placement = persistent && ['spread', 'swarm'].includes(runtime) ? '' : runtime
-  const provision = withDatabase && !!template?.database
+  const provision = !existing && !!template?.database
   const network = useNetwork(projectId, !!template?.services.length || !!template?.database)
   const create = useMutation({
     mutationFn: async ({ tpl, deploy }: { tpl: Template; deploy: boolean }) => {
       const made = await api<{ app: App; apps: App[] }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: network.vpc, name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } })
       // The template's own app comes first in the list, and needs the others: last.
-      const deployed = deploy && !tpl.database && await deployNew([...made.apps.slice(1), made.app])
+      const deployed = deploy && (provision || !tpl.database) && await deployNew([...made.apps.slice(1), made.app])
       return { app: made.app, deployed }
     },
     onSuccess: ({ app, deployed }) => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       queryClient.invalidateQueries({ queryKey: nodesKey })
       queryClient.invalidateQueries({ queryKey: databasesQuery.queryKey })
+      if (template?.database && !provision) connectNext.add(app.id)
       navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id }, search: deployed ? { tab: 'deployments' } : {} })
     },
   })
@@ -152,16 +153,23 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
         </div>
       )}
       {template && <ServerPicker value={placement} onChange={setRuntime} persistent={persistent} />}
-      {template?.database && servers.data?.enabled && <div className="space-y-3 border border-line p-4">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={withDatabase} onChange={e => setWithDatabase(e.target.checked)} />
-          {t.connectDb.newTitle(engineLabel(template.database.engine))} · {name || template.id}-db
-        </label>
-        {provision && <ServerPicker database value={worker} onChange={setWorker} />}
-      </div>}
+      {template?.database && (
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-xs text-muted">{t.connectDb.database}</legend>
+          <label className="flex cursor-pointer items-start gap-3 text-sm">
+            <input type="radio" name="template-database" className="mt-1 accent-[var(--color-accent)]" checked={!existing} onChange={() => setExisting(false)} />
+            <span>{t.connectDb.createNew(engineLabel(template.database.engine))} · <bdi className="text-muted">{name || template.id}-db</bdi></span>
+          </label>
+          {provision && <ServerPicker database value={worker} onChange={setWorker} />}
+          <label className="flex cursor-pointer items-start gap-3 text-sm">
+            <input type="radio" name="template-database" className="mt-1 accent-[var(--color-accent)]" checked={existing} onChange={() => setExisting(true)} />
+            <span>{t.connectDb.useExisting}<span className="block text-xs text-muted">{t.connectDb.useExistingHint}</span></span>
+          </label>
+        </fieldset>
+      )}
       <NetworkChoice {...network.choice} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-      <CreateActions pending={create.isPending} disabled={!template} onlyCreate={template?.database && t.templates.create(template.name)} onCancel={onDone} />
+      <CreateActions pending={create.isPending} disabled={!template} onlyCreate={template?.database && existing ? t.templates.create(template.name) : undefined} onCancel={onDone} />
     </NewAppLayout>
   )
 }

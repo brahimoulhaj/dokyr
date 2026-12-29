@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -171,7 +172,12 @@ func TestTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	shopUser := added.ID
-	got = call("POST", connect, map[string]any{"instance_id": maria.ID, "database_id": shopDB.ID, "user_id": shopUser}, 200)
+	byShopUser := map[string]any{"instance_id": maria.ID, "database_id": shopDB.ID, "user_id": shopUser}
+	call("POST", connect, byShopUser, 422) // it has no access to that database yet
+	if err := st.SetDatabaseGrant(ctx, shopUser, shopDB.ID, "full"); err != nil {
+		t.Fatal(err)
+	}
+	got = call("POST", connect, byShopUser, 200)
 	env := got["environment"].(map[string]any)
 	if env["WORDPRESS_DB_NAME"] != "shop" || env["WORDPRESS_DB_USER"] != "shopuser" || env["WORDPRESS_DB_HOST"] != database.ContainerName(maria.ID)+":3306" {
 		t.Fatalf("connected with values = %v", env)
@@ -222,10 +228,23 @@ func TestTemplates(t *testing.T) {
 		t.Fatalf("start period = %d", hc.StartPeriod)
 	}
 
+	// Its database is made with it, on a server without Swarm like this one too.
 	out = call("POST", base+"wordpress", map[string]any{"name": "auto", "database": map[string]any{}}, 201)
 	auto, err := st.GetApp(ctx, out["app"].(map[string]any)["id"].(string))
 	if err != nil || auto.Environment["WORDPRESS_DB_HOST"] != "${db.auto-db.HOST}:${db.auto-db.PORT}" {
 		t.Fatalf("WordPress connection = %q, %v", auto.Environment["WORDPRESS_DB_HOST"], err)
+	}
+	svc.Wait()
+	instances, err := st.ListDBInstances(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(instances, func(d store.DBInstance) bool { return d.Name == "auto-db" })
+	if i < 0 || instances[i].Status != "running" || instances[i].SwarmService || !store.SameNetwork(auto.ProjectID, auto.VPC, instances[i].ProjectID, instances[i].VPC) {
+		t.Fatalf("database of the template = %+v", instances)
+	}
+	if err := database.CheckReference(ctx, st, auto, instances[i]); err != nil {
+		t.Fatal(err)
 	}
 
 	// VPC membership connects projects without granting access to a different

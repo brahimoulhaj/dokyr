@@ -362,6 +362,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{id}/import/dokploy", s.requireAuth(s.handleImportDokploy))
 	mux.HandleFunc("POST /api/projects/{id}/import/dokploy/database", s.requireAuth(sessionOnly(s.handleCopyDokployDatabase)))
 	mux.HandleFunc("GET /api/templates", s.requireAuth(s.handleListTemplates))
+	mux.HandleFunc("GET /api/apps/{id}/databases", s.requireAuth(s.handleAppDatabases))
 	mux.HandleFunc("POST /api/apps/{id}/database", s.requireAuth(sessionOnly(s.handleConnectDatabase)))
 	mux.HandleFunc("POST /api/projects/{id}/templates/{template}", s.requireAuth(s.handleCreateFromTemplate))
 

@@ -40,6 +40,26 @@ instance [accessible from all projects](databases.md#access-from-all-projects) o
 closes it (admins and the owner, browser session only). It answers the instance, whose
 `shared` field says which. The change applies at once to a running instance.
 
+`GET /api/apps/{id}/databases` lists the databases of the team as the app will see them after its next
+deployment. `problem` is empty when its variables can refer to the database, else `network`, `name`
+(another database of that name is in the way) or `shared_network`. `join` is the network that would
+bring the app within reach, for `PUT /api/apps/{id}/vpc`; `can_share` says that opening the database
+to all projects would do.
+
+A browser session can use `POST /api/apps/{id}/database` to write a connection into the app's
+variables:
+
+```json
+{"instance_id":"…","variables":{"DATABASE_URL":"URL"},"replace":false}
+```
+
+`variables` gives each variable its field: `HOST`, `PORT`, `DATABASE`, `USERNAME`, `PASSWORD` or
+`URL`. An app made from a template that uses a database can leave it out: the template's own variables
+are filled. `database_id` and `user_id` choose another database or user of the instance; the user must
+already have access to the database. It answers `409` with the code `variable_exists` when a variable
+has another value and `replace` is not `true`, and `422` when the database is out of the app's reach.
+Nothing is deployed.
+
 `PATCH /api/databases/{id}` with `{"name":"cache"}` renames an instance, and with
 `{"project_id":"…"}` moves it to another project, one at a time. Like creating, sharing or placing
 one, it answers `409` with the code `conflict` when an app could not tell two databases of that

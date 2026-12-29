@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,7 @@ func TestManageDatabasesUsersAndGrants(t *testing.T) {
 				return op
 			}
 			submit("database_create", map[string]string{"name": "analytics_data"})
+
 			op := submit("user_create", map[string]string{"name": "reporter"})
 			password, err := svc.st.DatabaseUserPassword(ctx, d.ID, "reporter")
 			if err != nil || len(password) < 40 {
@@ -162,6 +164,79 @@ func TestManageDatabasesUsersAndGrants(t *testing.T) {
 			for _, cmd := range h.commands {
 				if strings.Contains(strings.Join(cmd.Args, " "), creds["root_password"]) {
 					t.Fatal("administrator password is in command arguments")
+				}
+			}
+		})
+	}
+}
+
+func TestDatabaseMadeForUser(t *testing.T) {
+	for _, engine := range []struct{ name, version string }{{"postgres", "18"}, {"mariadb", "11.8"}, {"mysql", "9.7"}} {
+		t.Run(engine.name, func(t *testing.T) {
+			svc, _, p := testService(t)
+			ctx := context.Background()
+			d, err := svc.Create(ctx, input(p, engine.name, engine.version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc.Wait()
+			catalog, err := svc.Catalog(ctx, d.ID)
+			if err != nil || len(catalog.Databases) != 1 || len(catalog.Users) != 1 || len(catalog.Grants) != 1 {
+				t.Fatalf("initial catalog: %+v %v", catalog, err)
+			}
+			submit := func(action string, payload map[string]string) store.DBOperation {
+				t.Helper()
+				op, err := svc.Manage(ctx, d.ID, action, payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				svc.Wait()
+				op, err = svc.st.GetDBOperation(ctx, op.ID)
+				if err != nil || op.Status != "succeeded" {
+					t.Fatalf("operation failed: %+v %v", op, err)
+				}
+				if got, _ := svc.st.GetDBInstance(ctx, d.ID); got.Status != "running" {
+					t.Fatalf("management changed instance lifecycle status: %s %+v", action, got)
+				}
+				return op
+			}
+			submit("database_create", map[string]string{"name": "analytics_data"})
+			// A database made for a user is open to it at once, and one made with its user too.
+			access := func(database, user string) string {
+				t.Helper()
+				catalog, err := svc.Catalog(ctx, d.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, g := range catalog.Grants {
+					if slices.Contains(catalog.Databases, store.ManagedDatabase{ID: g.DatabaseID, Name: database}) &&
+						slices.ContainsFunc(catalog.Users, func(u store.DatabaseUser) bool { return u.ID == g.UserID && u.Name == user }) {
+						return g.Access
+					}
+				}
+				return "none"
+			}
+			if got := access("analytics_data", d.Username); got != "none" {
+				t.Fatalf("a database made for nobody is open: %s", got)
+			}
+			var appUser string
+			for _, u := range catalog.Users {
+				if u.Initial {
+					appUser = u.ID
+				}
+			}
+			submit("database_create", map[string]string{"name": "invoices", "user_id": appUser})
+			submit("database_create", map[string]string{"name": "letters", "new_user": "clerk"})
+			if a, b, c := access("invoices", d.Username), access("letters", "clerk"), access("letters", d.Username); a != "full" || b != "full" || c != "none" {
+				t.Fatalf("access = %s, %s, %s", a, b, c)
+			}
+			if pass, err := svc.st.DatabaseUserPassword(ctx, d.ID, "clerk"); err != nil || len(pass) < 40 {
+				t.Fatal("the new user has no password", err)
+			}
+			for _, bad := range []map[string]string{{"user_id": "missing"}, {"new_user": "clerk"}, {"new_user": "root"}, {"user_id": appUser, "new_user": "other"}} {
+				bad["name"] = "refused"
+				if _, err := svc.Manage(ctx, d.ID, "database_create", bad); err == nil {
+					t.Fatalf("accepted %v", bad)
 				}
 			}
 		})

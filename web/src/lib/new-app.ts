@@ -9,6 +9,9 @@ export const createOnlyValue = 'create'
 export const wantsDeploy = (e: FormEvent) =>
   ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value !== createOnlyValue
 
+/** The apps just made to use an existing database: their page opens the sheet that connects it. */
+export const connectNext = new Set<string>()
+
 /**
  * Starts the first deployment of new apps, one after the other: the ones others depend on
  * first. The apps exist either way, so a refusal is a toast and Deploy on the app's page

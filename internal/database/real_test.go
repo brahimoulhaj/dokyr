@@ -188,6 +188,28 @@ func TestRealDatabaseInstances(t *testing.T) {
 				}
 			}
 			synced("nothing to change") // a user without any access yet
+			// Made with its user, a database is that user's alone; made for the application
+			// user, it is within reach of the references of apps.
+			manage("database_create", map[string]string{"name": "letters", "new_user": "clerk"}, "succeeded")
+			clerk, err := st.DatabaseUserPassword(ctx, did, "clerk")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, u := range catalog.Users {
+				if u.Initial {
+					manage("database_create", map[string]string{"name": "invoices", "user_id": u.ID}, "succeeded")
+				}
+			}
+			as := func(user, password, database string) error {
+				return ex.Exec(ctx, ContainerName(did), userCommand(d, user, password, database, "CREATE TABLE made (n INTEGER PRIMARY KEY); INSERT INTO made VALUES (1);\n"))
+			}
+			if err := errors.Join(as("clerk", clerk, "letters"), as(d.Username, creds["password"], "invoices")); err != nil {
+				t.Fatal("a user cannot use the database made for it", err)
+			}
+			if as("clerk", clerk, "invoices") == nil || as(d.Username, creds["password"], "letters") == nil || as("clerk", clerk, d.DatabaseName) == nil {
+				t.Fatal("a user can use a database made for another")
+			}
+			synced("nothing to change")
 			grant("read_only", "succeeded")
 			synced("nothing to change")
 			if err := asReporter("SELECT * FROM records;\n"); err != nil {

@@ -202,7 +202,26 @@ Docker answers again.
 
 ## Connecting an app
 
-In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),
+On the app, **Settings → Environment → Connect database** lists the databases of the team, those
+the app can use first. Choose one, or create one there, and choose where its connection is
+written: one variable with the full address (`DATABASE_URL`, or `REDIS_URL` for Redis), or separate
+variables with a prefix (`DB_HOST`, `DB_PORT`, …). A variable that already has a value is replaced
+only after you confirm. **Connect and redeploy** applies it at once; **Connect only** leaves it for
+the next deployment.
+
+A database out of the app's reach is listed with the reason and what would open it. Each of these
+changes who reaches what, so each asks first:
+
+- **Put the app on the network** of the database, applied by the app's next deployment. The app
+  leaves the network it is on, and what is only there.
+- **Open to all projects**, for admins and the owner: see
+  [Access from all projects](#access-from-all-projects).
+
+An isolated database, or one on the private network of another project, has no network the app can
+join: open it to all projects, or choose another network for it in its settings.
+
+By default the variables hold references, read at each deployment. To write them yourself, set
+`DATABASE_URL=${db.main.URL}` (for an instance named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
 `${db.main.USERNAME}` and `${db.main.PASSWORD}`. References look on the app's network, then among the instances
 [accessible from all projects](#access-from-all-projects),
@@ -214,11 +233,18 @@ and `${db.main.shop.HOST}`, `.PORT`, `.DATABASE`, `.USERNAME` and `.PASSWORD` wo
 is written as **Databases & users** lists it, dots and dashes included. The **Connection** tab has
 the reference of each database, ready to copy.
 
-Every reference is for the instance's application user, the one it was created with. A database
-added later is closed to this user: open it with **Give full access** in the **Connection** tab, or
-choose a permission under **Databases & users**. Without access, the deployment fails and says so.
-Every app that can use the instance can then use that database. One that only another user has
-access to cannot be referenced: for that, give the app the user's connection details.
+Every reference is for the instance's application user, the one it was created with. **Create
+database** under **Databases & users** asks who uses it:
+
+- **The application user**, the default: the reference works at once, and every app that can use
+  the instance can read and change this database.
+- **A new user**, for this database alone. No reference reaches it: choose the user in **Connect
+  database**, which writes its connection details into the app's variables, the address and the
+  password as secrets. Connect again after changing that password.
+
+A database added earlier, or through the API without a user, is closed to the application user: open
+it with **Give full access** in the **Connection** tab, or choose a permission under **Databases &
+users**. Without access, the deployment fails and says so.
 
 Connection → Reveal shows only the application credentials and requires a browser session.
 
@@ -279,7 +305,9 @@ the panel cannot handle safely (unusual characters) and administrator accounts a
 ## Databases, users and grants API
 
 Endpoints: `GET /api/databases/{id}/catalog`, `POST /api/databases/{id}/databases` and
-`POST /api/databases/{id}/users` (body `{"name":"analytics"}`), and
+`POST /api/databases/{id}/users` (body `{"name":"analytics"}`; for a database, add
+`"user_id"` to give full access to a user of the instance, or `"new_user":"reporter"` to one made
+with it), and
 `PUT /api/databases/{id}/grants` (body `{"database_id":"…","user_id":"…","access":"read_only"}`).
 Writes require a browser session and return a tracked operation (202). User credentials:
 `GET /api/databases/{id}/users/{user-id}/connection?database_id={database-id}`, session only,

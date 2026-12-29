@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"panel/internal/brand"
@@ -117,6 +118,8 @@ func (s *Service) Manage(ctx context.Context, id, action string, input map[strin
 				return store.DBOperation{}, err
 			}
 			payload["password"] = secret
+		} else if err := databaseOwner(d, catalog, input, payload); err != nil {
+			return store.DBOperation{}, err
 		}
 	case "grant_update":
 		var db store.ManagedDatabase
@@ -193,6 +196,43 @@ func (s *Service) Manage(ctx context.Context, id, action string, input map[strin
 	return op, nil
 }
 
+// databaseOwner reads who gets full access to a database being created, if anyone: the user
+// user_id of the instance, or new_user, made with it.
+func databaseOwner(d store.DBInstance, catalog store.DatabaseCatalog, input, payload map[string]string) error {
+	id, name := input["user_id"], input["new_user"]
+	switch {
+	case id == "" && name == "":
+		return nil
+	case id != "" && name != "":
+		return fmt.Errorf("%w: choose an existing user or a new one, not both", ErrInvalid)
+	case id != "":
+		for _, u := range catalog.Users {
+			if u.ID == id {
+				payload["username"] = u.Name
+				return nil
+			}
+		}
+		return store.ErrNotFound
+	}
+	if !validSQLName(name) {
+		return fmt.Errorf("%w: use a non-reserved name starting with a lowercase letter, followed by lowercase letters, digits or underscores (maximum 48 characters)", ErrInvalid)
+	}
+	if d.Engine == "mysql" && len(name) > mysqlUserMax {
+		return fmt.Errorf("%w: a MySQL user name has at most %d characters", ErrInvalid, mysqlUserMax)
+	}
+	for _, u := range catalog.Users {
+		if u.Name == name {
+			return store.ErrConflict
+		}
+	}
+	secret, err := password()
+	if err != nil {
+		return err
+	}
+	payload["username"], payload["password"] = name, secret
+	return nil
+}
+
 func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) error {
 	d, err := s.st.GetDBInstance(ctx, op.InstanceID)
 	if err != nil {
@@ -226,76 +266,28 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		}
 		return nil
 	case "database_create":
-		for _, db := range catalog.Databases {
-			if db.Name == p["name"] {
-				return nil
+		// The access is given even when the database is there: a restart may have cut in between.
+		if !slices.ContainsFunc(catalog.Databases, func(db store.ManagedDatabase) bool { return db.Name == p["name"] }) {
+			if err := s.createDatabase(ctx, d, run, p["name"]); err != nil {
+				return err
 			}
 		}
-		sql := "CREATE DATABASE " + sqlIdentifier(d.Engine, p["name"]) + ";\n"
-		if err := run("postgres", sql); err != nil {
-			return errors.New("Database creation failed; the name may already exist on the server")
+		if p["username"] == "" {
+			return nil
 		}
-		if d.Engine == "postgres" {
-			if err := run(p["name"], "REVOKE ALL ON DATABASE "+pgIdentifier(p["name"])+" FROM PUBLIC;\nREVOKE CREATE ON SCHEMA public FROM PUBLIC;\n"); err != nil {
-				return errors.New("Database created, but its initial access could not be configured")
-			}
-			if _, vector := postgresVersion(d.Version); vector {
-				if err := run(p["name"], createVector); err != nil {
-					return errors.New("Database created, but the vector extension could not be added to it")
-				}
+		if p["password"] != "" {
+			if err := s.createUser(ctx, d, c, host, catalog, op.ID, p["username"], p["password"]); err != nil {
+				return errors.New("Database created, but not its user; create the user and give it access under Databases & users")
 			}
 		}
-		_, err = s.st.AddManagedDatabase(ctx, d.ID, p["name"])
+		if catalog, err = s.Catalog(ctx, d.ID); err != nil {
+			return errors.New("the database catalog could not be read")
+		}
+		if err := s.giveFullAccess(ctx, d, run, catalog, p["username"], p["name"]); err != nil {
+			return errors.New("Database created, but its user has no access to it yet; give it access under Databases & users")
+		}
 	case "user_create":
-		for _, user := range catalog.Users {
-			if user.Name == p["name"] {
-				return nil
-			}
-		}
-		if d.Engine == "postgres" {
-			if err := run("postgres", "REVOKE CONNECT, TEMPORARY ON DATABASE "+pgIdentifier(d.DatabaseName)+" FROM PUBLIC;\n"); err != nil {
-				return errors.New("The initial database's explicit access rules could not be configured")
-			}
-		}
-		marker := brand.Slug + ":user:" + op.ID
-		sql := "BEGIN;\nCREATE ROLE " + pgIdentifier(p["name"]) + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD " + sqlLiteral(p["password"]) + ";\nCOMMENT ON ROLE " + pgIdentifier(p["name"]) + " IS " + sqlLiteral(marker) + ";\nCOMMIT;\n"
-		if isMySQL(d.Engine) {
-			sql = "CREATE USER " + mariaAccount(p["name"]) + " IDENTIFIED BY " + sqlLiteral(p["password"]) + ";\n"
-		}
-		if createErr := run("postgres", sql); createErr != nil {
-			// PostgreSQL creates the role and a shared-object marker atomically.
-			// MySQL's and MariaDB's auto-committing CREATE USER is verified over the private
-			// network using this operation's random password. Never replace a user.
-			verify := loginCommand(d, p["name"], p["password"])
-			if d.Engine == "postgres" {
-				verify = adminCommand(d, c, "postgres", "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="+sqlLiteral(p["name"])+" AND shobj_description(oid,'pg_authid')="+sqlLiteral(marker)+") THEN RAISE EXCEPTION 'existing role is not owned by this operation'; END IF; END $$;\n")
-			}
-			if verifyErr := host.Exec(ctx, runtimeName(d), verify); verifyErr != nil {
-				return errors.New("User creation failed; the name may already exist on the server. Existing users are never replaced")
-			}
-		}
-		if d.Engine == "postgres" {
-			// Include future objects created by the newly managed user in existing grants.
-			for _, g := range catalog.Grants {
-				var dbName, userName string
-				for _, db := range catalog.Databases {
-					if db.ID == g.DatabaseID {
-						dbName = db.Name
-					}
-				}
-				for _, u := range catalog.Users {
-					if u.ID == g.UserID {
-						userName = u.Name
-					}
-				}
-				if dbName != "" && userName != "" {
-					if e := run(dbName, pgDefaults(p["name"], userName, g.Access)); e != nil {
-						return errors.New("User created, but default permissions could not be configured")
-					}
-				}
-			}
-		}
-		_, err = s.st.AddDatabaseUser(ctx, d.ID, p["name"], p["password"], false)
+		return s.createUser(ctx, d, c, host, catalog, op.ID, p["name"], p["password"])
 	case "grant_update":
 		if err := run(p["database"], grantSQL(d, p, catalog)); err != nil {
 			return errors.New("Permission update failed. Check the instance; a PostgreSQL user owning objects cannot be downgraded until ownership is transferred")
@@ -347,9 +339,110 @@ func (s *Service) manageOperation(ctx context.Context, op store.DBOperation) err
 		}
 	}
 	if err != nil {
-		return errors.New("The SQL operation completed, but the panel catalog could not be saved")
+		return errUncatalogued
 	}
 	return nil
+}
+
+var errUncatalogued = errors.New("The SQL operation completed, but the panel catalog could not be saved")
+
+func (s *Service) createDatabase(ctx context.Context, d store.DBInstance, run func(db, sql string) error, name string) error {
+	sql := "CREATE DATABASE " + sqlIdentifier(d.Engine, name) + ";\n"
+	if err := run("postgres", sql); err != nil {
+		return errors.New("Database creation failed; the name may already exist on the server")
+	}
+	if d.Engine == "postgres" {
+		if err := run(name, "REVOKE ALL ON DATABASE "+pgIdentifier(name)+" FROM PUBLIC;\nREVOKE CREATE ON SCHEMA public FROM PUBLIC;\n"); err != nil {
+			return errors.New("Database created, but its initial access could not be configured")
+		}
+		if _, vector := postgresVersion(d.Version); vector {
+			if err := run(name, createVector); err != nil {
+				return errors.New("Database created, but the vector extension could not be added to it")
+			}
+		}
+	}
+	if _, err := s.st.AddManagedDatabase(ctx, d.ID, name); err != nil {
+		return errUncatalogued
+	}
+	return nil
+}
+
+func (s *Service) createUser(ctx context.Context, d store.DBInstance, c map[string]string, host Host, catalog store.DatabaseCatalog, opID, name, password string) error {
+	run := func(db, sql string) error { return host.Exec(ctx, runtimeName(d), adminCommand(d, c, db, sql)) }
+	for _, user := range catalog.Users {
+		if user.Name == name {
+			return nil
+		}
+	}
+	if d.Engine == "postgres" {
+		if err := run("postgres", "REVOKE CONNECT, TEMPORARY ON DATABASE "+pgIdentifier(d.DatabaseName)+" FROM PUBLIC;\n"); err != nil {
+			return errors.New("The initial database's explicit access rules could not be configured")
+		}
+	}
+	marker := brand.Slug + ":user:" + opID
+	sql := "BEGIN;\nCREATE ROLE " + pgIdentifier(name) + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT PASSWORD " + sqlLiteral(password) + ";\nCOMMENT ON ROLE " + pgIdentifier(name) + " IS " + sqlLiteral(marker) + ";\nCOMMIT;\n"
+	if isMySQL(d.Engine) {
+		sql = "CREATE USER " + mariaAccount(name) + " IDENTIFIED BY " + sqlLiteral(password) + ";\n"
+	}
+	if createErr := run("postgres", sql); createErr != nil {
+		// PostgreSQL creates the role and a shared-object marker atomically.
+		// MySQL's and MariaDB's auto-committing CREATE USER is verified over the private
+		// network using this operation's random password. Never replace a user.
+		verify := loginCommand(d, name, password)
+		if d.Engine == "postgres" {
+			verify = adminCommand(d, c, "postgres", "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="+sqlLiteral(name)+" AND shobj_description(oid,'pg_authid')="+sqlLiteral(marker)+") THEN RAISE EXCEPTION 'existing role is not owned by this operation'; END IF; END $$;\n")
+		}
+		if verifyErr := host.Exec(ctx, runtimeName(d), verify); verifyErr != nil {
+			return errors.New("User creation failed; the name may already exist on the server. Existing users are never replaced")
+		}
+	}
+	if d.Engine == "postgres" {
+		// Include future objects created by the newly managed user in existing grants.
+		for _, g := range catalog.Grants {
+			var dbName, userName string
+			for _, db := range catalog.Databases {
+				if db.ID == g.DatabaseID {
+					dbName = db.Name
+				}
+			}
+			for _, u := range catalog.Users {
+				if u.ID == g.UserID {
+					userName = u.Name
+				}
+			}
+			if dbName != "" && userName != "" {
+				if e := run(dbName, pgDefaults(name, userName, g.Access)); e != nil {
+					return errors.New("User created, but default permissions could not be configured")
+				}
+			}
+		}
+	}
+	if _, err := s.st.AddDatabaseUser(ctx, d.ID, name, password, false); err != nil {
+		return errUncatalogued
+	}
+	return nil
+}
+
+// giveFullAccess is the grant_update of a user and a database already in the catalog.
+func (s *Service) giveFullAccess(ctx context.Context, d store.DBInstance, run func(db, sql string) error, catalog store.DatabaseCatalog, user, name string) error {
+	var userID, databaseID string
+	for _, u := range catalog.Users {
+		if u.Name == user {
+			userID = u.ID
+		}
+	}
+	for _, db := range catalog.Databases {
+		if db.Name == name {
+			databaseID = db.ID
+		}
+	}
+	if userID == "" || databaseID == "" {
+		return store.ErrNotFound
+	}
+	if err := run(name, grantSQL(d, map[string]string{"access": "full", "username": user, "database": name}, catalog)); err != nil {
+		return err
+	}
+	return s.st.SetDatabaseGrant(ctx, userID, databaseID, "full")
 }
 
 func pgIdentifier(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }

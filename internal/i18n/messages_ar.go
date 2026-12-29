@@ -13,6 +13,11 @@ func init() {
 		"an agent with this name already exists":                 "يوجد وكيل بهذا الاسم بالفعل",
 		"the agent operation failed; check Docker and try again": "فشلت عملية الوكيل. تحقق من Docker وحاول مرة أخرى.",
 
+		"name the variables that receive the connection": "حدّد أسماء المتغيرات التي تستقبل الاتصال",
+		"a variable receives one of HOST, PORT, DATABASE, USERNAME, PASSWORD or URL": "يستقبل كل متغير إحدى القيم HOST أو PORT أو DATABASE أو USERNAME أو PASSWORD أو URL",
+		"the variable %s already has a value": "للمتغير %s قيمة بالفعل",
+		"the user %s has no access to the database %s; give it access under Databases & users": "ليس للمستخدم %s وصول إلى قاعدة البيانات %s؛ امنحه الوصول من «قواعد البيانات والمستخدمون»",
+		"choose an existing user or a new one, not both": "اختر مستخدمًا موجودًا أو مستخدمًا جديدًا، لا كليهما",
 		"Choose a network or cancel the pending change": "اختر شبكة أو ألغ التغيير المعلق",
 		"that project is still on the server's shared network, which the apps of every team can reach; give it a private network, or first put what you move on Isolated or a named network (an app changes network when it is deployed)": "لا يزال ذلك المشروع على الشبكة المشتركة للخادم، التي تصل إليها تطبيقات جميع الفرق؛ امنحه شبكة خاصة، أو ضع أولًا ما تنقله على «معزول» أو على شبكة مسمّاة (يغيّر التطبيق شبكته عند نشره)",
 		"restart this database first: its container is from before its project had a private network": "أعد تشغيل قاعدة البيانات هذه أولًا: حاويتها أقدم من الشبكة الخاصة بالمشروع",

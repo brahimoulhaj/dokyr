@@ -24,12 +24,20 @@ export type DatabaseInstance = {
   database_count?: number; user_count?: number; backup_policies?: number
   last_backup_at?: string | null; last_backup_status?: string
 }
-/** The instances an app's variables can name: those on its network, then the ones accessible
- *  from all projects, unless one on its network has the same name. */
-export function databasesFor(app: { vpc: string | null; project_id: string }, all: DatabaseInstance[]) {
-  const own = all.filter((d) => (app.vpc == null ? d.vpc == null && d.project_id === app.project_id : !!app.vpc && d.vpc === app.vpc))
-  return [...own, ...all.filter((d) => d.shared && !own.some((o) => o.name === d.name))]
+/** A database of the team as one app sees it, on the network its next deployment puts it on. */
+export type AppDatabase = Pick<DatabaseInstance, 'id' | 'name' | 'project_id' | 'engine' | 'version' | 'database_name' | 'username' | 'status' | 'desired_state' | 'shared' | 'vpc'> & {
+  /** Why the app's variables cannot name it; '' when they can. */
+  problem: '' | 'network' | 'name' | 'shared_network'
+  /** The network that would put the app within reach of it. */
+  join: string | null
+  /** Opening it to all projects would do. */
+  can_share: boolean
 }
+export const appDatabasesQuery = (appId: string) => ({
+  queryKey: ['databases', 'app', appId] as const,
+  queryFn: () => api<AppDatabase[]>(`/apps/${appId}/databases`),
+  refetchInterval: poll(3000),
+})
 /** Another database of the same name that some app could mean by the same reference: one shared
  *  like this one, or on its named network. New ones are refused; this finds those made before that. */
 export function nameClash(d: DatabaseInstance, all: DatabaseInstance[]) {
