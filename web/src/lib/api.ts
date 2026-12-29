@@ -160,6 +160,8 @@ export type Project = {
   apps_running?: number
   apps_stopped?: number
   apps_not_deployed?: number
+  /** Apps whose newest deployment failed, whether or not an older one runs. */
+  apps_failed?: number
   databases?: number
   domains?: number
   last_deploy_at?: string | null
@@ -242,6 +244,9 @@ export type App = {
   current_deployment_id: string
   /** What the container is doing right now, when the runtime is available. */
   runtime_state?: string
+  /** How the newest deployment went, or that it is still going; not in the answer to a change. */
+  last_deploy_status?: Deployment['status']
+  last_deploy_error?: string
   /** The health monitor's last view, for a running app (checked every 30 s). */
   health?: { status: 'unknown' | 'healthy' | 'unhealthy' | 'down'; reason: string; since: string; checked_at: string; probe: string; restarts: number }
   created_at: string

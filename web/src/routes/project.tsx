@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, appQuery, appsQuery, isWildcard, projectQuery, projectsQuery, routesQuery, type App, type Project, type Route } from '../lib/api'
-import { appSource, appStatus } from '../lib/format'
+import { appSource, appStatus, deployFailed } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { Sheet } from '../components/sheet'
 import { EnvironmentEditor } from '../components/environment'
@@ -273,7 +273,8 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
 function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<typeof useServers>['data']; app: App; routes: Route[]; picked: boolean; onPick: (on: boolean) => void }) {
   const live = useQuery({ ...appQuery(app.id), refetchInterval: poll(10_000) })
   const t = useT()
-  const status = appStatus(live.data ?? app, false)
+  const now = live.data ?? app
+  const status = appStatus(now, false)
   return (
     <li className={cx('flex items-center gap-2 pe-4', picked && 'bg-raised')}>
       <label className="flex cursor-pointer items-center self-stretch ps-4">
@@ -284,7 +285,7 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
         params={{ projectId: app.project_id, appId: app.id }}
         className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 hover:bg-raised"
       >
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1 basis-60">
           <span className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm">{app.name}</span><VpcLabel value={app.vpc} />
             <ServerBadges data={servers} id={app.id} />
@@ -295,6 +296,11 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
           {routes.length > 0 && (
             <span dir="ltr" className="block truncate text-xs text-muted">
               {routes.map((r) => r.url.replace(/^https?:\/\//, '')).join('  ·  ')}
+            </span>
+          )}
+          {deployFailed(now.last_deploy_status) && (
+            <span title={now.last_deploy_error} className="line-clamp-2 text-xs text-danger [overflow-wrap:anywhere]">
+              {now.current_deployment_id ? `${t.project.lastDeployFailed}: ` : ''}<bdi>{now.last_deploy_error}</bdi>
             </span>
           )}
         </span>

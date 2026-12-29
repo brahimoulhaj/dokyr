@@ -99,6 +99,10 @@ func TestTemplates(t *testing.T) {
 	if main := out["app"].(map[string]any); main["name"] != "obs" || main["template"] != "signoz" {
 		t.Fatalf("created = %v", out)
 	}
+	// Every app made is in the answer, the template's own first: the web app deploys them.
+	if made := out["apps"].([]any); len(made) != 4 || made[0].(map[string]any)["name"] != "obs" {
+		t.Fatalf("apps in the answer = %v", made)
+	}
 	apps, _ := st.ListApps(ctx, p.ID)
 	hosts := map[string]string{}
 	for _, a := range apps {

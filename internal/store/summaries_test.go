@@ -32,12 +32,26 @@ func TestProjectSummaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := sums[p.ID]
-	if got.AppsRunning != 1 || got.AppsStopped != 1 || got.AppsNotDeployed != 1 || got.Domains != 1 || got.Databases != 0 ||
+	if got.AppsRunning != 1 || got.AppsStopped != 1 || got.AppsNotDeployed != 1 || got.AppsFailed != 1 || got.Domains != 1 || got.Databases != 0 ||
 		got.LastDeployAt == nil || got.LastDeployStatus != DeployFailed || got.LastDeployApp != "api" {
 		t.Fatalf("summary %+v", got)
 	}
 	if e := sums[empty.ID]; e.LastDeployAt != nil || e.AppsRunning != 0 {
 		t.Fatalf("empty project %+v", e)
+	}
+	last, err := s.LastDeploys(ctx, p.ID)
+	if err != nil || len(last) != 2 || last[web.ID].Status != DeploySucceeded || last[api.ID] != (LastDeploy{DeployFailed, "boom"}) {
+		t.Fatalf("last deploys %+v, %v", last, err)
+	}
+	// The newest one counts: a retry in progress is no failure.
+	if _, err := s.CreateDeployment(ctx, api.ID, "manual", "nginx", 80, logPath); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.AppLastDeploy(ctx, api.ID); err != nil || d.Status == DeployFailed || d.Error != "" {
+		t.Fatalf("retry %+v, %v", d, err)
+	}
+	if sums, err := s.ProjectSummaries(ctx); err != nil || sums[p.ID].AppsFailed != 0 {
+		t.Fatalf("summary after a retry %+v, %v", sums[p.ID], err)
 	}
 }
 

@@ -12,6 +12,7 @@ export const en = {
   status: {
     deploying: 'deploying',
     notDeployed: 'not deployed',
+    deployFailed: 'deploy failed',
     stopped: 'stopped',
     running: 'running',
     crashing: 'crashing',
@@ -158,6 +159,7 @@ export const fr: typeof en = {
   status: {
     deploying: 'déploiement',
     notDeployed: 'non déployée',
+    deployFailed: 'déploiement échoué',
     stopped: 'arrêtée',
     running: 'en marche',
     crashing: 'plante',
@@ -308,6 +310,7 @@ export const ar: typeof en = {
   status: {
     deploying: 'قيد النشر',
     notDeployed: 'غير منشور',
+    deployFailed: 'فشل النشر',
     stopped: 'متوقف',
     running: 'يعمل',
     crashing: 'ينهار',
@@ -454,6 +457,7 @@ export const es: typeof en = {
   status: {
     deploying: 'desplegando',
     notDeployed: 'sin desplegar',
+    deployFailed: 'despliegue fallido',
     stopped: 'detenida',
     running: 'en ejecución',
     crashing: 'fallando',

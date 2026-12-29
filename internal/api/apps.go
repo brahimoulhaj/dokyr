@@ -125,6 +125,8 @@ type appJSON struct {
 	Strategy            string                      `json:"strategy"`       // rolling or recreate, from the mounts
 	PushDeploy          bool                        `json:"push_deploy"`    // image apps on the built-in registry: deploy when the tag is pushed
 	RuntimeState        string                      `json:"runtime_state,omitempty"`
+	LastDeployStatus    string                      `json:"last_deploy_status,omitempty"` // of the newest deployment; only when listing or getting apps
+	LastDeployError     string                      `json:"last_deploy_error,omitempty"`
 	Health              *deploy.AppHealth           `json:"health,omitempty"` // only on GET /api/apps/{id}, for a running app
 	CreatedAt           time.Time                   `json:"created_at"`
 	UpdatedAt           time.Time                   `json:"updated_at"`
@@ -744,8 +746,14 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "list apps", err)
 		return
 	}
+	last, err := s.store.LastDeploys(r.Context(), p.ID)
+	if err != nil {
+		s.internal(w, "last deployments", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, mapSlice(list, func(a store.App) appJSON {
 		out := toAppJSON(a)
+		out.LastDeployStatus, out.LastDeployError = last[a.ID].Status, last[a.ID].Error
 		if s.deployer != nil {
 			out.RuntimeState = s.deployer.RuntimeState(r.Context(), a.ID)
 		}
@@ -790,7 +798,13 @@ func (s *Server) handleGetApp(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get app", err, "") {
 		return
 	}
+	last, err := s.store.AppLastDeploy(r.Context(), a.ID)
+	if err != nil {
+		s.internal(w, "last deployment", err)
+		return
+	}
 	out := toAppJSON(a)
+	out.LastDeployStatus, out.LastDeployError = last.Status, last.Error
 	if s.deployer != nil {
 		out.NeedsRedeploy = s.deployer.NeedsRedeploy(r.Context(), a)
 		out.RuntimeState = s.deployer.RuntimeState(r.Context(), a.ID)

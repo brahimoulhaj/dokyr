@@ -5,13 +5,14 @@ import { useNavigate, useParams } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { NewFromCompose } from '../components/compose'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
-import { FormActions, NameList, NewAppLayout, SummaryRows } from '../components/new-app-layout'
+import { CreateActions, NameList, NewAppLayout, SummaryRows } from '../components/new-app-layout'
 import { builderLabel, SourceFields, sourceForm, sourceInput, usesDockerfile, type OtherSource, type SourceForm } from '../components/source'
 import { NewFromTemplate } from '../components/templates'
-import { Button, ErrorNote, Field, HelpTip, PageHeader, QueryState } from '../components/ui'
+import { ErrorNote, Field, HelpTip, PageHeader, QueryState } from '../components/ui'
 import { api, gitSourcesQuery, projectQuery, projectsQuery, registriesQuery, routesQuery, type App, type Route } from '../lib/api'
 import { environmentMap, parseEnvironment } from '../lib/environment'
 import { useT } from '../lib/i18n'
+import { deployNew, wantsDeploy } from '../lib/new-app'
 import { withToast } from '../lib/toasts'
 
 /**
@@ -57,7 +58,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
   const t = useT()
 
   const create = useMutation({
-    mutationFn: async (environment: Record<string, string>) => {
+    mutationFn: async ({ environment, deploy }: { environment: Record<string, string>; deploy: boolean }) => {
       const app = await api<App>(`/projects/${projectId}/apps`, {
         method: 'POST',
         body: { name, vpc: vpc ?? '', runtime: source.source_type === 'image' ? runtime : '', port: Number(port), ...sourceInput(source), environment, cpu_limit: Number(limits.cpu) || 0, memory_limit_mb: Number(limits.memory) || 0 },
@@ -65,13 +66,14 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
       // The app exists either way; a refused address is fixed on its Routing tab.
       const routed = !address || await withToast(() => api<Route>('/routes', { method: 'POST', body: { hostname: address, app_id: app.id } }),
         { loading: t.routing.adding(address), success: t.routing.added(address), error: t.routing.addFailed }).then(() => true, () => false)
-      return { app, routed }
+      const deployed = deploy && await deployNew([app])
+      return { app, routed, deployed }
     },
-    onSuccess: ({ app, routed }) => {
+    onSuccess: ({ app, routed, deployed }) => {
       queryClient.invalidateQueries({ queryKey: nodesKey })
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       queryClient.invalidateQueries({ queryKey: routesQuery.queryKey })
-      navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id }, search: routed ? {} : { tab: 'routing' } })
+      navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id }, search: !routed ? { tab: 'routing' } : deployed ? { tab: 'deployments' } : {} })
     },
   })
 
@@ -80,7 +82,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
     let environment: Record<string, string>
     try { environment = environmentMap(parseEnvironment(envText)) } catch { setEnvError(t.app.environmentInvalid); return }
     setEnvError('')
-    create.mutate(environment)
+    create.mutate({ environment, deploy: wantsDeploy(e) })
   }
 
   // What the form says so far, for the summary card. Variable values stay out of it.
@@ -175,14 +177,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
         </div>
       </details>
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-      <FormActions>
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? t.common.creating : t.project.createApp}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          {t.common.cancel}
-        </Button>
-      </FormActions>
+      <CreateActions pending={create.isPending} onCancel={onDone} />
     </NewAppLayout>
   )
 }

@@ -11,6 +11,7 @@ type ProjectSummary struct {
 	AppsRunning      int        `json:"apps_running"` // set to run and deployed
 	AppsStopped      int        `json:"apps_stopped"`
 	AppsNotDeployed  int        `json:"apps_not_deployed"`
+	AppsFailed       int        `json:"apps_failed"` // whose newest deployment failed, whether or not an older one runs
 	Databases        int        `json:"databases"`
 	Domains          int        `json:"domains"` // hostnames routed to its apps
 	LastDeployAt     *time.Time `json:"last_deploy_at"`
@@ -24,6 +25,7 @@ func (s *Store) ProjectSummaries(ctx context.Context) (map[string]ProjectSummary
  (SELECT COUNT(*) FROM apps a WHERE a.project_id=p.id AND a.desired_state='running' AND a.current_deployment_id IS NOT NULL AND a.current_deployment_id<>''),
  (SELECT COUNT(*) FROM apps a WHERE a.project_id=p.id AND a.desired_state<>'running' AND a.current_deployment_id IS NOT NULL AND a.current_deployment_id<>''),
  (SELECT COUNT(*) FROM apps a WHERE a.project_id=p.id AND (a.current_deployment_id IS NULL OR a.current_deployment_id='')),
+ (SELECT COUNT(*) FROM apps a JOIN deployments d ON d.id=(SELECT MAX(id) FROM deployments WHERE app_id=a.id) WHERE a.project_id=p.id AND d.status IN ('failed','rolled_back')),
  (SELECT COUNT(*) FROM db_instances d WHERE d.project_id=p.id),
  (SELECT COUNT(DISTINCT r.hostname) FROM routes r JOIN apps a ON a.id=r.app_id WHERE a.project_id=p.id),
  l.created_at, COALESCE(l.status,''), COALESCE(l.name,'')
@@ -40,7 +42,7 @@ FROM projects p LEFT JOIN (
 		var id string
 		var p ProjectSummary
 		var at sql.NullString
-		if err := rows.Scan(&id, &p.AppsRunning, &p.AppsStopped, &p.AppsNotDeployed, &p.Databases, &p.Domains, &at, &p.LastDeployStatus, &p.LastDeployApp); err != nil {
+		if err := rows.Scan(&id, &p.AppsRunning, &p.AppsStopped, &p.AppsNotDeployed, &p.AppsFailed, &p.Databases, &p.Domains, &at, &p.LastDeployStatus, &p.LastDeployApp); err != nil {
 			return nil, err
 		}
 		if at.Valid {
@@ -48,6 +50,42 @@ FROM projects p LEFT JOIN (
 			p.LastDeployAt = &t
 		}
 		out[id] = p
+	}
+	return out, rows.Err()
+}
+
+// LastDeploy is how the newest deployment of an app went, or that it is still going.
+type LastDeploy struct{ Status, Error string }
+
+const lastDeploySelect = `SELECT a.id, d.status, d.error FROM apps a
+ JOIN deployments d ON d.id=(SELECT MAX(id) FROM deployments WHERE app_id=a.id)`
+
+// LastDeploys returns the newest deployment of every app of a project, by app id. An app
+// without one is left out.
+func (s *Store) LastDeploys(ctx context.Context, projectID string) (map[string]LastDeploy, error) {
+	return s.lastDeploys(ctx, lastDeploySelect+" WHERE a.project_id=?", projectID)
+}
+
+// AppLastDeploy is LastDeploys for one app; the zero value when it has no deployment.
+func (s *Store) AppLastDeploy(ctx context.Context, appID string) (LastDeploy, error) {
+	m, err := s.lastDeploys(ctx, lastDeploySelect+" WHERE a.id=?", appID)
+	return m[appID], err
+}
+
+func (s *Store) lastDeploys(ctx context.Context, query, arg string) (map[string]LastDeploy, error) {
+	rows, err := s.db.QueryContext(ctx, query, arg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]LastDeploy{}
+	for rows.Next() {
+		var id string
+		var d LastDeploy
+		if err := rows.Scan(&id, &d.Status, &d.Error); err != nil {
+			return nil, err
+		}
+		out[id] = d
 	}
 	return out, rows.Err()
 }

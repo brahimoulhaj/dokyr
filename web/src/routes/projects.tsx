@@ -5,7 +5,7 @@ import { FavoriteButton } from '../components/favorite-button'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
 import { Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
 import { api, appProblemsQuery, projectsQuery, type Project } from '../lib/api'
-import { timeAgo } from '../lib/format'
+import { deployFailed, timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { Sheet, SheetActions } from '../components/sheet'
 
@@ -32,7 +32,6 @@ export function ProjectsPage() {
   )
 }
 
-const failedDeploy = (s?: string) => s === 'failed' || s === 'rolled_back'
 
 function ProjectList({ projects }: { projects: Project[] }) {
   const t = useT()
@@ -42,7 +41,7 @@ function ProjectList({ projects }: { projects: Project[] }) {
   const [status, setStatus] = useState('all')
   const [sort, setSort] = useState('name')
   const down = (id: string) => problems.data?.filter((p) => p.project_id === id).length ?? 0
-  const attention = (p: Project) => down(p.id) > 0 || failedDeploy(p.last_deploy_status)
+  const attention = (p: Project) => down(p.id) > 0 || (p.apps_failed ?? 0) > 0
   const list = useMemo(() => {
     const needle = fold(q.trim())
     const out = projects.filter((p) => (!needle || fold(`${p.name} ${p.description}`).includes(needle))
@@ -97,10 +96,10 @@ function ProjectRow({ p, down }: { p: Project; down: number }) {
           {p.last_deploy_at
             ? <>
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <span className={cx('size-1.5 shrink-0 rounded-full', failedDeploy(p.last_deploy_status) ? 'bg-danger' : p.last_deploy_status === 'succeeded' ? 'bg-accent' : 'bg-warn')} />
+                  <span className={cx('size-1.5 shrink-0 rounded-full', deployFailed(p.last_deploy_status) ? 'bg-danger' : p.last_deploy_status === 'succeeded' ? 'bg-accent' : 'bg-warn')} />
                   <span className="truncate">{p.last_deploy_app}</span>
                 </span>
-                <span className={cx('block truncate', failedDeploy(p.last_deploy_status) ? 'text-danger' : 'text-muted')}>
+                <span className={cx('block truncate', deployFailed(p.last_deploy_status) ? 'text-danger' : 'text-muted')}>
                   {tl.deployStatus[p.last_deploy_status ?? ''] ?? p.last_deploy_status} · {timeAgo(p.last_deploy_at)}
                 </span>
               </>

@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode } from 'react'
 import { useT } from '../lib/i18n'
-import { Panel } from './ui'
+import { createOnlyValue } from '../lib/new-app'
+import { Button, Panel } from './ui'
 
 /**
  * The new app page's two columns: the form, and beside it a card that says back what the
@@ -10,7 +11,7 @@ import { Panel } from './ui'
 export function NewAppLayout({ onSubmit, summary, children }: { onSubmit: (e: FormEvent) => void; summary: ReactNode; children: ReactNode }) {
   const t = useT()
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <Panel>
         <form onSubmit={onSubmit} className="space-y-5 p-5">{children}</form>
       </Panel>
@@ -21,9 +22,26 @@ export function NewAppLayout({ onSubmit, summary, children }: { onSubmit: (e: Fo
   )
 }
 
-/** The form's buttons, closing its panel. Goes last inside the form. */
-export function FormActions({ children }: { children: ReactNode }) {
-  return <div className="-mx-5 -mb-5 flex flex-wrap gap-2 border-t border-line px-5 py-4">{children}</div>
+/**
+ * The form's buttons, closing its panel. Goes last inside the form. The main one creates
+ * and deploys (see wantsDeploy). onlyCreate is the label of the single button of a form
+ * whose app cannot be deployed yet.
+ */
+export function CreateActions({ pending, disabled, onlyCreate, onCancel }: { pending: boolean; disabled?: boolean; onlyCreate?: string; onCancel: () => void }) {
+  const t = useT()
+  return (
+    <div className="-mx-5 -mb-5 flex flex-wrap gap-2 border-t border-line px-5 py-4">
+      {onlyCreate ? (
+        <Button type="submit" value={createOnlyValue} disabled={disabled || pending}>{pending ? t.common.creating : onlyCreate}</Button>
+      ) : (
+        <>
+          <Button type="submit" disabled={disabled || pending}>{pending ? t.common.creating : t.newApp.createAndDeploy}</Button>
+          <Button type="submit" value={createOnlyValue} variant="ghost" disabled={disabled || pending}>{t.newApp.createOnly}</Button>
+        </>
+      )}
+      <Button type="button" variant="ghost" onClick={onCancel}>{t.common.cancel}</Button>
+    </div>
+  )
 }
 
 /** The summary as label and value lines. A row without a value shows a dash: not chosen yet. */

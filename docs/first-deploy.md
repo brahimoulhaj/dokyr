@@ -56,11 +56,14 @@ limits in [Configuration](configuration.md).
 ### From a template or a Compose file
 
 Templates create a ready-made app (and its database when it needs one). A pasted Compose
-file is converted into one app per service; the panel does not run Compose itself.
+file is converted into one app per service; the panel does not run Compose itself. All the apps
+made are deployed with **Create and deploy**. A template that needs a database is only created:
+connect the database, then deploy.
 
 ## 3. Set variables and storage
 
-On the app page, before the first deploy:
+**Create and deploy** starts the app at once. With **Create only** it waits, to set these on
+the app page before the first deploy:
 
 - **Environment**: runtime variables. `${project.NAME}` uses a shared variable of the
   project, `${db.main.URL}` the connection string of a database on the same VPC
@@ -83,7 +86,8 @@ On the app page, before the first deploy:
 
 ## 4. Deploy
 
-Press **Deploy**. The deployment page shows each step with its log: pull or build, start,
+**Create and deploy** has started it already; after **Create only**, or for a change, press
+**Deploy** on the app page. The deployment page shows each step with its log: pull or build, start,
 health check, switch. If a step fails, the previous version keeps serving and the log
 says why.
 

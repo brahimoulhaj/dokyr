@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, type ComposeResult } from '../lib/api'
 import { useT } from '../lib/i18n'
+import { deployNew, wantsDeploy } from '../lib/new-app'
 import { withToast } from '../lib/toasts'
-import { FormActions, NewAppLayout } from './new-app-layout'
+import { CreateActions, NewAppLayout } from './new-app-layout'
 import { SourceToggle, type OtherSource, type SourceForm } from './source'
-import { Badge, Button, cx, ErrorNote } from './ui'
+import { Badge, cx, ErrorNote } from './ui'
 import { useDebounced } from './list-controls'
 import { YamlEditor } from './yaml-editor'
 
@@ -33,7 +34,8 @@ const example = `services:
 
 /**
  * The new app form with a Compose file as the source. The file is converted, not run: the
- * summary shows the apps it becomes and what was changed or left out as it is typed. Nothing is deployed. onSource leaves for another source.
+ * summary shows the apps it becomes and what was changed or left out as it is typed.
+ * onSource leaves for another source.
  */
 export function NewFromCompose({ projectId, onDone, onSource }: { projectId: string; onDone: () => void; onSource: (v: SourceForm['source_type'] | OtherSource) => void }) {
   const t = useT()
@@ -54,7 +56,12 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
   const settled = typed === file && !check.isFetching
   const problem = settled && file.trim() !== '' && check.error ? check.error.message : ''
   const create = useMutation({
-    mutationFn: (n: number) => withToast(() => send(file, false), { loading: t.compose.creating(n), success: (r) => t.compose.created(r.apps.length), error: t.compose.failed }),
+    mutationFn: async ({ n, deploy }: { n: number; deploy: boolean }) => {
+      const made = await withToast(() => send(file, false), { loading: t.compose.creating(n), success: (r) => t.compose.created(r.apps.length), error: t.compose.failed })
+      // Services without a port, like a database or a cache, before the ones that use them.
+      const order = [...made.apps].sort((a, b) => Number(a.port > 0) - Number(b.port > 0))
+      if (deploy) await deployNew(order.flatMap((a) => (a.id ? [{ id: a.id, name: a.name }] : [])))
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       onDone()
@@ -63,7 +70,7 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
   const valid = settled && file.trim() !== '' && check.data ? check.data : undefined
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (valid) create.mutate(valid.apps.length)
+    if (valid) create.mutate({ n: valid.apps.length, deploy: wantsDeploy(e) })
   }
 
   // The summary is the conversion itself: the apps the file becomes, and what it lost.
@@ -112,14 +119,7 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
       </div>
       <VpcChoice value={vpc} onChange={setVpc} required={(valid?.apps.length ?? 0) > 1} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-      <FormActions>
-        <Button type="submit" disabled={!valid || create.isPending}>
-          {create.isPending ? t.common.creating : t.compose.create(valid?.apps.length ?? 0)}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          {t.common.cancel}
-        </Button>
-      </FormActions>
+      <CreateActions pending={create.isPending} disabled={!valid} onCancel={onDone} />
     </NewAppLayout>
   )
 }

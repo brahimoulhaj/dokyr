@@ -156,7 +156,7 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 	for _, a := range created {
 		s.audit(r, "app.create", "app", a.ID, a.Name, "template "+tpl.ID)
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"app": toAppJSON(created[0])})
+	writeJSON(w, http.StatusCreated, map[string]any{"app": toAppJSON(created[0]), "apps": mapSlice(created, toAppJSON)})
 }
 
 // handleConnectDatabase fills the database variables of an app made from a template. With

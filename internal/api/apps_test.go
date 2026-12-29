@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"panel/internal/store"
 )
 
 // raw sends a request and returns the undecoded body (list and text endpoints).
@@ -798,4 +800,31 @@ func TestDeleteAppsAtOnce(t *testing.T) {
 		t.Errorf("%d apps left, want 0", got)
 	}
 	e.must(200, "GET", "/api/apps/"+foreign, nil)
+}
+
+// The list and the app itself say how the newest deployment went and why it failed.
+func TestAppLastDeploy(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	id := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx:1.27", "port": 80})["id"].(string)
+	if a := e.must(200, "GET", "/api/apps/"+id, nil); a["last_deploy_status"] != nil {
+		t.Fatalf("never deployed: %v", a["last_deploy_status"])
+	}
+	ctx := context.Background()
+	dep, err := e.srv.store.CreateDeployment(ctx, id, "manual", "nginx:1.27", 80, func(string) string { return "x" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.store.FinishDeployment(ctx, dep.ID, store.DeployFailed, "no such image"); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []map[string]any{e.must(200, "GET", "/api/apps/"+id, nil), e.list("/api/projects/" + pid + "/apps")[0]} {
+		if a["last_deploy_status"] != "failed" || a["last_deploy_error"] != "no such image" {
+			t.Fatalf("last deployment = %v, %v", a["last_deploy_status"], a["last_deploy_error"])
+		}
+	}
+	if p := e.list("/api/projects")[0]; p["apps_failed"] != float64(1) {
+		t.Fatalf("apps_failed = %v", p["apps_failed"])
+	}
 }

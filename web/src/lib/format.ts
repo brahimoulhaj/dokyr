@@ -63,11 +63,18 @@ export function deploymentVersion(d: Deployment): string {
 
 export type Tone = 'accent' | 'muted' | 'warn' | 'danger'
 
+/** Whether a deployment's status means it did not go through. */
+export const deployFailed = (status?: string) => status === 'failed' || status === 'rolled_back'
+
 /** One word for what an app is doing, from its settings, its container and any deploy in flight. */
 export function appStatus(app: App, deploying: boolean): { label: string; tone: Tone } {
   const t = tr().format.status
   if (deploying) return { label: t.deploying, tone: 'warn' }
-  if (!app.current_deployment_id) return { label: t.notDeployed, tone: 'muted' }
+  if (!app.current_deployment_id) {
+    if (deployFailed(app.last_deploy_status)) return { label: t.deployFailed, tone: 'danger' }
+    if (app.last_deploy_status === 'queued' || app.last_deploy_status === 'running') return { label: t.deploying, tone: 'warn' }
+    return { label: t.notDeployed, tone: 'muted' }
+  }
   if (app.desired_state === 'stopped') return { label: t.stopped, tone: 'muted' }
   switch (app.runtime_state) {
     case undefined: // list responses carry no container state

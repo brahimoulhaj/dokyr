@@ -38,7 +38,7 @@ import { MoveToDatabases } from '../components/database-copy'
 import { AppMailPanel } from '../components/app-mail'
 import { rich, useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
-import { appSource, appStatus, commitSubject, dateTime, deploymentVersion, duration, repoName, timeAgo, type Tone } from '../lib/format'
+import { appSource, appStatus, commitSubject, dateTime, deployFailed, deploymentVersion, duration, repoName, timeAgo, type Tone } from '../lib/format'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
@@ -201,7 +201,7 @@ export function AppPage() {
         ))}
       </nav>
 
-      {tab === 'overview' && <Overview app={a} latest={latest} onOpenDeployments={() => goto('deployments')} />}
+      {tab === 'overview' && <Overview app={a} latest={latest} busy={busy} onDeploy={() => deploy.mutate()} onOpenDeployments={() => goto('deployments')} />}
       {tab === 'deployments' && (
         <Deployments
           appId={a.id}
@@ -235,7 +235,7 @@ export function AppPage() {
 
 // ---- overview ----
 
-function Overview({ app, latest, onOpenDeployments }: { app: App; latest?: Deployment; onOpenDeployments: () => void }) {
+function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App; latest?: Deployment; busy: boolean; onDeploy: () => void; onOpenDeployments: () => void }) {
   const t = useT()
   const routes = useQuery(appRoutesQuery(app.id))
   const current = useQuery({
@@ -248,7 +248,17 @@ function Overview({ app, latest, onOpenDeployments }: { app: App; latest?: Deplo
 
   return (
     <div className="space-y-6">
-      {!app.current_deployment_id && !(latest && isActive(latest)) && (
+      {!app.current_deployment_id && latest && deployFailed(latest.status) && (
+        <div className="space-y-3 border border-danger/60 bg-surface p-5">
+          <p className="text-sm text-danger">{t.app.firstDeployFailed}</p>
+          <p className="text-sm [overflow-wrap:anywhere]"><bdi>{latest.error}</bdi></p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={onOpenDeployments}>{t.app.openLog}</Button>
+            <Button variant="ghost" disabled={busy} onClick={onDeploy}>{t.app.tryAgain}</Button>
+          </div>
+        </div>
+      )}
+      {!app.current_deployment_id && !(latest && (isActive(latest) || deployFailed(latest.status))) && (
         <Panel>
           <Empty title={t.app.neverDeployed}>
             {app.source_type === 'git'
@@ -271,7 +281,6 @@ function Overview({ app, latest, onOpenDeployments }: { app: App; latest?: Deplo
                     </span>
                   ),
                 })}
-            {latest?.status === 'failed' && ` ${t.app.lastAttemptFailed}`}
           </Empty>
         </Panel>
       )}

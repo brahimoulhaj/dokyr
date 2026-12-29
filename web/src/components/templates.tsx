@@ -7,16 +7,18 @@ import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, templatesQuery, type App, type Template } from '../lib/api'
 import { engineLabel } from '../lib/databases'
 import { useT } from '../lib/i18n'
-import { FormActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout'
+import { deployNew, wantsDeploy } from '../lib/new-app'
+import { CreateActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout'
 import { SourceToggle, type OtherSource, type SourceForm } from './source'
-import { Button, cx, Empty, ErrorNote, Field, QueryState } from './ui'
+import { cx, Empty, ErrorNote, Field, QueryState } from './ui'
 import { fold } from './list-controls'
 import { TemplateIcon } from './template-icon'
 
 /**
  * The new app form with a template as the source: pick one, name it, and the app is created
- * with its volumes and variables, not deployed, beside the other apps of a template made of several. A template that needs a database
- * leaves its variables empty: the app page asks to connect one. onSource leaves for another source.
+ * with its volumes and variables, and deployed, beside the other apps of a template made of
+ * several. A template that needs a database is only created: the app page asks to connect
+ * one, or the one made with it is still starting. onSource leaves for another source.
  */
 export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: string; onDone: () => void; onSource: (v: SourceForm['source_type'] | OtherSource) => void }) {
   const t = useT()
@@ -51,19 +53,23 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const placement = persistent && ['spread', 'swarm'].includes(runtime) ? '' : runtime
   const provision = withDatabase && !!template?.database
   const create = useMutation({
-    mutationFn: (tpl: Template) =>
-      api<{ app: App }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: vpc ?? '', name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } }),
-    onSuccess: ({ app }) => {
+    mutationFn: async ({ tpl, deploy }: { tpl: Template; deploy: boolean }) => {
+      const made = await api<{ app: App; apps: App[] }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: vpc ?? '', name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } })
+      // The template's own app comes first in the list, and needs the others: last.
+      const deployed = deploy && !tpl.database && await deployNew([...made.apps.slice(1), made.app])
+      return { app: made.app, deployed }
+    },
+    onSuccess: ({ app, deployed }) => {
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
       queryClient.invalidateQueries({ queryKey: nodesKey })
       queryClient.invalidateQueries({ queryKey: databasesQuery.queryKey })
-      navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id } })
+      navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId, appId: app.id }, search: deployed ? { tab: 'deployments' } : {} })
     },
   })
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (template) create.mutate(template)
+    if (template) create.mutate({ tpl: template, deploy: wantsDeploy(e) })
   }
 
   const rows = [
@@ -155,14 +161,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
       </div>}
       <VpcChoice value={vpc} onChange={setVpc} required={provision || !!template?.services.length || !!template?.database} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-      <FormActions>
-        <Button type="submit" disabled={!template || create.isPending}>
-          {create.isPending ? t.common.creating : t.templates.create(template?.name ?? '')}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          {t.common.cancel}
-        </Button>
-      </FormActions>
+      <CreateActions pending={create.isPending} disabled={!template} onlyCreate={template?.database && t.templates.create(template.name)} onCancel={onDone} />
     </NewAppLayout>
   )
 }

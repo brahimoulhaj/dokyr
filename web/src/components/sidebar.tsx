@@ -181,13 +181,14 @@ function ProjectItem({ project: p, onNewApp }: { project: Project; onNewApp: () 
   const ts = useT().shell
   const running = p.apps_running ?? 0
   const stopped = p.apps_stopped ?? 0
-  const tone = stopped > 0 ? 'warn' : running > 0 ? 'ok' : 'idle'
+  const failed = p.apps_failed ?? 0
+  const tone = failed > 0 ? 'danger' : stopped > 0 ? 'warn' : running > 0 ? 'ok' : 'idle'
   return (
     <li className="group relative">
       <Link
         to="/projects/$projectId"
         params={{ projectId: p.id }}
-        title={ts.appsRunning(running, p.app_count)}
+        title={[ts.appsRunning(running, p.app_count), failed > 0 && ts.deploysFailed(failed)].filter(Boolean).join(' · ')}
         className="flex items-center gap-2 px-2 py-1 text-xs text-muted hover:text-fg"
         activeProps={{ className: 'text-fg!' }}
       >

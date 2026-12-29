@@ -91,7 +91,9 @@ export const en = {
   neverDeployed: 'This app has never been deployed.',
   pressDeployGit: 'Press Deploy to fetch <repo/> at <branch/>, build it and start it.',
   pressDeployImage: 'Press Deploy to pull <image/> and start it.',
-  lastAttemptFailed: 'The last attempt failed; its log is under Deployments.',
+  firstDeployFailed: 'The deployment failed.',
+  openLog: 'Open its log',
+  tryAgain: 'Try again',
   settingsChanged: (version: string, port: number) =>
     `Settings changed since the last deploy (deployed: ${version}, port ${port}). Redeploy to apply them.`,
   deployFailed: 'The last deploy failed: <err/>. <a>Open its log</a>. The previous version was kept.',
@@ -284,7 +286,9 @@ export const fr: typeof en = {
   neverDeployed: 'Cette application n’a jamais été déployée.',
   pressDeployGit: 'Cliquez sur Déployer pour récupérer <repo/> sur la branche <branch/>, le compiler et le démarrer.',
   pressDeployImage: 'Cliquez sur Déployer pour télécharger <image/> et la démarrer.',
-  lastAttemptFailed: 'La dernière tentative a échoué ; son journal se trouve dans Déploiements.',
+  firstDeployFailed: 'Le déploiement a échoué.',
+  openLog: 'Ouvrir son journal',
+  tryAgain: 'Réessayer',
   settingsChanged: (version, port) =>
     `Les paramètres ont changé depuis le dernier déploiement (déployé : ${version}, port ${port}). Redéployez pour les appliquer.`,
   deployFailed: 'Le dernier déploiement a échoué : <err/>. <a>Ouvrir son journal</a>. La version précédente a été conservée.',
@@ -478,7 +482,9 @@ export const ar: typeof en = {
   neverDeployed: 'لم يُنشر هذا التطبيق من قبل.',
   pressDeployGit: 'اضغط «نشر» لجلب <repo/> من الفرع <branch/> ثم بنائه وتشغيله.',
   pressDeployImage: 'اضغط «نشر» لسحب <image/> وتشغيلها.',
-  lastAttemptFailed: 'فشلت المحاولة الأخيرة؛ تجد سجلها ضمن «عمليات النشر».',
+  firstDeployFailed: 'فشل النشر.',
+  openLog: 'افتح سجله',
+  tryAgain: 'إعادة المحاولة',
   settingsChanged: (version, port) =>
     `تغيّرت الإعدادات منذ آخر نشر (المنشور: ⁦${version}⁩، المنفذ ${port}). أعد النشر لتطبيقها.`,
   deployFailed: 'فشل آخر نشر: <err/>. <a>افتح سجله</a>. تم الإبقاء على النسخة السابقة.',
@@ -671,7 +677,9 @@ export const es: typeof en = {
   neverDeployed: 'Esta aplicación nunca se ha desplegado.',
   pressDeployGit: 'Pulsa Desplegar para obtener <repo/> en la rama <branch/>, compilarlo e iniciarlo.',
   pressDeployImage: 'Pulsa Desplegar para descargar <image/> e iniciarla.',
-  lastAttemptFailed: 'El último intento falló; su registro está en Despliegues.',
+  firstDeployFailed: 'El despliegue falló.',
+  openLog: 'Abrir su registro',
+  tryAgain: 'Reintentar',
   settingsChanged: (version, port) =>
     `Los ajustes han cambiado desde el último despliegue (desplegado: ${version}, puerto ${port}). Vuelve a desplegar para aplicarlos.`,
   deployFailed: 'El último despliegue falló: <err/>. <a>Abrir su registro</a>. Se conservó la versión anterior.',
