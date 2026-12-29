@@ -15,6 +15,24 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.66.1',
+    date: '2026-12-29',
+    changes: {
+      en: [
+        'Remote CLI: after dokyr login, the browser no longer sometimes shows a connection error although the sign-in worked. Build the CLI again with make cli to get this; the panel itself does not change.',
+      ],
+      fr: [
+        'CLI distante : après dokyr login, le navigateur n’affiche plus parfois une erreur de connexion alors que la connexion a réussi. Recompilez la CLI avec make cli pour en profiter ; le panneau lui-même ne change pas.',
+      ],
+      ar: [
+        'واجهة الأوامر عن بُعد: بعد dokyr login لم يعد المتصفح يعرض أحيانًا خطأ في الاتصال رغم نجاح تسجيل الدخول. أعد بناء واجهة الأوامر بالأمر make cli للحصول على ذلك؛ اللوحة نفسها لا تتغير.',
+      ],
+      es: [
+        'CLI remota: después de dokyr login, el navegador ya no muestra a veces un error de conexión aunque el inicio de sesión haya funcionado. Vuelve a compilar la CLI con make cli para tenerlo; el panel en sí no cambia.',
+      ],
+    },
+  },
+  {
     version: '0.66.0',
     date: '2026-12-28',
     changes: {
