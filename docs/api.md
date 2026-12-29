@@ -75,6 +75,13 @@ See [networking](architecture.md#project-boundaries).
 `PUT /api/projects/{id}/favorite` makes a project a favorite of the calling user, and `DELETE`
 undoes it. Both answer 204. `GET /api/projects` reports it as `favorite`. Nobody else sees it.
 
+## The port of an app
+
+`port` may be left out when an app is created. The app then has `port_auto` true and `port` 80,
+until its next deployment reads the port its image declares, stores it and turns `port_auto` off.
+When the image does not say, it stays true and the deployment tries 80. `PATCH /api/apps/{id}`
+with a `port` sets one, and with `"port": 0` asks for the image's again.
+
 ## Moving an app to another project
 
 `PUT /api/apps/{id}/project` with `{"project_id":"…"}` puts the app in another project of the

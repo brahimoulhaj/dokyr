@@ -108,7 +108,7 @@ Both take `--json`.
 ### Create an app
 
 ```
-dokyr apps create web --project Demo --image nginx:1.27 --port 80
+dokyr apps create web --project Demo --image nginx:1.27
 dokyr apps create api -p Demo --git https://github.com/org/api.git --branch main --port 8080
 dokyr apps create                  # in a terminal: asks for the project, name, source and port
 ```
@@ -119,8 +119,11 @@ connection of the panel). Also: `--command`, `--cpu` (cores), `--memory` (MB), a
 `-e KEY=VALUE` as often as needed for plain variables. Secrets and build-time variables
 are set in the panel.
 
-In a script the name, `--project` (unless the panel has only one), a source and `--port`
-are required. The panel validates and its refusal is printed as it comes.
+Without `--port` the first deployment reads the port from the image (its `EXPOSE`), or tries
+80 when the image does not say.
+
+In a script the name, `--project` (unless the panel has only one) and a source are required.
+The panel validates and its refusal is printed as it comes.
 
 Creating an app does not start it: it runs after its first deploy (`dokyr deploy`).
 

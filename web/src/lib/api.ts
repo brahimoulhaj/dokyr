@@ -240,6 +240,8 @@ export type App = {
   /** Git apps: a push deploys only when it touches one of these patterns; empty = every push. */
   watch_paths: string[]
   port: number
+  /** The port was not given: the next deployment reads it from the image, 80 until then. */
+  port_auto: boolean
   cpu_limit: number
   memory_limit_mb: number
   desired_state: 'running' | 'stopped'

@@ -106,6 +106,7 @@ type App struct {
 	RunAs               string
 	ExtraGroups         string
 	BranchCommit        string
+	PortAuto            int64
 }
 
 type AppHealthCheck struct {

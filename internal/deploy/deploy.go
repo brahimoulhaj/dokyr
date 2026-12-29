@@ -155,6 +155,11 @@ type imageChecker interface {
 	HasImage(ctx context.Context, ref string) (bool, error)
 }
 
+// imagePorts is an executor that can tell which ports an image declares.
+type imagePorts interface {
+	ImagePorts(ctx context.Context, ref string) ([]int, error)
+}
+
 type Service struct {
 	opts Options
 	ctx  context.Context // lifetime of background deploys
@@ -817,6 +822,17 @@ func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) 
 		}
 	}
 
+	if app.PortAuto && !rollback {
+		port := s.imagePort(ctx, image, logw)
+		if port != 0 {
+			if err := st.SettlePort(final, dep.ID, port); err != nil {
+				fail("", err)
+				return
+			}
+			dep.Port, app.Port, app.PortAuto = port, port, false
+		}
+	}
+
 	// 2. Create and start the new container: next to the old one (rolling), or in its place
 	// once it is stopped (recreate). Mounts are checked first, so a bad one costs no gap.
 	project, err := s.opts.Store.GetProject(ctx, app.ProjectID)
@@ -1271,6 +1287,39 @@ func (s *Service) pull(ctx context.Context, image string, auth *executor.Registr
 			logw.printf("  %s: %s", p.Layer, p.Status)
 		}
 	})
+}
+
+// imagePort is the port the image declares, for an app that was given none; 0 when it does
+// not say, or names several without telling which is the web one.
+func (s *Service) imagePort(ctx context.Context, image string, logw *logWriter) int {
+	c, ok := s.opts.Executor.(imagePorts)
+	if !ok {
+		return 0
+	}
+	ports, err := c.ImagePorts(ctx, image)
+	if err != nil {
+		s.opts.Log.Warn("read the ports of an image", "image", image, "error", err)
+	}
+	port := webPort(ports)
+	if port == 0 {
+		logw.printf("The image does not say which port the app listens on: trying %d", store.DefaultPort)
+		return 0
+	}
+	logw.printf("The app listens on port %d, as its image says", port)
+	return port
+}
+
+// webPort picks the port of the web server among those an image declares: 80 when it is one
+// of them, else the only one left without SSH and HTTPS, which the proxy does not use.
+func webPort(ports []int) int {
+	rest := slices.DeleteFunc(slices.Clone(ports), func(p int) bool { return p == 22 || p == 443 })
+	switch {
+	case slices.Contains(rest, store.DefaultPort):
+		return store.DefaultPort
+	case len(rest) == 1:
+		return rest[0]
+	}
+	return 0
 }
 
 // localImage reports whether a failed pull may go on with the copy of image already on

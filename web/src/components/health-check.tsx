@@ -78,7 +78,8 @@ function CheckForm({ app, saved }: { app: App; saved: Saved }) {
     e.preventDefault()
     save.mutate()
   }
-  const target = form.type === 'http' ? `http://<container>:${app.port}${form.path.trim()}` : `<container>:${app.port}`
+  const port = app.port_auto ? '<port>' : app.port
+  const target = form.type === 'http' ? `http://<container>:${port}${form.path.trim()}` : `<container>:${port}`
 
   return (
     <form onSubmit={submit} className="space-y-4 p-4">

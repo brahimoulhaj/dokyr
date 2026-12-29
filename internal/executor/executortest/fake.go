@@ -29,6 +29,8 @@ type Fake struct {
 	PullAuths []*executor.RegistryAuth
 	// Local images are on the server already: HasImage reports them.
 	Local map[string]bool
+	// Exposed are the ports ImagePorts reports, by image ref; "" is any other image.
+	Exposed map[string][]int
 	// Specs are the specs of every container created, in order.
 	Specs []executor.ContainerSpec
 
@@ -91,6 +93,16 @@ func (f *Fake) PullImage(ctx context.Context, ref string, auth *executor.Registr
 	f.Pulled = append(f.Pulled, ref)
 	f.mu.Unlock()
 	return nil
+}
+
+// ImagePorts reports the ports in Exposed.
+func (f *Fake) ImagePorts(_ context.Context, ref string) ([]int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ports, ok := f.Exposed[ref]; ok {
+		return ports, nil
+	}
+	return f.Exposed[""], nil
 }
 
 // HasImage reports the images in Local.

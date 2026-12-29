@@ -54,7 +54,8 @@ const buildPart = (rows: Row[]) => JSON.stringify(rows.filter((r) => r.scope !==
 
 const inputClass = 'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none'
 
-export function EnvironmentSettings({ app }: { app: App }) {
+/** deploy starts a deployment with the saved variables; it is left out while one cannot start. */
+export function EnvironmentSettings({ app, deploy }: { app: App; deploy?: () => void }) {
   const t = useT().app
   const client = useQueryClient()
   const [unsaved, setUnsaved] = useState(false)
@@ -68,6 +69,7 @@ export function EnvironmentSettings({ app }: { app: App }) {
       order={app.environment_order}
       flags={{ initial: app.environment_meta, build: app.source_type === 'git' }}
       save={(environment, environment_meta, environment_order) => api<App>(`/apps/${app.id}`, { method: 'PATCH', body: { environment, environment_meta, environment_order } })}
+      deploy={{ label: app.current_deployment_id ? t.saveAndRedeploy : t.saveAndDeploy, run: deploy }}
       onSaved={() => {
         client.invalidateQueries({ queryKey: appQuery(app.id).queryKey, exact: true })
         client.invalidateQueries({ queryKey: appsQuery(app.project_id).queryKey })
@@ -90,6 +92,8 @@ export function EnvironmentEditor(props: {
   flags?: { initial: Record<string, EnvMeta> | undefined; build: boolean }
   save: (environment: Record<string, string>, meta: Record<string, EnvMeta>, order: string[]) => Promise<unknown>
   onSaved?: () => void
+  /** Adds a main button that saves, then runs this; disabled without run. */
+  deploy?: { label: string; run?: () => void }
   extra?: ReactNode
   extraDirty?: boolean
   /** Told when there are changes to save, and when there are none any more. */
@@ -113,12 +117,13 @@ export function EnvironmentEditor(props: {
   const { onUnsaved } = props
   useEffect(() => onUnsaved?.(changed), [onUnsaved, changed])
   const save = useMutation({
-    mutationFn: (next: Draft) => { const p = payload(next); return props.save(p.environment, p.meta, p.order) },
-    onSuccess: (_data, next) => {
+    mutationFn: ({ next }: { next: Draft; deploy: boolean }) => { const p = payload(next); return props.save(p.environment, p.meta, p.order) },
+    onSuccess: (_data, { next, deploy }) => {
       // A saved secret is now the server's alone: its value leaves the page.
       const saved = next.rows.map((r) => r.secret ? { ...r, value: '', stored: true } : r)
       setRows(saved); setBuilt(buildPart(saved)); setChanged(false)
       props.onSaved?.()
+      if (deploy) props.deploy?.run?.()
     },
   })
   const update = (index: number, patch: Partial<Row>) => { setRows(rows.map((r, i) => i === index ? { ...r, ...patch } : r)); setChanged(true) }
@@ -142,14 +147,13 @@ export function EnvironmentEditor(props: {
       setBulk(!bulk); setError('')
     } catch { setError(t.environmentInvalid) }
   }
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit(deploy: boolean) {
     try {
       const next = bulk ? fromText() : { rows, tail }
       payload(next); setRows(next.rows); setTail(next.tail); setError('')
       // A build-time change does nothing until an image is built again: say so first.
-      if (flags?.build && buildPart(next.rows) !== built) setConfirm(next)
-      else save.mutate(next)
+      if (!deploy && flags?.build && buildPart(next.rows) !== built) setConfirm(next)
+      else save.mutate({ next, deploy })
     } catch { setError(t.environmentInvalid) }
   }
   // Name, value, one narrow column per checkbox, the remove button. The header and every
@@ -164,7 +168,7 @@ export function EnvironmentEditor(props: {
       <HelpTip label={props.title}>{props.hint}</HelpTip>
     </div>
   }>
-    <form onSubmit={submit} className="space-y-4 p-4">
+    <form onSubmit={(e: FormEvent) => { e.preventDefault(); submit(false) }} className="space-y-4 p-4">
       <fieldset disabled={save.isPending} className="min-w-0 space-y-3">
         {bulk ? <>
           <div className="flex items-center gap-1.5 text-xs text-muted">{t.environmentBulk}<HelpTip label={t.environmentBulk}>{t.environmentFormat}{flags && <> {t.environmentBulkSecrets}</>}</HelpTip></div>
@@ -203,11 +207,15 @@ export function EnvironmentEditor(props: {
       {error && <ErrorNote>{error}</ErrorNote>}
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       {save.isSuccess && !changed && <p className="text-xs text-accent">{common.saved}</p>}
-      <Button type="submit" disabled={!changed || save.isPending}>{save.isPending ? common.saving : t.saveSettings}</Button>
+      <div className="flex flex-wrap gap-2">
+        {/* Not a submit button: Enter in a field only saves. */}
+        {props.deploy && <Button type="button" disabled={!changed || save.isPending || !props.deploy.run} onClick={() => submit(true)}>{save.isPending ? common.saving : props.deploy.label}</Button>}
+        <Button type="submit" variant={props.deploy ? 'ghost' : 'primary'} disabled={!changed || save.isPending}>{props.deploy ? common.save : save.isPending ? common.saving : t.saveSettings}</Button>
+      </div>
     </form>
     <ConfirmModal open={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null) }} tone="primary"
       title={t.environmentRebuildTitle} message={t.environmentRebuildMessage} confirm={t.saveSettings}
-      onConfirm={() => { if (confirm) save.mutate(confirm) }} />
+      onConfirm={() => { if (confirm) save.mutate({ next: confirm, deploy: false }) }} />
     <ConfirmModal open={unmark !== null} onOpenChange={(open) => { if (!open) setUnmark(null) }} tone="primary"
       title={t.environmentUnmarkTitle(unmark !== null ? rows[unmark]?.key ?? '' : '')} message={t.environmentUnmarkMessage} confirm={t.environmentUnmarkSecret}
       onConfirm={() => { if (unmark !== null) update(unmark, { secret: false, stored: false, value: '' }) }} />

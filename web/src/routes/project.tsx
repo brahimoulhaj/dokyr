@@ -291,7 +291,7 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
             <ServerBadges data={servers} id={app.id} />
           </span>
           <span className="block truncate text-xs text-muted">
-            <span dir="ltr">{appSource(app)}</span> · {t.project.port(app.port)}
+            <span dir="ltr">{appSource(app)}</span>{!app.port_auto && <> · {t.project.port(app.port)}</>}
           </span>
           {routes.length > 0 && (
             <span dir="ltr" className="block truncate text-xs text-muted">

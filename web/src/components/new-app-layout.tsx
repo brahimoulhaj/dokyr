@@ -4,12 +4,19 @@ import { createOnlyValue } from '../lib/new-app'
 import { Button, Panel } from './ui'
 
 /**
- * The new app page's two columns: the form, and beside it a card that says back what the
- * form will create, kept in view while the form scrolls. Each source brings its own form
- * and summary.
+ * The new app page: the form and, for a source that makes more than the form says (a Compose
+ * file, a template), a card beside it with what it will create, kept in view while the form
+ * scrolls. Each source brings its own form and summary.
  */
-export function NewAppLayout({ onSubmit, summary, children }: { onSubmit: (e: FormEvent) => void; summary: ReactNode; children: ReactNode }) {
+export function NewAppLayout({ onSubmit, summary, children }: { onSubmit: (e: FormEvent) => void; summary?: ReactNode; children: ReactNode }) {
   const t = useT()
+  if (!summary) {
+    return (
+      <Panel className="max-w-2xl">
+        <form onSubmit={onSubmit} className="space-y-5 p-5">{children}</form>
+      </Panel>
+    )
+  }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <Panel>

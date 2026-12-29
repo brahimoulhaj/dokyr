@@ -7,7 +7,7 @@ import { VolumeBackupsPanel } from '../components/volume-backups'
 import { ProcessSettings } from '../components/processes'
 import { EnvironmentSettings } from '../components/environment'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { DeployHookPanel, PushDeployPanel } from '../components/deploy-hook'
 import { DeploymentTimeline } from '../components/deployment-timeline'
@@ -42,12 +42,11 @@ import { withToast } from '../lib/toasts'
 import { appSource, appStatus, commitSubject, dateTime, deployFailed, deploymentVersion, duration, repoName, timeAgo, type Tone } from '../lib/format'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
 import { poll } from '../lib/live'
+import { appTabs, settingsSections, type AppTab, type SettingsSection } from '../lib/app-sections'
 import { useCan } from '../lib/roles'
 import { RoutingBoard } from '../components/routing'
 
 const ContainerTerminal = lazy(() => import('../components/container-terminal'))
-export const appTabs = ['overview', 'deployments', 'routing', 'logs', 'metrics', 'terminal', 'settings'] as const
-export type AppTab = (typeof appTabs)[number]
 
 export function AppPage() {
   const t = useT()
@@ -220,6 +219,13 @@ export function AppPage() {
           fix={latest && deployFailed(latest.status) && <FailureFix app={a} cause={latest.cause} />}
         />
       )}
+      {/* Keyed on the variables, so a change made elsewhere (Send mail) loads afresh instead of being saved over. */}
+      {tab === 'environment' && (
+        <div className="space-y-6">
+          <EnvironmentSettings key={`${a.id}:${JSON.stringify([a.environment, a.environment_meta])}`} app={a} deploy={busy ? undefined : () => deploy.mutate()} />
+          <AppMailPanel key={`mail-${a.id}`} app={a} />
+        </div>
+      )}
       {tab === 'routing' && <RoutingBoard appId={a.id} intro={t.routing.appIntro} />}
       {tab === 'logs' && <RuntimeLogs app={a} />}
       {tab === 'metrics' && <ResourceMetrics kind="apps" id={a.id} />}
@@ -350,7 +356,7 @@ function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App
               {p.state === 'none' ? '—' : p.state}
             </Fact>
           ))}
-          <Fact label={t.app.containerPort}>{app.port}</Fact>
+          <Fact label={t.app.containerPort}>{app.port_auto ? t.app.portAuto : app.port}</Fact>
           <Fact label={t.app.strategy}>
             <span title={app.strategy === 'recreate' ? t.app.recreateNote : undefined}>
               {app.strategy === 'recreate' ? t.app.strategyRecreate : t.app.strategyRolling}
@@ -642,9 +648,6 @@ function RuntimeLogs({ app }: { app: App }) {
 
 // ---- settings ----
 
-export const settingsSections = ['general', 'vpc', 'source', 'resources', 'environment', 'volumes', 'processes', 'health', 'webhook', 'danger'] as const
-export type SettingsSection = (typeof settingsSections)[number]
-
 /** App settings, grouped by family: a vertical menu (a strip on phones) and one section. */
 function Settings({ app }: { app: App }) {
   const t = useT()
@@ -653,6 +656,10 @@ function Settings({ app }: { app: App }) {
   const sections = settingsSections.filter((name) => name !== 'danger' || can.remove)
   const raw = (useSearch({ strict: false }) as { section?: string }).section
   const section: SettingsSection = sections.includes(raw as SettingsSection) ? (raw as SettingsSection) : 'general'
+  // A link to one panel of a section (#network): the app is loaded after the router has
+  // looked for it.
+  const hash = useLocation({ select: (l) => l.hash })
+  useEffect(() => { if (hash) document.getElementById(hash)?.scrollIntoView() }, [hash, section])
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
       <nav
@@ -677,19 +684,30 @@ function Settings({ app }: { app: App }) {
         ))}
       </nav>
       <div className="min-w-0 flex-1 space-y-6">
-        {section === 'vpc' && <AppNetwork app={app} />}
-        {section === 'general' && <AppPlacement app={app} settings />}
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
-        {section === 'source' && <SourceSettings key={app.id} app={app} />}
-        {section === 'resources' && <ResourceSettings key={app.id} app={app} />}
-        {/* Keyed on the variables, so a change made elsewhere (Send mail) loads afresh instead of being saved over. */}
-        {section === 'environment' && <EnvironmentSettings key={`${app.id}:${JSON.stringify([app.environment, app.environment_meta])}`} app={app} />}
-        {section === 'environment' && <AppMailPanel key={`mail-${app.id}`} app={app} />}
-        {section === 'volumes' && <MountSettings key={`mounts-${app.id}`} app={app} />}
-        {section === 'volumes' && <VolumeBackupsPanel key={`volume-backups-${app.id}`} app={app} />}
-        {section === 'processes' && <ProcessSettings key={`processes-${app.id}`} app={app} />}
-        {section === 'health' && <HealthCheckPanel app={app} />}
-        {section === 'webhook' && <div className="space-y-4"><DeployHookPanel app={app} /><PushDeployPanel app={app} /></div>}
+        {section === 'deploy' && (
+          <>
+            <PushDeployPanel app={app} />
+            <PushDeploy app={app} />
+            <DeployHookPanel app={app} />
+            <div id="health"><HealthCheckPanel app={app} /></div>
+          </>
+        )}
+        {section === 'resources' && (
+          <>
+            <ResourceSettings key={app.id} app={app} />
+            <MountSettings key={`mounts-${app.id}`} app={app} />
+            <VolumeBackupsPanel key={`volume-backups-${app.id}`} app={app} />
+          </>
+        )}
+        {section === 'advanced' && (
+          <>
+            <ContainerSettings key={app.id} app={app} />
+            <ProcessSettings key={`processes-${app.id}`} app={app} />
+            <div id="network"><AppNetwork app={app} /></div>
+            <AppPlacement app={app} settings />
+          </>
+        )}
         {section === 'danger' && <DangerZone app={app} />}
       </div>
     </div>
@@ -769,28 +787,52 @@ function AppNetworkForm({ app, current }: { app: App; current: string | null }) 
   </Panel>
 }
 
+/** The name, the port and what the app is made from: one form, saved together. */
 function GeneralSettings({ app }: { app: App }) {
   const t = useT()
   const save = useSaveApp(app)
-  const [form, setForm] = useState({ name: app.name, port: String(app.port), start: app.start_command, runAs: app.run_as, groups: app.groups.join(', ') })
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
-  const body = { name: form.name, port: Number(form.port), start_command: form.start.trim(), run_as: form.runAs.trim(), groups: form.groups.split(/[\s,]+/).filter(Boolean) }
-  const dirty = body.name !== app.name || body.port !== app.port || body.start_command !== app.start_command || body.run_as !== app.run_as || body.groups.join() !== app.groups.join()
+  const [name, setName] = useState(app.name)
+  // null until typed: a deployment may settle an automatic port while this is open. An empty
+  // one is read from the image.
+  const [typed, setTyped] = useState<string | null>(null)
+  const [source, setSource] = useState(sourceForm(app))
+  const port = typed ?? (app.port_auto ? '' : String(app.port))
+  // Only what changed is sent: a registry or a Git connection gone since must not stop a rename.
+  const changes = {
+    ...(name !== app.name ? { name } : {}),
+    ...((Number(port) || 0) !== (app.port_auto ? 0 : app.port) ? { port: Number(port) || 0 } : {}),
+    ...(sourceChanged(source, app) ? sourceInput(source) : {}),
+  }
   return (
-    <SectionForm title={t.app.settingsSections.general} save={save} dirty={dirty} onSubmit={() => save.mutate(body)}>
-      <Field
-        label={t.common.name}
-        name="name"
-        required
-        pattern="[a-z0-9]([a-z0-9\-]{0,38}[a-z0-9])?"
-        title={t.app.nameRule}
-        dir="ltr"
-        value={form.name}
-        onChange={set('name')}
-      />
-      <div className="max-w-48">
-        <Field label={t.app.containerPort} name="port" dir="ltr" type="number" required min={1} max={65535} value={form.port} onChange={set('port')} />
+    <SectionForm title={t.app.settingsSections.general} save={save} dirty={Object.keys(changes).length > 0} onSubmit={() => save.mutate(changes)}>
+      <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+        <Field
+          label={t.common.name}
+          name="name"
+          required
+          pattern="[a-z0-9]([a-z0-9\-]{0,38}[a-z0-9])?"
+          title={t.app.nameRule}
+          dir="ltr"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Field label={t.app.containerPort} name="port" dir="ltr" type="number" min={1} max={65535} placeholder={t.app.portAuto} hintTooltip hint={t.app.portAutoHint} value={port} onChange={(e) => setTyped(e.target.value)} />
       </div>
+      <SourceFields form={source} onChange={setSource} />
+    </SectionForm>
+  )
+}
+
+/** What the container runs and as whom, when the image's own choice does not do. */
+function ContainerSettings({ app }: { app: App }) {
+  const t = useT()
+  const save = useSaveApp(app)
+  const [form, setForm] = useState({ start: app.start_command, runAs: app.run_as, groups: app.groups.join(', ') })
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
+  const body = { start_command: form.start.trim(), run_as: form.runAs.trim(), groups: form.groups.split(/[\s,]+/).filter(Boolean) }
+  const dirty = body.start_command !== app.start_command || body.run_as !== app.run_as || body.groups.join() !== app.groups.join()
+  return (
+    <SectionForm title={t.app.container} save={save} dirty={dirty} onSubmit={() => save.mutate(body)}>
       <Field
         label={t.app.startCommand}
         name="start_command"
@@ -829,23 +871,6 @@ function GeneralSettings({ app }: { app: App }) {
   )
 }
 
-function SourceSettings({ app }: { app: App }) {
-  const t = useT()
-  const save = useSaveApp(app)
-  const [source, setSource] = useState(sourceForm(app))
-  return (
-    <SectionForm
-      title={t.app.settingsSections.source}
-      save={save}
-      dirty={sourceChanged(source, app)}
-      onSubmit={() => save.mutate(sourceInput(source))}
-    >
-      <SourceFields form={source} onChange={setSource} />
-      <PushDeploy app={app} />
-    </SectionForm>
-  )
-}
-
 /** Deploy on push, for an image app on the built-in registry: saved at once. */
 function PushDeploy({ app }: { app: App }) {
   const t = useT()
@@ -858,10 +883,12 @@ function PushDeploy({ app }: { app: App }) {
   const domain = builtin.data?.enabled ? builtin.data.domain : ''
   if (app.source_type !== 'image' || !domain || !app.image.startsWith(domain + '/')) return null
   return (
-    <div className="space-y-1">
-      <CheckOption checked={app.push_deploy} disabled={set.isPending} onChange={(on) => set.mutate(on)} label={t.app.pushDeploy} hint={t.app.pushDeployHint} />
-      {set.error && <ErrorNote>{set.error.message}</ErrorNote>}
-    </div>
+    <Panel title={t.deployHook.pushTitle}>
+      <div className="space-y-1 p-4">
+        <CheckOption checked={app.push_deploy} disabled={set.isPending} onChange={(on) => set.mutate(on)} label={t.app.pushDeploy} hint={t.app.pushDeployHint} />
+        {set.error && <ErrorNote>{set.error.message}</ErrorNote>}
+      </div>
+    </Panel>
   )
 }
 
@@ -873,7 +900,7 @@ function ResourceSettings({ app }: { app: App }) {
   const body = { cpu_limit: Number(form.cpu), memory_limit_mb: Number(form.memory) }
   const dirty = body.cpu_limit !== app.cpu_limit || body.memory_limit_mb !== app.memory_limit_mb
   return (
-    <SectionForm title={t.app.settingsSections.resources} save={save} dirty={dirty} onSubmit={() => save.mutate(body)}>
+    <SectionForm title={t.app.limits} save={save} dirty={dirty} onSubmit={() => save.mutate(body)}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t.app.cpuLimit} name="cpu" dir="ltr" type="number" min={0} max={256} step="0.05" hintTooltip hint={t.app.zeroUnlimited} value={form.cpu} onChange={set('cpu')} />
         <Field label={t.app.memoryLimit} name="memory" dir="ltr" type="number" min={0} step="1" hintTooltip hint={t.app.zeroUnlimited} value={form.memory} onChange={set('memory')} />

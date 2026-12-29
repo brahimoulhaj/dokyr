@@ -3,6 +3,7 @@ import { ServerPicker, DatabaseHost } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState, type ReactNode } from 'react'
+import { Fold } from '../components/fold'
 import { DeletedInstanceBackups } from '../components/deleted-instance-backups'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
 import { Sheet, SheetActions } from '../components/sheet'
@@ -124,6 +125,13 @@ export function DatabaseSelect({ label, value, onChange, children, required = tr
   </label>
 }
 
+/** main, or main-2 and on: two instances of one name would make ${db.main.URL} ambiguous. */
+function freeName(taken: string[]): string {
+  let name = 'main'
+  for (let n = 2; taken.includes(name); n++) name = `main-${n}`
+  return name
+}
+
 /** engine fixes the engine; onCreated receives the new instance instead of opening its page. */
 export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, onCreated }: { onDone: () => void; projectId?: string; engine?: string; defaults?: { vpc?: string | null; name?: string; database?: string }; onCreated?: (d: DatabaseAccepted) => void }) {
   const t = useT()
@@ -134,7 +142,9 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const [project, setProject] = useState('')
   const network = useNetwork(projectId || project || projects.data?.[0]?.id || '')
   const [worker, setWorker] = useState('')
-  const [name, setName] = useState(defaults?.name ?? 'main')
+  // null until typed: main, or the first free name after it.
+  const [typed, setTyped] = useState<string | null>(defaults?.name ?? null)
+  const all = useQuery(databasesQuery)
   const [engine, setEngine] = useState(fixedEngine ?? 'postgres')
   const [version, setVersion] = useState('')
   const [database, setDatabase] = useState(defaults?.database ?? 'app')
@@ -142,6 +152,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const [cpu, setCPU] = useState('1')
   const [memory, setMemory] = useState('512')
   const versions = engines.data?.find((e) => e.id === engine)?.versions ?? []
+  const name = typed ?? freeName((all.data ?? []).map((d) => d.name))
   const create = useMutation({
     mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>('/databases', { method: 'POST', body: {
       project_id: projectId || project || projects.data?.[0]?.id, name, engine, version: version || versions[0],
@@ -157,26 +168,25 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   return <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
     <QueryState loading={projects.isPending || engines.isPending} error={projects.error ?? engines.error} what={t.databases.title} />
     {projects.data?.length === 0 ? <p className="text-sm text-muted">{t.databases.noProjects} <Link to="/projects" className="text-accent underline">{t.databases.project}</Link></p> : <>
-      <ServerPicker database value={worker} onChange={setWorker} />
-      {projectId
-        ? <Field name="database-project" label={t.databases.project} readOnly value={projects.data?.find((p) => p.id === projectId)?.name ?? projectId} />
-        : <DatabaseSelect label={t.databases.project} value={project || projects.data?.[0]?.id || ''} onChange={setProject}>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>}
-      <Field name="instance-name" label={t.common.name} hint={t.databases.nameHint} required autoFocus maxLength={48} pattern="[a-z][a-z0-9-]*" value={name} onChange={(e) => setName(e.target.value)} />
-      <div className="grid grid-cols-2 gap-4">
-        <DatabaseSelect label={t.databases.engine} value={engine} onChange={(v) => { setEngine(v); setVersion('') }}>{engines.data?.filter((e) => !fixedEngine || e.id === fixedEngine).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</DatabaseSelect>
+      {!projectId && projects.data && projects.data.length > 1 &&
+        <DatabaseSelect label={t.databases.project} value={project || projects.data[0].id} onChange={setProject}>{projects.data.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>}
+      <DatabaseSelect label={t.databases.engine} value={engine} onChange={(v) => { setEngine(v); setVersion('') }}>{engines.data?.filter((e) => !fixedEngine || e.id === fixedEngine).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</DatabaseSelect>
+      <Field name="instance-name" label={t.common.name} hint={t.databases.nameHint} required autoFocus maxLength={48} pattern="[a-z][a-z0-9\-]*" dir="ltr" value={name} onChange={(e) => setTyped(e.target.value)} />
+      {engine === 'redis' && <p className="text-xs leading-relaxed text-muted">{t.databases.redisHint}</p>}
+      <Fold title={t.newApp.advanced} note={`${versionLabel(version || versions[0] || '')} · ${Number(cpu) > 0 ? t.app.cpuValue(Number(cpu)) : t.app.cpuUnlimited} · ${Number(memory) > 0 ? t.app.memoryValue(Number(memory)) : t.app.memoryUnlimited}`}>
         <DatabaseSelect label={t.databases.version} value={version || versions[0] || ''} onChange={setVersion}>{versions.map((v) => <option key={v} value={v}>{versionLabel(v)}</option>)}</DatabaseSelect>
-      </div>
-      {engine === 'redis' ? <p className="text-xs leading-relaxed text-muted">{t.databases.redisHint}</p> : <>
-      <Field name="database-name" label={t.databases.database} hint={t.databases.sqlHint} required maxLength={48} pattern="[a-z][a-z0-9_]*" value={database} onChange={(e) => setDatabase(e.target.value)} />
-      <Field name="database-user" label={t.databases.username} required maxLength={userMaxLength(engine)} pattern="[a-z][a-z0-9_]*" value={user} onChange={(e) => setUser(e.target.value)} />
-      </>}
-      <div className="grid grid-cols-2 gap-4">
-        <Field name="cpu" label={t.databases.cpu} type="number" min={0} max={1024} step="0.1" required value={cpu} onChange={(e) => setCPU(e.target.value)} />
-        <Field name="memory" label={t.databases.memory} type="number" min={0} max={1048576} required value={memory} onChange={(e) => setMemory(e.target.value)} />
-      </div>
-      <p className="text-xs text-muted">{t.databases.limitHint}</p>
-      {!defaults && <NetworkChoice {...network.choice} />}
-      <p className="text-xs text-muted">{t.databases.privateHint} {t.databases.passwords}</p>
+        {engine !== 'redis' && <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="database-name" label={t.databases.database} hintTooltip hint={t.databases.sqlHint} required maxLength={48} pattern="[a-z][a-z0-9_]*" dir="ltr" value={database} onChange={(e) => setDatabase(e.target.value)} />
+          <Field name="database-user" label={t.databases.username} hintTooltip hint={t.databases.sqlHint} required maxLength={userMaxLength(engine)} pattern="[a-z][a-z0-9_]*" dir="ltr" value={user} onChange={(e) => setUser(e.target.value)} />
+        </div>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="cpu" label={t.databases.cpu} type="number" min={0} max={1024} step="0.1" required hintTooltip hint={t.databases.limitHint} value={cpu} onChange={(e) => setCPU(e.target.value)} />
+          <Field name="memory" label={t.databases.memory} type="number" min={0} max={1048576} required hintTooltip hint={t.databases.limitHint} value={memory} onChange={(e) => setMemory(e.target.value)} />
+        </div>
+        <ServerPicker database value={worker} onChange={setWorker} />
+        {!defaults && <NetworkChoice {...network.choice} />}
+      </Fold>
+      <p className="text-xs text-muted">{t.databases.privateHint}</p>
     </>}
     {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
     <SheetActions><Button disabled={create.isPending || !projects.data?.length || !engines.data?.length}>{create.isPending ? t.common.creating : t.common.create}</Button><Button type="button" variant="ghost" onClick={onDone}>{t.common.cancel}</Button></SheetActions>

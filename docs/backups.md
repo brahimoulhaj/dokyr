@@ -120,7 +120,7 @@ It yields `manifest.json`, `panel.db` and `secret.key`.
 
 ## Volume backups
 
-An app's **Settings → Volumes** lists its named volumes under "Volume backups". **Back up
+An app's **Settings → Resources and volumes** lists its named volumes under "Volume backups". **Back up
 now** copies one volume, compressed, to an S3 storage connection:
 `<prefix>/volume-backups/<volume>/<volume>-<time>-<id>.tar.gz`. It is a plain archive,
 readable without the panel:

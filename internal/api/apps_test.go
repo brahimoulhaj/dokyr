@@ -131,7 +131,6 @@ func TestAppsAPI(t *testing.T) {
 		"empty image":      {"name": "web", "image": "", "port": 80},
 		"image with flag":  {"name": "web", "image": "--privileged", "port": 80},
 		"image with space": {"name": "web", "image": "nginx 1", "port": 80},
-		"port zero":        {"name": "web", "image": "nginx:1", "port": 0},
 		"port too high":    {"name": "web", "image": "nginx:1", "port": 70000},
 		"negative cpu":     {"name": "web", "image": "nginx:1", "port": 80, "cpu_limit": -1},
 		"tiny memory":      {"name": "web", "image": "nginx:1", "port": 80, "memory_limit_mb": 2},
@@ -803,6 +802,26 @@ func TestDeleteAppsAtOnce(t *testing.T) {
 }
 
 // The list and the app itself say how the newest deployment went and why it failed.
+// Left out or 0, the port is read from the image; another change of the app keeps that.
+func TestAutomaticPort(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	a := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx:1"})
+	id := a["id"].(string)
+	check := func(what string, a map[string]any, port float64, auto bool) {
+		t.Helper()
+		if a["port"] != port || a["port_auto"] != auto {
+			t.Errorf("%s: port %v, automatic %v", what, a["port"], a["port_auto"])
+		}
+	}
+	check("created", a, 80, true)
+	check("renamed", e.must(200, "PATCH", "/api/apps/"+id, map[string]any{"name": "shop"}), 80, true)
+	check("typed", e.must(200, "PATCH", "/api/apps/"+id, map[string]any{"port": 3000}), 3000, false)
+	check("renamed again", e.must(200, "PATCH", "/api/apps/"+id, map[string]any{"name": "web"}), 3000, false)
+	check("automatic again", e.must(200, "PATCH", "/api/apps/"+id, map[string]any{"port": 0}), 80, true)
+}
+
 // A known failure says its cause in the reader's language, everywhere the raw error is.
 func TestDeployCause(t *testing.T) {
 	e := newEnv(t)

@@ -29,23 +29,29 @@ See [Project boundaries](architecture.md#project-boundaries).
 
 ## 2. Add an app
 
-In the project, add an app and pick its source.
+In the project, add an app and pick its source. An image or a repository is all it needs: the
+name follows from it, and the rest is under **Advanced**, where the defaults suit most apps.
+
+- **Address** (optional): the hostname the app answers on, when you know it already.
+- **Container port** (under Advanced): the port the app listens on inside its container. Left
+  empty, the first deployment reads it from the image (`EXPOSE`): the only TCP port besides 22
+  and 443, or 80 when that is one of several. When the image does not say, the panel tries 80 and
+  the deployment log says so; type the port in **App → Settings → General** then.
 
 ### From an image
 
 - **Image**: a reference like `nginx:1.27` or `ghcr.io/org/app:tag`. It is pulled on every
   deploy.
-- **Registry access**: *Public image*, or a registry added on the Registry page for private
-  images.
-- **Container port**: the port the process listens on inside the container.
+- **Registry access**, once a registry is added on the Registry page: *Public image*, or that
+  registry for private images.
 
 ### From a Git repository
 
-- **Repository access**: *Public repository, by URL* (an https URL), or a Git connection
+- **Repository access**, once there is a Git connection: *Public repository, by URL* (an https URL), or one
   from Git connections (GitHub App, GitLab token, or a deploy key with an SSH
   URL).
-- **Branch**, and a **build context** when the app lives in a sub-folder.
-- **Builder**: *Automatic* uses the repository's Dockerfile when there is one and Railpack
+- **Branch**, and under Advanced a **build context** when the app lives in a sub-folder.
+- **Builder** (under Advanced): *Automatic* uses the repository's Dockerfile when there is one and Railpack
   otherwise. Nixpacks, Buildpacks and Static (a folder served by Caddy, after an optional
   build command) can be chosen explicitly. Images built without a Dockerfile listen on
   `$PORT`, which the panel sets to the app's container port.
@@ -66,7 +72,8 @@ is only created: its page then asks which database to connect.
 **Create and deploy** starts the app at once. With **Create only** it waits, to set these on
 the app page before the first deploy:
 
-- **Environment**: runtime variables. `${project.NAME}` uses a shared variable of the
+- **Environment** (its own tab): runtime variables. **Save and redeploy** puts a change in place
+  at once, **Save** keeps it for the next deployment. `${project.NAME}` uses a shared variable of the
   project, `${db.main.URL}` the connection string of a database of the project.
   **Connect database** writes it for you ([Databases](databases.md#connecting-an-app)). A value marked *Secret* is never shown again (type a new
   one to replace it); *Build time* makes it available to the build.

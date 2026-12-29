@@ -79,7 +79,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
     { label: t.source.image, value: template?.image, ltr: true },
     { label: t.project.containerPort, value: template && String(template.port), ltr: true },
     { label: t.databases.title, value: template && (template.database ? provision ? (name || template.id) + "-db" : t.connectDb.afterCreate(engineLabel(template.database.engine)) : t.newApp.none) },
-    { label: t.app.settingsSections.volumes, value: template && (template.volumes.length ? <NameList names={template.volumes.map((v) => v.target)} /> : t.newApp.none) },
+    { label: t.app.mountsTitle, value: template && (template.volumes.length ? <NameList names={template.volumes.map((v) => v.target)} /> : t.newApp.none) },
     { label: t.app.environment, value: template && (template.variables.length ? <NameList names={template.variables} /> : t.newApp.none) },
     // Only for a template of several apps: the others, as they will be named.
     ...(template?.services.length ? [{ label: t.templates.alsoCreates, value: <NameList names={template.services.map((x) => `${name || template.id}-${x.name}`)} /> }] : []),
@@ -87,6 +87,9 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
 
   return (
     <NewAppLayout onSubmit={submit} summary={<SummaryRows rows={rows} />}>
+      <div>
+        <SourceToggle value="template" withOthers onChange={(v) => v !== 'template' && onSource(v)} />
+      </div>
       <Field
         label={t.common.name}
         name="name"
@@ -98,9 +101,6 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
         value={name}
         onChange={(e) => setName(e.target.value.toLowerCase())}
       />
-      <div>
-        <SourceToggle value="template" withOthers onChange={(v) => v !== 'template' && onSource(v)} />
-      </div>
       <QueryState loading={templates.isPending} error={templates.error} what={t.templates.what} />
       {templates.data && (
         <div className="space-y-3">

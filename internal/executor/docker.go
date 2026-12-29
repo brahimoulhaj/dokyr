@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -574,6 +575,27 @@ func (d *Docker) HasImage(ctx context.Context, ref string) (bool, error) {
 		return false, fmt.Errorf("list images: %w", err)
 	}
 	return len(res.Items) > 0, nil
+}
+
+// ImagePorts lists the TCP ports the image ref declares (EXPOSE), in order. The image is on
+// the server already.
+func (d *Docker) ImagePorts(ctx context.Context, ref string) ([]int, error) {
+	res, err := d.cli.ImageInspect(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("inspect image %s: %w", ref, wrapNotFound(err))
+	}
+	out := []int{}
+	if res.Config == nil {
+		return out, nil
+	}
+	for spec := range res.Config.ExposedPorts {
+		number, protocol, _ := strings.Cut(spec, "/")
+		if n, err := strconv.Atoi(number); err == nil && n > 0 && (protocol == "" || protocol == "tcp") {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 func (d *Docker) ListBuildImages(ctx context.Context, resourceID string) ([]Image, error) {

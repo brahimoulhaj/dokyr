@@ -6,7 +6,8 @@ import { ActivityPage } from './routes/activity'
 import { RegistryPage } from './routes/registries'
 import { DomainsPage, RoutingPage } from './routes/routing'
 import { BuiltinRegistryPage, builtinTabs, type BuiltinTab } from './routes/registry-builtin'
-import { AppPage, appTabs, type AppTab } from './routes/app'
+import { appSearch } from './lib/app-sections'
+import { AppPage } from './routes/app'
 import { LoginPage } from './routes/login'
 import { OnboardingPage } from './routes/onboarding'
 import { OverviewPage } from './routes/overview'
@@ -161,10 +162,7 @@ const newAppRoute = createRoute({ getParentRoute: () => appRoute, path: '/projec
 const appPageRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/projects/$projectId/apps/$appId',
-  validateSearch: (s: Record<string, unknown>): { tab?: AppTab; section?: string } => ({
-    ...(appTabs.includes(s.tab as AppTab) ? { tab: s.tab as AppTab } : {}),
-    ...(typeof s.section === 'string' ? { section: s.section } : {}),
-  }),
+  validateSearch: appSearch,
   component: AppPage,
 })
 const activityRoute = createRoute({ getParentRoute: () => appRoute, path: '/activity', component: ActivityPage })

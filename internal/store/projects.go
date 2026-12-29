@@ -227,6 +227,7 @@ type App struct {
 	Template            string   // id of the template the app was created from; "" = none
 	DeployedConfig      string   // ConfigHash at the running deployment; "" = unknown
 	Port                int
+	PortAuto            bool // Port was not given: the next deployment takes the one the image declares
 	CPULimit            float64
 	MemoryMB            int64
 	DesiredState        string
@@ -238,7 +239,7 @@ type App struct {
 
 const appCols = `id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb,
 	desired_state, COALESCE(current_deployment_id, ''),
-	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases,vpc,pending_vpc, run_as, extra_groups, branch_commit`
+	git_repository, git_branch, builder, build_context, dockerfile_path, COALESCE(git_source_id, ''), environment, created_at, updated_at, mounts, start_command, COALESCE(registry_id, ''), deploy_hook_hash IS NOT NULL, push_deploy, processes, environment_meta, environment_order, template, deployed_config, build_options, watch_paths, published_ports, aliases,vpc,pending_vpc, run_as, extra_groups, branch_commit, port_auto`
 
 func (s *Store) scanApp(row scanner) (App, error) {
 	var a App
@@ -246,7 +247,7 @@ func (s *Store) scanApp(row scanner) (App, error) {
 	var created, updated string
 	err := row.Scan(&a.ID, &a.ProjectID, &a.Name, &a.SourceType, &a.Image, &a.Port, &a.CPULimit, &a.MemoryMB,
 		&a.DesiredState, &a.CurrentDeploymentID,
-		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases, &a.VPC, &a.PendingVPC, &a.RunAs, &groups, &a.BranchCommit)
+		&a.Git.Repository, &a.Git.Branch, &a.Git.Builder, &a.Git.BuildContext, &a.Git.Dockerfile, &a.Git.ConnectionID, &environment, &created, &updated, &mounts, &a.StartCommand, &a.RegistryID, &a.DeployHook, &a.PushDeploy, &processes, &envMeta, &envOrder, &a.Template, &a.DeployedConfig, &buildOptions, &watchPaths, &ports, &aliases, &a.VPC, &a.PendingVPC, &a.RunAs, &groups, &a.BranchCommit, &a.PortAuto)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -401,7 +402,8 @@ type AppInput struct {
 	Groups       []string
 	Template     string // set at creation only; an update leaves it
 	ImportSource string // set at creation only: see ImportedApps
-	Port         int
+	Port         int    // 0 = not given: see PortAuto
+	PortAuto     bool
 	CPULimit     float64
 	MemoryMB     int64
 }
@@ -430,12 +432,18 @@ func watchPathsJSON(in AppInput) string {
 	return string(raw)
 }
 
-// normalized empties the fields the source type does not use.
+// DefaultPort is the port of an app whose image does not say which one it listens on.
+const DefaultPort = 80
+
+// normalized empties the fields the source type does not use, and settles a port not given.
 func (in AppInput) normalized() AppInput {
 	if in.SourceType == SourceGit {
 		in.Image, in.RegistryID = "", ""
 	} else {
 		in.SourceType, in.Git = SourceImage, GitSource{}
+	}
+	if in.Port == 0 {
+		in.Port, in.PortAuto = DefaultPort, true
 	}
 	return in
 }
@@ -471,10 +479,10 @@ func (s *Store) CreateApp(ctx context.Context, projectID string, in AppInput) (A
 	aid, ts := id.New(), now()
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO apps (id, project_id, name, source_type, image, port, cpu_limit, memory_limit_mb, desired_state,
-			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases,vpc,import_source, run_as, extra_groups, deploy_hook_hash, deploy_hook)
-		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
+			git_repository, git_branch, builder, build_context, dockerfile_path, git_source_id, environment, created_at, updated_at, mounts, start_command, registry_id, processes, environment_meta, environment_order, template, build_options, watch_paths, published_ports, aliases,vpc,import_source, run_as, extra_groups, port_auto, deploy_hook_hash, deploy_hook)
+		SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM projects WHERE id = ?`,
 		aid, in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB, StateStopped,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.VPC, in.ImportSource, in.RunAs, jsonList(in.Groups), hookHash(hook), sealedHook, projectID)
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, ts, ts, string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), in.Template, string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.VPC, in.ImportSource, in.RunAs, jsonList(in.Groups), in.PortAuto, hookHash(hook), sealedHook, projectID)
 	if err != nil {
 		return App{}, conflict(err)
 	}
@@ -624,15 +632,33 @@ func (s *Store) UpdateApp(ctx context.Context, appID string, in AppInput) (App, 
 			git_repository = ?, git_branch = ?, builder = ?, build_context = ?, dockerfile_path = ?,
 			git_source_id = NULLIF(?, ''), environment = ?, updated_at = ?, mounts = ?, start_command = ?,
 			registry_id = NULLIF(?, ''), processes = ?, environment_meta = ?, environment_order = ?, build_options = ?, watch_paths = ?,
-			published_ports = ?, aliases = ?, run_as = ?, extra_groups = ?,
+			published_ports = ?, aliases = ?, run_as = ?, extra_groups = ?, port_auto = ?,
 			branch_commit = CASE WHEN git_repository = ? AND git_branch = ? THEN branch_commit ELSE '' END
 		WHERE id = ?`,
 		in.Name, in.SourceType, in.Image, in.Port, in.CPULimit, in.MemoryMB,
-		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.RunAs, jsonList(in.Groups), in.Git.Repository, in.Git.Branch, appID))
+		in.Git.Repository, in.Git.Branch, in.Git.Builder, in.Git.BuildContext, in.Git.Dockerfile, in.Git.ConnectionID, environment, now(), string(mounts), in.StartCommand, in.RegistryID, string(processes), string(envMeta), sealEnvOrder(in.EnvOrder, in.Environment), string(buildOptions), watchPathsJSON(in), jsonList(in.Ports), jsonList(in.Aliases), in.RunAs, jsonList(in.Groups), in.PortAuto, in.Git.Repository, in.Git.Branch, appID))
 	if err != nil {
 		return App{}, err
 	}
 	return s.GetApp(ctx, appID)
+}
+
+// SettlePort gives a deployment the port its image declares, and its app too while the port
+// of the app is still automatic: one typed in the meantime stays.
+func (s *Store) SettlePort(ctx context.Context, deploymentID string, port int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE apps SET port = ?, port_auto = 0
+		WHERE port_auto = 1 AND id = (SELECT app_id FROM deployments WHERE id = ?)`, port, deploymentID); err != nil {
+		return err
+	}
+	if err := affected(tx.ExecContext(ctx, `UPDATE deployments SET port = ? WHERE id = ?`, port, deploymentID)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetAppDesiredState(ctx context.Context, appID, state string) error {

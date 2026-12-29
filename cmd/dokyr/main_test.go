@@ -539,6 +539,10 @@ func TestLoginThenProjects(t *testing.T) {
 		got["git_branch"] != "prod" || got["git_source_id"] != "01G" || got["builder"] != "static" {
 		t.Fatalf("apps create from git sent %v", got)
 	}
+	// Without --port the panel reads it from the image.
+	if err := run(context.Background(), []string{"apps", "create", "x", "-p", "shop", "--image", "nginx"}, plain(&out)); err != nil || created[len(created)-1]["port"] != float64(0) {
+		t.Fatalf("apps create without a port = %v %v", err, created[len(created)-1])
+	}
 	sent := len(created)
 	for name, c := range map[string]struct {
 		args []string
@@ -547,7 +551,6 @@ func TestLoginThenProjects(t *testing.T) {
 		"no project":      {[]string{"apps", "create", "x", "--image", "nginx", "--port", "80"}, "which project"},
 		"no source":       {[]string{"apps", "create", "x", "-p", "shop", "--port", "80"}, "usage"},
 		"no name":         {[]string{"apps", "create", "-p", "shop", "--image", "nginx", "--port", "80"}, "usage"},
-		"no port":         {[]string{"apps", "create", "x", "-p", "shop", "--image", "nginx"}, "which port"},
 		"both sources":    {[]string{"apps", "create", "x", "-p", "shop", "--image", "nginx", "--git", "https://a/b.git", "--port", "80"}, "none of the others"},
 		"bad env":         {[]string{"apps", "create", "x", "-p", "shop", "--image", "nginx", "--port", "80", "-e", "NOVALUE"}, "KEY=VALUE"},
 		"no such source":  {[]string{"apps", "create", "x", "-p", "shop", "--git", "https://a/b.git", "--git-source", "nope", "--port", "80"}, "no Git connection"},

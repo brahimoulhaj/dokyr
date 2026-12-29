@@ -266,7 +266,7 @@ function Choice({ name, checked, onChange, label, children }: { name: string; ch
 
 function NetworkLink({ app }: { app: App }) {
   const t = useT().connectDb
-  return <Link to="/projects/$projectId/apps/$appId" params={{ projectId: app.project_id, appId: app.id }} search={{ tab: 'settings', section: 'vpc' }} className="underline">{t.appNetwork}</Link>
+  return <Link to="/projects/$projectId/apps/$appId" params={{ projectId: app.project_id, appId: app.id }} search={{ tab: 'settings', section: 'advanced' }} hash="network" className="underline">{t.appNetwork}</Link>
 }
 
 /** Why the app cannot use a database, and what would let it. Each fix changes who reaches

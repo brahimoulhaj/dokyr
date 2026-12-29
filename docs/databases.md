@@ -202,7 +202,7 @@ Docker answers again.
 
 ## Connecting an app
 
-On the app, **Settings → Environment → Connect database** lists the databases of the team, those
+On the app, **Environment → Connect database** lists the databases of the team, those
 the app can use first. Choose one, or create one there, and choose where its connection is
 written: one variable with the full address (`DATABASE_URL`, or `REDIS_URL` for Redis), or separate
 variables with a prefix (`DB_HOST`, `DB_PORT`, …). A variable that already has a value is replaced

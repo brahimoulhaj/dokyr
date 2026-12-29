@@ -5,6 +5,7 @@ import { repoName } from '../lib/format'
 import { rich, useT } from '../lib/i18n'
 import { useCan } from '../lib/roles'
 import { ComboField, type ComboOption } from './combobox'
+import { Fold } from './fold'
 import { CheckOption, cx, Field } from './ui'
 
 /** The source part of an app form, kept as strings while editing. */
@@ -92,6 +93,19 @@ export function sourceInput(f: SourceForm): SourceInput {
   }
 }
 
+/** A name for an app made from this source, free in its project: the last part of the image or
+ *  of the repository. '' while the source does not say. */
+export function sourceName(f: SourceForm, taken: string[]): string {
+  const path = f.source_type === 'image'
+    ? f.image.trim().split('@')[0].replace(/:[^/:]*$/, '')
+    : (/^(?:[a-z]+:\/\/)?[^/:]+(?::\d+)?[/:](.+)$/i.exec(f.git_repository.trim())?.[1] ?? '').replace(/\/+$/, '').replace(/\.git$/i, '')
+  const base = (path.split('/').pop() ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 36).replace(/^-+|-+$/g, '')
+  if (!base || !taken.includes(base)) return base
+  let n = 2
+  while (taken.includes(`${base}-${n}`)) n++
+  return `${base}-${n}`
+}
+
 /** Whether the form differs from the app's saved source. */
 export function sourceChanged(f: SourceForm, app: App): boolean {
   return JSON.stringify(sourceInput(sourceForm(app))) !== JSON.stringify(sourceInput(f))
@@ -132,8 +146,10 @@ export function SourceToggle({ value, onChange, withOthers }: { value: SourceFor
   )
 }
 
-/** Image or Git repository, and the fields of the chosen one. onOther adds the Compose and template choices. */
+/** Image or Git repository, and the fields of the chosen one. onOther adds the Compose and
+ *  template choices of a new app, whose form shows BuildFields itself. */
 export function SourceFields({ form, onChange, onOther }: { form: SourceForm; onChange: (f: SourceForm) => void; onOther?: (v: OtherSource) => void }) {
+  const t = useT()
   return (
     <div className="space-y-4">
       <SourceToggle value={form.source_type} withOthers={!!onOther}
@@ -142,6 +158,11 @@ export function SourceFields({ form, onChange, onOther }: { form: SourceForm; on
         <ImageFields form={form} onChange={onChange} />
       ) : (
         <GitFields form={form} onChange={onChange} />
+      )}
+      {!onOther && form.source_type === 'git' && (
+        <Fold title={t.source.build} note={builderLabel(form.builder, t.source.builderAuto)}>
+          <BuildFields form={form} onChange={onChange} />
+        </Fold>
       )}
     </div>
   )
@@ -168,11 +189,20 @@ function ImageFields({ form, onChange }: { form: SourceForm; onChange: (f: Sourc
   if (form.registry_id && !options.some((o) => o.value === form.registry_id)) {
     options.push({ value: form.registry_id, label: t.source.registryAccess })
   }
+  // Without a registry there is nothing to choose: only the way to add one.
+  const choice = options.length > 1
+  const hint = rich(t.source.registryHint, {
+    a: (c) => (
+      <Link to="/registry" className="text-accent hover:underline">
+        {c}
+      </Link>
+    ),
+  })
   // Docker Hub images carry no host; others start with it.
   const placeholder = chosen && chosen.server !== 'docker.io' ? `${chosen.server}/org/app:1.0` : 'nginx:1.27'
   return (
     <>
-      <ComboField
+      {choice && <ComboField
         label={t.source.registryAccess}
         name="registry_id"
         options={options}
@@ -182,14 +212,8 @@ function ImageFields({ form, onChange }: { form: SourceForm; onChange: (f: Sourc
             ? onChange({ ...form, registry_id: '', image: form.image.startsWith(domain + '/') ? form.image : domain + '/' })
             : onChange({ ...form, registry_id: id })
         }
-        hint={rich(t.source.registryHint, {
-          a: (c) => (
-            <Link to="/registry" className="text-accent hover:underline">
-              {c}
-            </Link>
-          ),
-        })}
-      />
+        hint={hint}
+      />}
       {onBuiltin && pushed.length > 0 && (
         <ComboField
           label={t.source.builtinPick}
@@ -211,6 +235,7 @@ function ImageFields({ form, onChange }: { form: SourceForm; onChange: (f: Sourc
         value={form.image}
         onChange={(e) => onChange({ ...form, image: e.target.value })}
       />
+      {!choice && registries.isSuccess && <p className="text-xs text-muted">{hint}</p>}
     </>
   )
 }
@@ -218,7 +243,6 @@ function ImageFields({ form, onChange }: { form: SourceForm; onChange: (f: Sourc
 function GitFields({ form, onChange }: { form: SourceForm; onChange: (f: SourceForm) => void }) {
   const set = (key: keyof SourceForm) => (e: { target: { value: string } }) => onChange({ ...form, [key]: e.target.value })
   const t = useT()
-  const can = useCan()
   const sources = useQuery(gitSourcesQuery)
   const connected = form.git_source_id !== ''
   // A deploy key lists nothing: the repository is typed as an SSH URL.
@@ -232,23 +256,27 @@ function GitFields({ form, onChange }: { form: SourceForm; onChange: (f: SourceF
     accessOptions.push({ value: form.git_source_id, label: t.source.gitConnection })
   }
 
+  // Without a connection there is nothing to choose: only the way to make one.
+  const choice = accessOptions.length > 1
+  const hint = rich(t.source.accessHint, {
+    a: (c) => (
+      <Link to="/git" className="text-accent hover:underline">
+        {c}
+      </Link>
+    ),
+  })
+
   return (
     <>
-      <ComboField
+      {choice && <ComboField
         label={t.source.repositoryAccess}
         name="git_source_id"
         options={accessOptions}
         value={form.git_source_id}
         onChange={(id) => id !== form.git_source_id && onChange({ ...form, git_source_id: id, git_repository: '', git_branch: 'main' })}
         searchPlaceholder={t.source.searchConnections}
-        hint={rich(t.source.accessHint, {
-          a: (c) => (
-            <Link to="/git" className="text-accent hover:underline">
-              {c}
-            </Link>
-          ),
-        })}
-      />
+        hint={hint}
+      />}
 
       {deployKey ? (
         <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
@@ -287,7 +315,18 @@ function GitFields({ form, onChange }: { form: SourceForm; onChange: (f: SourceF
           <Field label={t.source.branch} name="git_branch" required dir="ltr" placeholder="main" value={form.git_branch} onChange={set('git_branch')} />
         </div>
       )}
+      {!choice && sources.isSuccess && <p className="text-xs text-muted">{hint}</p>}
+    </>
+  )
+}
 
+/** How a Git app is built. Every field has a default that suits most repositories. */
+export function BuildFields({ form, onChange }: { form: SourceForm; onChange: (f: SourceForm) => void }) {
+  const set = (key: keyof SourceForm) => (e: { target: { value: string } }) => onChange({ ...form, [key]: e.target.value })
+  const t = useT()
+  const can = useCan()
+  return (
+    <>
       <ComboField
         label={t.source.builder}
         name="builder"

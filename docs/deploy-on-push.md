@@ -12,7 +12,7 @@ GitLab token, a deploy key, and a panel the Git host cannot reach. A branch whos
 GitHub App or a GitLab webhook reports (below) is looked at every ten minutes only, to catch
 a delivery that was lost.
 
-**Deploy when <branch> is pushed** in App → Settings → Deploy webhook turns it off. Turned
+**Deploy when <branch> is pushed** in App → Settings → Deploy turns it off. Turned
 on again, or after a change of repository or branch, it starts from the commit the branch is
 on then: only later pushes deploy.
 
@@ -25,7 +25,7 @@ on then: only later pushes deploy.
 
 ## The app's deploy webhook
 
-App → Settings → Deploy webhook gives a secret URL (`/api/hooks/deploy/<token>`), ready on a
+App → Settings → Deploy gives a secret URL (`/api/hooks/deploy/<token>`), ready on a
 new app, to add to the repository on GitHub, GitLab, Gitea or Forgejo, or to call from CI. A push to the
 app's branch deploys; other branches, tags and deleted branches are ignored, with the
 reason in the answer. An image app takes a `tag` to switch to.
@@ -73,7 +73,7 @@ webhook reported its first push, its branch is still followed every minute.
 
 An image app deploys when its image is pushed to the [built-in registry](first-deploy.md)
 again: the same repository and the same tag, `latest` when the app's image names none. This
-is on by default (App → Settings → Source, **Deploy when this tag is pushed**). A push of
+is on by default (App → Settings → Deploy, **Deploy when this tag is pushed**). A push of
 another tag does not deploy: call the app's deploy webhook with that `tag` to switch to it.
 
 ## Only when these paths change

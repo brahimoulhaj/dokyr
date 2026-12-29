@@ -102,6 +102,7 @@ type appJSON struct {
 	RegistryID          string                      `json:"registry_id"`
 	DeployHook          bool                        `json:"deploy_hook"`
 	Port                int                         `json:"port"`
+	PortAuto            bool                        `json:"port_auto"` // not given: read from the image by the next deployment
 	CPULimit            float64                     `json:"cpu_limit"`
 	MemoryLimitMB       int64                       `json:"memory_limit_mb"`
 	DesiredState        string                      `json:"desired_state"`
@@ -144,7 +145,7 @@ func toAppJSON(a store.App) appJSON {
 		Mounts:      a.Mounts,
 		Processes:   a.Processes,
 		Environment: store.VisibleEnvironment(a.Environment, a.EnvMeta), EnvironmentMeta: a.EnvMeta, EnvironmentOrder: a.EnvOrder,
-		ID: a.ID, ProjectID: a.ProjectID, Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, DeployHook: a.DeployHook, Port: a.Port,
+		ID: a.ID, ProjectID: a.ProjectID, Name: a.Name, SourceType: a.SourceType, Image: a.Image, RegistryID: a.RegistryID, DeployHook: a.DeployHook, Port: a.Port, PortAuto: a.PortAuto,
 		CPULimit: a.CPULimit, MemoryLimitMB: a.MemoryMB, DesiredState: a.DesiredState,
 		CurrentDeploymentID: a.CurrentDeploymentID,
 		GitSourceID:         a.Git.ConnectionID,
@@ -582,7 +583,7 @@ func (f appFields) apply(in store.AppInput) store.AppInput {
 		}
 	}
 	if f.Port != nil {
-		in.Port = *f.Port
+		in.Port, in.PortAuto = *f.Port, *f.Port == 0
 	}
 	if f.CPULimit != nil {
 		in.CPULimit = *f.CPULimit
@@ -723,8 +724,8 @@ func validApp(w http.ResponseWriter, in store.AppInput) bool {
 		invalid(w, "run_as must be a user ID or name, with a group after a colon if needed, like 1000 or 1000:1000")
 	case !store.ValidGroups(in.Groups):
 		invalid(w, "groups takes up to 32 group IDs or names, like 988 or docker")
-	case in.Port < 1 || in.Port > 65535:
-		invalid(w, "port must be between 1 and 65535")
+	case in.Port < 0 || in.Port > 65535:
+		invalid(w, "port must be between 1 and 65535, or 0 to read it from the image")
 	case portsProblem(in.Ports) != "":
 		invalid(w, portsProblem(in.Ports))
 	case aliasesProblem(in.Aliases) != "":

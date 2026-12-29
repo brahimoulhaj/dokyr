@@ -227,7 +227,7 @@ there before changing individual workloads.
 What is on a private project network cannot be moved to a project on the shared network. Put it
 on **Isolated** or a named network first, or give that project a private network.
 
-In **App → Settings → Network**, choose another network and save. A deployed app keeps its
+In **App → Settings → Advanced**, under **Network**, choose another network and save. A deployed app keeps its
 current network until its next successful deployment, including automatic deployments. You can
 cancel the pending change before deploying. Review other pending settings, source changes and
 database references before deploying. Stateful apps using the recreate strategy may have

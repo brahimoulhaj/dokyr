@@ -241,6 +241,71 @@ func TestDeployFailureKeepsOldContainer(t *testing.T) {
 	}
 }
 
+// An app made without a port gets the one its image declares, once.
+func TestDeployReadsPort(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	create := func(name, image string, port int) store.App {
+		a, err := e.st.CreateApp(ctx, e.app.ProjectID, store.AppInput{Name: name, SourceType: store.SourceImage, Image: image, Port: port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	e.ex.Exposed = map[string][]int{"one:1": {3000}, "ssh:1": {22, 3000}, "web:1": {80, 8080}, "many:1": {4000, 5000}}
+	for _, c := range []struct {
+		name, image string
+		port, want  int
+		auto        bool // still, after the deployment
+	}{
+		{"one", "one:1", 0, 3000, false},
+		{"ssh", "ssh:1", 0, 3000, false},
+		{"web2", "web:1", 0, 80, false},
+		{"many", "many:1", 0, 80, true},
+		{"none", "none:1", 0, 80, true},
+		{"typed", "one:1", 9000, 9000, false},
+	} {
+		a := create(c.name, c.image, c.port)
+		if a.PortAuto != (c.port == 0) {
+			t.Errorf("%s: automatic = %v before", c.name, a.PortAuto)
+		}
+		dep, err := e.svc.Deploy(ctx, a.ID, "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.svc.Wait()
+		dep, err = e.st.GetDeployment(ctx, dep.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err = e.st.GetApp(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dep.Status != store.DeploySucceeded || dep.Port != c.want || a.Port != c.want || a.PortAuto != c.auto {
+			t.Errorf("%s: %s %s, deployment on %d, app on %d, automatic %v; want %d, %v", c.name, dep.Status, dep.Error, dep.Port, a.Port, a.PortAuto, c.want, c.auto)
+		}
+		if e.svc.NeedsRedeploy(ctx, a) {
+			t.Errorf("%s: asks for a redeploy right after it", c.name)
+		}
+	}
+	// A port typed while the deployment ran is kept.
+	a := create("race", "one:1", 0)
+	dep, err := e.st.CreateDeployment(ctx, a.ID, "manual", a.Image, a.Port, func(string) string { return "x" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.UpdateApp(ctx, a.ID, store.AppInput{Name: "race", SourceType: store.SourceImage, Image: "one:1", Port: 7000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SettlePort(ctx, dep.ID, 3000); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = e.st.GetApp(ctx, a.ID); err != nil || a.Port != 7000 || a.PortAuto {
+		t.Errorf("after the race: port %d, automatic %v, %v", a.Port, a.PortAuto, err)
+	}
+}
+
 func TestDeployWithoutDomainsSkipsProxy(t *testing.T) {
 	e := newEnv(t)
 	e.router.failAll = true // would fail if it were called

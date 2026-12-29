@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { appsQuery, projectsQuery } from '../lib/api'
+import type { AppTab } from '../lib/app-sections'
 import { useT } from '../lib/i18n'
 import { appStatus } from '../lib/format'
 import { CompactCombo, type ComboOption } from './combobox'
@@ -11,7 +12,7 @@ type ContextBreadcrumbProps = {
   projectTab?: 'apps' | 'databases' | 'routing' | 'environment' | 'settings'
   appId?: string
   appName?: string
-  appTab?: 'overview' | 'deployments' | 'routing' | 'logs' | 'metrics' | 'terminal' | 'settings'
+  appTab?: AppTab
 }
 
 /** Compact breadcrumb with quick switches for the current project and app. */

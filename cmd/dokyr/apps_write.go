@@ -58,7 +58,7 @@ func newAppsCreateCmd(s streams) *cobra.Command {
 	f.StringVar(&in.branch, "branch", "", "the branch to build (default main)")
 	f.StringVar(&in.gitSource, "git-source", "", "the Git connection that can read the repository (name or id); none for a public one")
 	f.StringVar(&in.builder, "builder", "", "how to build: auto, dockerfile, railpack, nixpacks, buildpacks or static (default auto)")
-	f.IntVar(&in.port, "port", 0, "the port the app listens on")
+	f.IntVar(&in.port, "port", 0, "the port the app listens on (default: read from the image)")
 	f.StringVar(&in.command, "command", "", "the start command, instead of the image's own")
 	f.Float64Var(&in.cpu, "cpu", 0, "CPU limit in cores, like 0.5 (default unlimited)")
 	f.Int64Var(&in.memory, "memory", 0, "memory limit in MB (default unlimited)")
@@ -187,16 +187,15 @@ func runAppsCreate(ctx context.Context, s streams, appName string, in appCreate,
 			}
 		}
 	}
-	if !portGiven {
-		if !s.interactive {
-			return errors.New("which port does the app listen on? add --port N")
-		}
+	// Without a port the panel reads it from the image.
+	if !portGiven && s.interactive {
 		port := ""
-		err := s.ask(huh.NewInput().Title("Port").Description("The port the app listens on inside its container.").
-			Placeholder("8080").Value(&port).
+		err := s.ask(huh.NewInput().Title("Port").Description("The port the app listens on inside its container. Empty: read from the image.").
+			Placeholder("automatic").Value(&port).
 			Validate(func(v string) error {
-				if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < 1 || n > 65535 {
-					return errors.New("a number between 1 and 65535")
+				v = strings.TrimSpace(v)
+				if n, err := strconv.Atoi(v); v != "" && (err != nil || n < 1 || n > 65535) {
+					return errors.New("a number between 1 and 65535, or nothing")
 				}
 				return nil
 			}))
