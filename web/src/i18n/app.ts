@@ -412,7 +412,7 @@ export const ar: typeof en = {
   processLogSource: "مصدر السجلات",
 
   environment: "متغيرات البيئة",
-  environmentHint: "تُطبّق المتغيرات عند النشر التالي. استخدم ${project.NAME} لمتغير مشروع أو ${db.main.URL} لاتصال قاعدة بيانات.",
+  environmentHint: "تُطبّق المتغيرات عند النشر التالي. استخدم \u2066${project.NAME}\u2069 لمتغير مشروع أو \u2066${db.main.URL}\u2069 لاتصال قاعدة بيانات.",
   environmentFields: "حقول منفردة",
   environmentBulk: "محرر جماعي",
   environmentFormat: "متغير KEY=value في كل سطر. تُحفظ الأسطر الفارغة وتعليقات #. القيم بين علامتي اقتباس تستخدم صيغة JSON. لا يتم توسيع المتغيرات.",

@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -55,6 +56,22 @@ func TestFromRequest(t *testing.T) {
 		r.Header.Set("Accept-Language", tc.header)
 		if got := FromRequest(r); got != tc.want {
 			t.Errorf("cookie %q, header %q = %q, want %q", tc.cookie, tc.header, got, tc.want)
+		}
+	}
+}
+
+// In a right-to-left sentence a reference is shown with its signs on the wrong side, as
+// {db.main.URL}$, unless it is isolated.
+func TestArabicIsolatesReferences(t *testing.T) {
+	const ref = "${db.main.shop.URL}"
+	for _, text := range []string{
+		"the instance main has no database shop (" + ref + ")",
+		"the user app has no access to database shop of main; give it access under Databases & users (" + ref + ")",
+		"2 databases accessible from all projects are named main; rename all but one (" + ref + ")",
+		"2 databases on this network are named main; rename all but one (" + ref + ")",
+	} {
+		if got := Translate("ar", text); !strings.Contains(got, "\u2066"+ref+"\u2069") {
+			t.Errorf("Translate(%q) = %q", text, got)
 		}
 	}
 }

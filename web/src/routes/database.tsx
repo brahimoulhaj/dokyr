@@ -3,7 +3,7 @@ import { DatabaseHost, useServers } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { Button, CheckOption, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
 import { api, projectsQuery } from '../lib/api'
@@ -111,7 +111,7 @@ function Connection({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
     <Panel title={t.databases.reference}><div className="space-y-3 p-4">
       {nameClash(d, all.data ?? []) && <p className="text-xs text-warn">{t.databases.nameClash(d.name)} <Link to="/databases/$databaseId" params={{ databaseId: d.id }} search={{ tab: 'settings' }} className="underline">{t.databases.rename}</Link></p>}
       <p className="text-xs text-muted">{d.shared ? t.databases.sharedReferenceHint : t.databases.referenceHint}</p><CopyValue value={`\${db.${d.name}.URL}`} />
-      <p className="text-xs text-muted">{['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD'].map((key) => `\${db.${d.name}.${key}}`).join(' · ')}</p>
+      <p className="text-xs text-muted">{['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD'].map((key, i) => <Fragment key={key}>{i > 0 && ' · '}<bdi dir="ltr">{`\${db.${d.name}.${key}}`}</bdi></Fragment>)}</p>
     </div>{d.engine !== 'redis' && <OtherReferences d={d} busy={busy} />}</Panel>
     <Panel title={t.databases.connection}><div className="space-y-4 p-4">
       <p className="text-xs text-muted">{t.databases.revealHint}</p>
