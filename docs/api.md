@@ -121,3 +121,29 @@ language of the `Accept-Language` header when the panel has it:
 ```
 
 Branch on the status and the `code`, never on the message.
+
+What fails later is stored with its raw text, as Git, the registry or Docker wrote it. When
+the panel knows the cause, it answers a `cause` beside it:
+
+```json
+{
+  "error": "git clone: exit status 128: fatal: could not read Username for 'https://github.com'",
+  "cause": { "code": "git_private", "message": "This repository is private, or does not exist." }
+}
+```
+
+A deployment, the mail server and PowerDNS have `cause` next to their error; an app has
+`last_deploy_cause` next to `last_deploy_error`. It is left out when the cause is not known.
+Its message follows the language like the ones above. The codes:
+
+| `code` | Cause |
+| --- | --- |
+| `git_private`, `git_access` | The repository is private or does not exist; the token or deploy key was refused |
+| `git_branch`, `git_host`, `build_path` | No such branch, host name, or file or folder to build |
+| `image_missing`, `image_access`, `image_limit` | No such image or tag; private image; the registry's download limit |
+| `platform` | The image is for another type of processor |
+| `database_reach`, `database_access`, `database_missing`, `database_stopped` | A `${db.…}` variable names a database the app cannot reach, a user without access, a database that does not exist, or one that is not running |
+| `app_reach`, `variable` | An `${app.…}` or `${project.…}` variable names nothing the app can use |
+| `port`, `health` | Nothing answers on the app's port; the health check got a wrong answer or none |
+| `exited`, `memory` | The app stopped right after its start; it went over its memory limit |
+| `docker`, `addresses`, `disk` | Docker does not answer; the server has no address range left, or no disk space |

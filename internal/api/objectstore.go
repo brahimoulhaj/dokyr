@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"panel/internal/i18n"
 	"panel/internal/objectstore"
 	"panel/internal/proxy"
 	"panel/internal/store"
@@ -146,7 +147,7 @@ func (s *Server) handlePutObjectStore(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := s.objectStore.Apply(applyCtx); err != nil {
 		s.log.Error("apply object storage", "error", err)
-		writeError(w, http.StatusBadGateway, "object_store", "saved, but the storage could not be started: "+err.Error())
+		writeError(w, http.StatusBadGateway, "object_store", "saved, but the storage could not be started: "+plainError(i18n.FromRequest(r), err))
 		return
 	}
 	if in.Enabled {

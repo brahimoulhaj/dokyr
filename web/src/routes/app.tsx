@@ -12,6 +12,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } f
 import { DeployHookPanel, PushDeployPanel } from '../components/deploy-hook'
 import { DeploymentTimeline } from '../components/deployment-timeline'
 import { HealthCheckPanel } from '../components/health-check'
+import { Failure, FailureFix } from '../components/failure'
 import { LogViewer } from '../components/logviewer'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, HelpTip, PageHeader, Panel, QueryState } from '../components/ui'
 import {
@@ -216,6 +217,7 @@ export function AppPage() {
             setSelected(id)
           }}
           git={a.source_type === 'git'}
+          fix={latest && deployFailed(latest.status) && <FailureFix app={a} cause={latest.cause} />}
         />
       )}
       {tab === 'routing' && <RoutingBoard appId={a.id} intro={t.routing.appIntro} />}
@@ -251,8 +253,9 @@ function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App
       {!app.current_deployment_id && latest && deployFailed(latest.status) && (
         <div className="space-y-3 border border-danger/60 bg-surface p-5">
           <p className="text-sm text-danger">{t.app.firstDeployFailed}</p>
-          <p className="text-sm [overflow-wrap:anywhere]"><bdi>{latest.error}</bdi></p>
+          <div className="text-sm"><Failure error={latest.error} cause={latest.cause} /></div>
           <div className="flex flex-wrap gap-2">
+            <FailureFix app={app} cause={latest.cause} />
             <Button variant="ghost" onClick={onOpenDeployments}>{t.app.openLog}</Button>
             <Button variant="ghost" disabled={busy} onClick={onDeploy}>{t.app.tryAgain}</Button>
           </div>
@@ -289,17 +292,15 @@ function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App
           {t.app.settingsChanged(deploymentVersion(current), current.port)}
         </p>
       )}
-      {latest?.status === 'failed' && app.current_deployment_id && (
-        <p className="border border-danger/60 px-3 py-2 text-xs text-danger">
-          {rich(t.app.deployFailed, {
-            err: () => latest.error,
-            a: (c) => (
-              <button className="underline" onClick={onOpenDeployments}>
-                {c}
-              </button>
-            ),
-          })}
-        </p>
+      {latest && deployFailed(latest.status) && app.current_deployment_id && (
+        <div className="space-y-3 border border-danger/60 bg-surface p-5">
+          <p className="text-sm text-danger">{t.app.deployFailed}{app.runtime_state === 'running' && ` ${t.app.versionKept}`}</p>
+          <div className="text-sm"><Failure error={latest.error} cause={latest.cause} /></div>
+          <div className="flex flex-wrap gap-2">
+            <FailureFix app={app} cause={latest.cause} />
+            <Button variant="ghost" onClick={onOpenDeployments}>{t.app.openLog}</Button>
+          </div>
+        </div>
       )}
       <AppPlacement app={app} />
       <Panel title={t.app.summary}>
@@ -423,6 +424,8 @@ function Deployments(props: {
   onOpen: (id: string | null) => void
   onRolledBack: (id: string) => void
   git: boolean
+  /** The way to the fix of the newest deployment, when it failed; what older ones met may be fixed. */
+  fix: ReactNode
 }) {
   const t = useT()
   const other = useQuery({
@@ -475,7 +478,7 @@ function Deployments(props: {
                       ›
                     </span>
                   </button>
-                  {open && <DeploymentDetails deployment={d} busy={busy} git={props.git} onRolledBack={props.onRolledBack} />}
+                  {open && <DeploymentDetails deployment={d} busy={busy} git={props.git} onRolledBack={props.onRolledBack} fix={d.id === props.first.data?.items[0]?.id && props.fix} />}
                 </li>
               )
             })}
@@ -526,7 +529,7 @@ function DeploymentLabel({ d }: { d: Deployment }) {
 }
 
 /** DeploymentDetails is what opens under a deployment's row: its actions, timeline and log. */
-function DeploymentDetails(props: { deployment: Deployment; busy: boolean; git: boolean; onRolledBack: (id: string) => void }) {
+function DeploymentDetails(props: { deployment: Deployment; busy: boolean; git: boolean; onRolledBack: (id: string) => void; fix: ReactNode }) {
   const { deployment } = props
   const t = useT()
   const queryClient = useQueryClient()
@@ -585,9 +588,10 @@ function DeploymentDetails(props: { deployment: Deployment; busy: boolean; git: 
       {cancel.error && <p className="border-b border-line px-4 py-2 text-xs text-danger">{cancel.error.message}</p>}
       {rollback.error && <p className="border-b border-line px-4 py-2 text-xs text-danger">{rollback.error.message}</p>}
       {deployment.error && (
-        <p className={cx('border-b border-line px-4 py-2 text-xs', deployment.status === 'cancelled' ? 'text-muted' : 'text-danger')}>
-          {deployment.error}
-        </p>
+        <div className={cx('flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2 text-xs', deployment.status === 'cancelled' ? 'text-muted' : 'text-danger')}>
+          <div className="min-w-0 flex-1 basis-64"><Failure error={deployment.error} cause={deployment.cause} /></div>
+          {props.fix}
+        </div>
       )}
       <DeploymentTimeline deployment={deployment} />
       {/* The key reopens the stream when another deployment is opened. */}

@@ -127,7 +127,8 @@ type appJSON struct {
 	RuntimeState        string                      `json:"runtime_state,omitempty"`
 	LastDeployStatus    string                      `json:"last_deploy_status,omitempty"` // of the newest deployment; only when listing or getting apps
 	LastDeployError     string                      `json:"last_deploy_error,omitempty"`
-	Health              *deploy.AppHealth           `json:"health,omitempty"` // only on GET /api/apps/{id}, for a running app
+	LastDeployCause     *causeJSON                  `json:"last_deploy_cause,omitempty"` // why, when it is a known failure
+	Health              *deploy.AppHealth           `json:"health,omitempty"`            // only on GET /api/apps/{id}, for a running app
 	CreatedAt           time.Time                   `json:"created_at"`
 	UpdatedAt           time.Time                   `json:"updated_at"`
 }
@@ -169,6 +170,7 @@ type deploymentJSON struct {
 	Port          int        `json:"port"`
 	ContainerName string     `json:"container_name"`
 	Error         string     `json:"error"`
+	Cause         *causeJSON `json:"cause,omitempty"`         // what the error means, when it is a known one
 	Attempts      int        `json:"attempts"`                // starts; above 1 when a panel restart interrupted it
 	RollbackOf    string     `json:"rollback_of"`             // a rollback: the deployment returned to
 	CanRollBack   bool       `json:"can_roll_back,omitempty"` // in an app's list: a rollback can return to it
@@ -182,10 +184,11 @@ type deploymentJSON struct {
 	Phases []store.PhaseEntry `json:"phases"`
 }
 
-func toDeploymentJSON(d store.Deployment) deploymentJSON {
+// toDeploymentJSON is a deployment for a reader of the language lang.
+func toDeploymentJSON(lang string, d store.Deployment) deploymentJSON {
 	out := deploymentJSON{
 		ID: d.ID, AppID: d.AppID, Status: d.Status, Trigger: d.Trigger, Image: d.Image, CommitSHA: d.CommitSHA, CommitMessage: d.CommitMessage, Port: d.Port,
-		ContainerName: d.ContainerName, Error: d.Error, Attempts: d.Attempts, RollbackOf: d.RollbackOf, CreatedAt: d.CreatedAt,
+		ContainerName: d.ContainerName, Error: d.Error, Cause: causeOf(lang, d.Error), Attempts: d.Attempts, RollbackOf: d.RollbackOf, CreatedAt: d.CreatedAt,
 		Phase: d.Phase, Phases: d.Phases,
 	}
 	if out.Phases == nil {
@@ -754,6 +757,7 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, mapSlice(list, func(a store.App) appJSON {
 		out := toAppJSON(a)
 		out.LastDeployStatus, out.LastDeployError = last[a.ID].Status, last[a.ID].Error
+		out.LastDeployCause = causeOf(i18n.FromRequest(r), last[a.ID].Error)
 		if s.deployer != nil {
 			out.RuntimeState = s.deployer.RuntimeState(r.Context(), a.ID)
 		}
@@ -808,6 +812,7 @@ func (s *Server) handleGetApp(w http.ResponseWriter, r *http.Request) {
 	}
 	out := toAppJSON(a)
 	out.LastDeployStatus, out.LastDeployError = last.Status, last.Error
+	out.LastDeployCause = causeOf(i18n.FromRequest(r), last.Error)
 	if s.deployer != nil {
 		out.NeedsRedeploy = s.deployer.NeedsRedeploy(r.Context(), a)
 		out.RuntimeState = s.deployer.RuntimeState(r.Context(), a.ID)
@@ -1018,7 +1023,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "app.deploy", "app", a.ID, a.Name, dep.ID)
-	writeJSON(w, http.StatusAccepted, toDeploymentJSON(dep))
+	writeJSON(w, http.StatusAccepted, toDeploymentJSON(i18n.FromRequest(r), dep))
 }
 
 func (s *Server) handleAppAction(action string) http.HandlerFunc {
@@ -1075,7 +1080,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Total-Count", strconv.Itoa(total))
-	out := mapSlice(list, toDeploymentJSON)
+	out := mapSlice(list, func(d store.Deployment) deploymentJSON { return toDeploymentJSON(i18n.FromRequest(r), d) })
 	if s.deployer != nil {
 		// Without the container host the list still shows; rollbacks are just not offered.
 		targets, err := s.deployer.RollbackTargets(r.Context(), a, list)
@@ -1112,7 +1117,7 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 		detail = src.CommitSHA
 	}
 	s.audit(r, "app.rollback", "app", a.ID, a.Name, detail)
-	writeJSON(w, http.StatusAccepted, toDeploymentJSON(dep))
+	writeJSON(w, http.StatusAccepted, toDeploymentJSON(i18n.FromRequest(r), dep))
 }
 
 // activeDeploymentJSON is a queued or running deployment with what the overview needs to
@@ -1140,7 +1145,7 @@ func (s *Server) handleActiveDeployments(w http.ResponseWriter, r *http.Request)
 			s.internal(w, "get app", err)
 			return
 		}
-		out = append(out, activeDeploymentJSON{toDeploymentJSON(d), a.Name, a.ProjectID})
+		out = append(out, activeDeploymentJSON{toDeploymentJSON(i18n.FromRequest(r), d), a.Name, a.ProjectID})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -1150,7 +1155,7 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get deployment", err, "") {
 		return
 	}
-	writeJSON(w, http.StatusOK, toDeploymentJSON(d))
+	writeJSON(w, http.StatusOK, toDeploymentJSON(i18n.FromRequest(r), d))
 }
 
 // handleCancelDeployment asks a queued or running deployment to stop. It answers at once
@@ -1166,7 +1171,7 @@ func (s *Server) handleCancelDeployment(w http.ResponseWriter, r *http.Request) 
 	if s.deployError(w, "cancel deployment", s.deployer.Cancel(d.ID)) {
 		return
 	}
-	writeJSON(w, http.StatusAccepted, toDeploymentJSON(d))
+	writeJSON(w, http.StatusAccepted, toDeploymentJSON(i18n.FromRequest(r), d))
 }
 
 // handleDeploymentLog returns the log so far as plain text. Live streaming comes with SSE.

@@ -28,6 +28,7 @@ var sources = map[string]map[string]int{
 	"hostcron":     {},
 	"account":      {},
 	"volumebackup": {},
+	"failure":      {"say": 0},
 }
 
 // messageOf turns the expression of a message into a catalog key: a literal as it is, a
@@ -139,7 +140,7 @@ func collectKeys(t *testing.T) map[string]string {
 						}
 					}
 					if i, ok := calls[name]; ok && i < len(v.Args) {
-						add(messageOf(v.Args[i], name == "printf" || name == "invalidf"), where(v))
+						add(messageOf(v.Args[i], name == "printf" || name == "invalidf" || name == "say"), where(v))
 					}
 				}
 				return true

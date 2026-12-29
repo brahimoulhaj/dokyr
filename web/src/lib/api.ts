@@ -249,6 +249,7 @@ export type App = {
   /** How the newest deployment went, or that it is still going; not in the answer to a change. */
   last_deploy_status?: Deployment['status']
   last_deploy_error?: string
+  last_deploy_cause?: Cause
   /** The health monitor's last view, for a running app (checked every 30 s). */
   health?: { status: 'unknown' | 'healthy' | 'unhealthy' | 'down'; reason: string; since: string; checked_at: string; probe: string; restarts: number }
   created_at: string
@@ -258,6 +259,9 @@ export type App = {
 /** The steps of a running deployment, in order. A Git build is building, an image pull is pulling. */
 export const deploymentPhases = ['pulling', 'building', 'stopping', 'starting', 'health_checking', 'switching', 'draining', 'rolling_back'] as const
 export type DeploymentPhase = (typeof deploymentPhases)[number]
+
+/** Why something failed, when the server knows it: the message is for people, the code picks a fix. */
+export type Cause = { code: string; message: string }
 
 export type Deployment = {
   id: string
@@ -273,6 +277,7 @@ export type Deployment = {
   port: number
   container_name: string
   error: string
+  cause?: Cause
   /** How many times it has started; above 1 when a panel restart interrupted it. */
   attempts: number
   /** A rollback: the deployment whose image it deploys again; '' otherwise. */

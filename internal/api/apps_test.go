@@ -803,6 +803,37 @@ func TestDeleteAppsAtOnce(t *testing.T) {
 }
 
 // The list and the app itself say how the newest deployment went and why it failed.
+// A known failure says its cause in the reader's language, everywhere the raw error is.
+func TestDeployCause(t *testing.T) {
+	e := newEnv(t)
+	e.signIn()
+	pid := e.must(201, "POST", "/api/projects", map[string]any{"name": "Shop"})["id"].(string)
+	id := e.must(201, "POST", "/api/projects/"+pid+"/apps", map[string]any{"name": "web", "image": "nginx:missing", "port": 80})["id"].(string)
+	dep := e.must(202, "POST", "/api/apps/"+id+"/deploy", nil)["id"].(string)
+	e.deployer.Wait()
+	const raw = "pull nginx:missing: manifest unknown"
+	d := e.must(200, "GET", "/api/deployments/"+dep, nil)
+	app := e.must(200, "GET", "/api/apps/"+id, nil)
+	for what, got := range map[string][2]any{
+		"deployment":      {d["error"], d["cause"]},
+		"deployment list": {e.list("/api/apps/" + id + "/deployments")[0]["error"], e.list("/api/apps/" + id + "/deployments")[0]["cause"]},
+		"app":             {app["last_deploy_error"], app["last_deploy_cause"]},
+		"app list":        {e.list("/api/projects/" + pid + "/apps")[0]["last_deploy_error"], e.list("/api/projects/" + pid + "/apps")[0]["last_deploy_cause"]},
+	} {
+		cause, _ := got[1].(map[string]any)
+		if got[0] != raw || cause["code"] != "image_missing" || cause["message"] != "The image nginx:missing does not exist. Check its name and its tag." {
+			t.Errorf("%s = %v, %v", what, got[0], got[1])
+		}
+	}
+	if c := causeOf("fr", raw+"; the previous container could not be started again: x"); c == nil ||
+		c.Message != "L’image nginx:missing n’existe pas. Vérifiez son nom et son étiquette. La version précédente n’a pas pu être redémarrée : l’application est arrêtée." {
+		t.Errorf("in French = %+v", c)
+	}
+	if got := plainError("en", errors.New("something else")); got != "something else" {
+		t.Errorf("an unknown error = %q", got)
+	}
+}
+
 func TestAppLastDeploy(t *testing.T) {
 	e := newEnv(t)
 	e.signIn()
@@ -820,7 +851,7 @@ func TestAppLastDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, a := range []map[string]any{e.must(200, "GET", "/api/apps/"+id, nil), e.list("/api/projects/" + pid + "/apps")[0]} {
-		if a["last_deploy_status"] != "failed" || a["last_deploy_error"] != "no such image" {
+		if a["last_deploy_status"] != "failed" || a["last_deploy_error"] != "no such image" || a["last_deploy_cause"] != nil {
 			t.Fatalf("last deployment = %v, %v", a["last_deploy_status"], a["last_deploy_error"])
 		}
 	}

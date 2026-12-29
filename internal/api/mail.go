@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"panel/internal/i18n"
 	"panel/internal/mail"
 	"panel/internal/proxy"
 	"panel/internal/store"
@@ -38,6 +39,7 @@ type mailServerJSON struct {
 	Hostname          string     `json:"hostname"`
 	SuggestedHostname string     `json:"suggested_hostname,omitempty"`
 	LastError         string     `json:"last_error,omitempty"`
+	Cause             *causeJSON `json:"cause,omitempty"` // what the last error means, when it is a known one
 	Ports             []int      `json:"ports"`
 	InternalHost      string     `json:"internal_host"` // what apps on the server send to
 	Webmail           bool       `json:"webmail"`
@@ -109,8 +111,12 @@ func (s *Server) handleGetMailServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) writeMailServer(w http.ResponseWriter, ctx context.Context, cfg store.MailServerSettings) {
+	lang := i18n.Default
+	if l, ok := w.(interface{ Language() string }); ok {
+		lang = l.Language()
+	}
 	out := mailServerJSON{Enabled: cfg.Enabled, Status: cfg.Status, State: s.mail.State(ctx), Hostname: cfg.Hostname,
-		LastError: cfg.LastError, Ports: mail.Ports, InternalHost: s.mail.Host()}
+		LastError: cfg.LastError, Cause: causeOf(lang, cfg.LastError), Ports: mail.Ports, InternalHost: s.mail.Host()}
 	if cfg.Hostname != "" {
 		// The container answers to its hostname on the shared network too, and its certificate matches it.
 		out.InternalHost = cfg.Hostname

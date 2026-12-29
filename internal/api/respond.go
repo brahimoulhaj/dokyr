@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"panel/internal/failure"
 	"panel/internal/i18n"
 )
 
@@ -54,6 +55,35 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 // tr is message in lang (internal/i18n), for text sent outside an error body.
 func tr(lang, message string) string { return i18n.Translate(lang, message) }
+
+// causeJSON says in plain words why something failed, beside the raw text of the error. The
+// code picks the fix the web app offers, and never changes; the message is translated.
+type causeJSON struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// causeOf is the cause of a stored error when it is a known one, else nil.
+func causeOf(lang, text string) *causeJSON {
+	c, ok := failure.Explain(text)
+	if !ok {
+		return nil
+	}
+	message := tr(lang, c.Message)
+	if c.Then != "" {
+		message += " " + tr(lang, c.Then)
+	}
+	return &causeJSON{Code: c.Code, Message: message}
+}
+
+// plainError is what an error says to people: its cause in lang when it is a known one, else
+// its own text. For answers without room for both; the caller logs the error.
+func plainError(lang string, err error) string {
+	if c := causeOf(lang, err.Error()); c != nil {
+		return c.Message
+	}
+	return err.Error()
+}
 
 // logLine is one line of a deployment log in lang. The panel's own lines are translated;
 // what a build or a container printed (the "  | " lines) is left as it came.

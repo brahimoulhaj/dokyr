@@ -300,7 +300,7 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
           )}
           {deployFailed(now.last_deploy_status) && (
             <span title={now.last_deploy_error} className="line-clamp-2 text-xs text-danger [overflow-wrap:anywhere]">
-              {now.current_deployment_id ? `${t.project.lastDeployFailed}: ` : ''}<bdi>{now.last_deploy_error}</bdi>
+              {now.current_deployment_id ? `${t.project.lastDeployFailed}: ` : ''}<bdi>{now.last_deploy_cause?.message ?? now.last_deploy_error}</bdi>
             </span>
           )}
         </span>

@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ConfirmModal } from '../components/confirm-dialog'
+import { Failure } from '../components/failure'
 import { MailOperationLog, mailOperationQuery, watchMailOperation } from '../components/mail-operation'
 import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
-import { api } from '../lib/api'
+import { api, type Cause } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
@@ -18,6 +19,7 @@ export type MailServer = {
   hostname: string
   suggested_hostname?: string
   last_error?: string
+  cause?: Cause
   ports: number[]
   internal_host: string
   webmail: boolean
@@ -119,7 +121,7 @@ export function MailPage() {
         <>
           <Panel>
             <Empty title={data.status === 'failed' ? tm.failed : tm.installing}>
-              <p className="text-sm text-muted">{data.last_error || tm.installingHint}</p>
+              <div className="text-sm text-muted">{data.last_error ? <Failure error={data.last_error} cause={data.cause} /> : tm.installingHint}</div>
             </Empty>
           </Panel>
           {can.mailOperations && <MailOperationLog key={operation?.id} open />}

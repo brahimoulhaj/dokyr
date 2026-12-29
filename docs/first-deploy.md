@@ -128,6 +128,9 @@ routed or redirected, never both, and a redirect cannot point at another redirec
 
 ## When the deploy fails
 
+The app's **Overview** says why, with a button that leads to the setting to change when the
+cause is a common one. **Details** holds the raw error, and **Open its log** the whole log.
+
 | Symptom | Usual cause |
 |---|---|
 | Health check never passes | wrong container port, or the app listens on `127.0.0.1` instead of `0.0.0.0` |

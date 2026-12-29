@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"panel/internal/i18n"
 	"panel/internal/proxy"
 	"panel/internal/registry"
 	"panel/internal/store"
@@ -174,7 +175,7 @@ func (s *Server) handlePutRegistrySettings(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 	if err := s.registry.Apply(applyCtx); err != nil {
 		s.log.Error("apply registry", "error", err)
-		writeError(w, http.StatusBadGateway, "registry", "saved, but the registry could not be started: "+err.Error())
+		writeError(w, http.StatusBadGateway, "registry", "saved, but the registry could not be started: "+plainError(i18n.FromRequest(r), err))
 		return
 	}
 	if !s.applyProxy(ctx) {

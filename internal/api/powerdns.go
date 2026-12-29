@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"panel/internal/account"
+	"panel/internal/i18n"
 	"panel/internal/mail"
 	"panel/internal/powerdns"
 	"panel/internal/store"
@@ -79,11 +80,13 @@ func (s *Server) handlePowerDNS(w http.ResponseWriter, r *http.Request) {
 				s.internal(w, "read nameservers", err)
 				return
 			}
+			status := dns.Status(ctx)
 			writeJSON(w, 200, struct {
 				Hosts []string `json:"nameservers"`
 				powerdns.Status
-				Addresses []string `json:"server_addresses,omitempty"`
-			}{Status: dns.Status(ctx), Hosts: strings.Fields(value), Addresses: s.serverAddrs()})
+				Cause     *causeJSON `json:"cause,omitempty"`
+				Addresses []string   `json:"server_addresses,omitempty"`
+			}{Status: status, Cause: causeOf(i18n.FromRequest(r), status.Error), Hosts: strings.Fields(value), Addresses: s.serverAddrs()})
 			return
 		}
 		var input struct {

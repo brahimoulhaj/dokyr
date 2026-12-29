@@ -153,7 +153,11 @@ function DeployStack({
   const status = usePowerDNS().data
   const [showDNS, setShowDNS] = useState(false)
   const dns = useServiceOperation(owner && status?.operation
-    ? { ...status.operation, running: !status.operation.finished_at, step: status.step }
+    ? {
+      ...status.operation, running: !status.operation.finished_at, step: status.step,
+      // The cause is the status's own: only of this operation while both failed the same way.
+      error: status.operation.error && status.operation.error === status.error && status.cause ? status.cause.message : status.operation.error,
+    }
     : null, 'powerdns')
   const cards = [
     ...(dns.operation ? [{ kind: 'powerdns' as const, op: dns.operation }] : []),
@@ -200,7 +204,7 @@ function DeployStack({
               : end.status === 'rolled_back'
                 ? t.overview.rolledBackApp(d.app_name)
                 : t.overview.cancelledApp(d.app_name)
-        const sub = !end ? version : ok ? duration(end.started_at, end.finished_at) : end.error || version
+        const sub = !end ? version : ok ? duration(end.started_at, end.finished_at) : end.cause?.message || end.error || version
         return (
           <li
             key={d.id}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"panel/internal/i18n"
 	"panel/internal/store"
 )
 
@@ -280,7 +281,7 @@ func (s *Server) handleDeployHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "reason": "a deployment is running; this one starts when it ends"})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": "deploying", "deployment": toDeploymentJSON(dep)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "deploying", "deployment": toDeploymentJSON(i18n.FromRequest(r), dep)})
 }
 
 // noteCommit records that a push of commit to the app's branch was dealt with, so that

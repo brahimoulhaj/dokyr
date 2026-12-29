@@ -8,6 +8,7 @@ import { useT } from '../lib/i18n'
 import { dnsPath, statusKey, zoneKey, usePowerDNS, useZones, type DNSStatus } from '../lib/powerdns'
 import { Button, CheckOption, ErrorNote, Field, Panel } from './ui'
 import { ConfirmDialog } from './confirm-dialog'
+import { Failure } from './failure'
 import { Sheet, SheetActions } from './sheet'
 
 export function PowerDNSPanel() {
@@ -21,7 +22,7 @@ export function PowerDNSPanel() {
       qc.removeQueries({ queryKey: zoneKey })
     },
   })
-  const failure = change.error?.message ?? error?.message ?? data?.error
+  const failure = change.error?.message ?? error?.message
   return <Panel title="PowerDNS" actions={<div className="flex flex-wrap gap-2">
     {data?.operation && <Button variant="ghost" onClick={() => setLogs('provisioning')}>Provisioning log</Button>}
     <Button variant="ghost" onClick={() => setLogs('container')}>PowerDNS logs</Button>
@@ -33,7 +34,8 @@ export function PowerDNSPanel() {
       <p>Host authoritative DNS on this server. Enabling pulls the image in the background and publishes TCP and UDP port 53. Choose which domains to manage individually.</p>
       {data && <SharedNameservers status={data} />}
       {logs && <PowerDNSLogs initial={logs} onClose={() => setLogs(null)} />}
-      {failure && <ErrorNote>{failure}</ErrorNote>}
+      {failure ? <ErrorNote>{failure}</ErrorNote>
+        : data?.error && <div role="alert" className="border border-danger/60 px-3 py-2 text-xs text-danger"><Failure error={data.error} cause={data.cause} /></div>}
     </div>
   </Panel>
 }
