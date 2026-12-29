@@ -15,6 +15,48 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.67.0',
+    date: '2026-12-29',
+    changes: {
+      en: [
+        'New apps are deployed as soon as you create them, and the form asks for much less: the name follows from the image or the repository, and the port can be left empty. Everything else is under Advanced.',
+        'New apps and databases of one project reach each other from the start. Other projects still cannot reach them. What you already have stays on its network. A project made before private networks keeps its old one until the owner switches it in its settings.',
+        'Connect database, on an app’s Environment tab, writes the connection for you, and says what to change when a database is out of reach. Templates that need a database create it themselves.',
+        'A failed deployment says why in plain words, with a button to the setting that fixes it when the cause is a common one. Failures are also shown in the app list and on the Overview.',
+        'One name for each thing: a database server holds databases, and routes, hosts and addresses are all domains. An app’s settings are five sections instead of ten, and Environment is a tab of its own. Old links, the API and your references still work.',
+        'The Overview shows problems and projects first, and the server in one line. On a new panel, a short checklist replaces the setup guide; you can open it from Settings → Setup checklist.',
+        'The panel loads faster the first time: its main script is a third of the size to download.',
+      ],
+      fr: [
+        'Les nouvelles applications sont déployées dès leur création, et le formulaire demande beaucoup moins : le nom vient de l’image ou du dépôt, et le port peut rester vide. Le reste est sous Avancé.',
+        'Les nouvelles applications et bases de données d’un même projet se joignent dès le départ. Les autres projets ne peuvent toujours pas les joindre. Ce que vous avez déjà reste sur son réseau. Un projet créé avant les réseaux privés garde l’ancien jusqu’à ce que le propriétaire le change dans ses paramètres.',
+        'Connecter une base, dans l’onglet Environnement d’une application, écrit la connexion pour vous et dit quoi changer quand une base est hors de portée. Les modèles qui ont besoin d’une base la créent eux-mêmes.',
+        'Un déploiement échoué dit pourquoi en mots simples, avec un bouton vers le réglage à corriger quand la cause est courante. Les échecs s’affichent aussi dans la liste des applications et sur la vue d’ensemble.',
+        'Un seul nom par chose : un serveur de base de données contient des bases de données, et les routes, hôtes et adresses sont tous des domaines. Les paramètres d’une application tiennent en cinq sections au lieu de dix, et Environnement a son propre onglet. Les anciens liens, l’API et vos références fonctionnent toujours.',
+        'La vue d’ensemble montre d’abord les problèmes et les projets, et le serveur en une ligne. Sur un nouveau panneau, une courte liste remplace le guide de configuration ; ouvrez-la depuis les Paramètres.',
+        'Le panneau se charge plus vite la première fois : son script principal pèse trois fois moins à télécharger.',
+      ],
+      ar: [
+        'تُنشر التطبيقات الجديدة فور إنشائها، والنموذج يطلب أقل بكثير: يؤخذ الاسم من الصورة أو المستودع، ويمكن ترك المنفذ فارغًا. وكل ما عدا ذلك تحت «متقدم».',
+        'تتصل التطبيقات وقواعد البيانات الجديدة في المشروع الواحد ببعضها منذ البداية، وتبقى المشاريع الأخرى غير قادرة على الوصول إليها. ما لديك الآن يبقى على شبكته. والمشروع المُنشأ قبل الشبكات الخاصة يحتفظ بشبكته القديمة حتى يغيّرها المالك من إعداداته.',
+        'ربط قاعدة بيانات، في تبويب البيئة الخاص بالتطبيق، يكتب الاتصال عنك، ويخبرك بما يجب تغييره حين يتعذر الوصول إلى قاعدة بيانات. والقوالب التي تحتاج إلى قاعدة بيانات تنشئها بنفسها.',
+        'يوضح النشر الفاشل السبب بكلمات بسيطة، مع زر يقود إلى الإعداد الذي يصلحه حين يكون السبب شائعًا. وتظهر حالات الفشل أيضًا في قائمة التطبيقات وفي النظرة العامة.',
+        'اسم واحد لكل شيء: خادم قاعدة البيانات يحتوي على قواعد بيانات، والمسارات والمضيفات والعناوين كلها نطاقات. إعدادات التطبيق خمسة أقسام بدل عشرة، وللبيئة تبويبها الخاص. وتبقى الروابط القديمة وواجهة API ومراجعك تعمل.',
+        'تعرض النظرة العامة المشكلات والمشاريع أولًا، والخادم في سطر واحد. وفي اللوحة الجديدة تحل قائمة قصيرة محل دليل الإعداد، ويمكنك فتحها من الإعدادات.',
+        'تُحمَّل اللوحة أسرع في المرة الأولى: حجم تنزيل ملفها الرئيسي صار الثلث.',
+      ],
+      es: [
+        'Las apps nuevas se despliegan en cuanto las creas, y el formulario pide mucho menos: el nombre sale de la imagen o del repositorio, y el puerto puede quedar vacío. Todo lo demás está en Avanzado.',
+        'Las apps y bases de datos nuevas de un mismo proyecto se alcanzan entre sí desde el principio. Los demás proyectos siguen sin poder alcanzarlas. Lo que ya tienes se queda en su red. Un proyecto creado antes de las redes privadas conserva la antigua hasta que el propietario la cambie en sus ajustes.',
+        'Conectar base de datos, en la pestaña Entorno de una app, escribe la conexión por ti y dice qué cambiar cuando una base está fuera de alcance. Las plantillas que necesitan una base de datos la crean ellas mismas.',
+        'Un despliegue fallido dice por qué con palabras sencillas, con un botón al ajuste que lo arregla cuando la causa es común. Los fallos también se ven en la lista de apps y en el resumen.',
+        'Un solo nombre para cada cosa: un servidor de bases de datos contiene bases de datos, y las rutas, hosts y direcciones son todos dominios. Los ajustes de una app son cinco secciones en lugar de diez, y Entorno tiene su propia pestaña. Los enlaces antiguos, la API y tus referencias siguen funcionando.',
+        'El resumen muestra primero los problemas y los proyectos, y el servidor en una línea. En un panel nuevo, una lista corta sustituye a la guía de configuración; ábrela desde los Ajustes.',
+        'El panel carga más rápido la primera vez: su script principal ocupa un tercio al descargarlo.',
+      ],
+    },
+  },
+  {
     version: '0.66.3',
     date: '2026-12-29',
     changes: {
