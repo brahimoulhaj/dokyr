@@ -1,4 +1,4 @@
-import { VpcChoice } from '../components/vpc'
+import { NetworkChoice, useNetwork } from './network'
 import { ServerPicker, nodesKey, useServers } from './app-placement'
 import { databasesQuery } from '../lib/databases'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,7 +25,6 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const templates = useQuery(templatesQuery)
-  const [vpc, setVpc] = useState<string | null>(null)
   const [runtime, setRuntime] = useState('')
   const [withDatabase, setWithDatabase] = useState(false)
   const [worker, setWorker] = useState('')
@@ -52,9 +51,10 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
   const persistent = !!template && (template.volumes.length > 0 || template.services.some(s => s.volumes.length))
   const placement = persistent && ['spread', 'swarm'].includes(runtime) ? '' : runtime
   const provision = withDatabase && !!template?.database
+  const network = useNetwork(projectId, !!template?.services.length || !!template?.database)
   const create = useMutation({
     mutationFn: async ({ tpl, deploy }: { tpl: Template; deploy: boolean }) => {
-      const made = await api<{ app: App; apps: App[] }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: vpc ?? '', name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } })
+      const made = await api<{ app: App; apps: App[] }>(`/projects/${projectId}/templates/${tpl.id}`, { method: 'POST', body: { vpc: network.vpc, name: name || tpl.id, runtime: placement, database: provision ? { worker_id: worker } : undefined } })
       // The template's own app comes first in the list, and needs the others: last.
       const deployed = deploy && !tpl.database && await deployNew([...made.apps.slice(1), made.app])
       return { app: made.app, deployed }
@@ -159,7 +159,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
         </label>
         {provision && <ServerPicker database value={worker} onChange={setWorker} />}
       </div>}
-      <VpcChoice value={vpc} onChange={setVpc} required={provision || !!template?.services.length || !!template?.database} />
+      <NetworkChoice {...network.choice} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <CreateActions pending={create.isPending} disabled={!template} onlyCreate={template?.database && t.templates.create(template.name)} onCancel={onDone} />
     </NewAppLayout>

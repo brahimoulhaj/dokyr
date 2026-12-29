@@ -23,7 +23,7 @@ It installs Docker if needed, starts the panel and prints a one-time setup link
 
 Fresh installations can opt into [single-node Docker Swarm](docs/install.md#single-node-swarm-opt-in). Existing installations keep standalone Docker.
 
-Choose a [private network (VPC)](docs/architecture.md#project-boundaries) per app or database. Projects group resources independently of network membership.
+Each project has its own [private network](docs/architecture.md#project-boundaries): its apps and databases reach each other, and other projects do not. An app or a database can be isolated, or share a named network across projects.
 
 
 

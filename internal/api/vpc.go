@@ -8,14 +8,45 @@ import (
 	"panel/internal/store"
 )
 
-func vpcMismatch(w http.ResponseWriter) { invalid(w, "Choose the same VPC for the app and database") }
+func vpcMismatch(w http.ResponseWriter) {
+	invalid(w, "The app and the database must be on the same network")
+}
 
 func validVPC(w http.ResponseWriter, vpc *string) bool {
-	if store.ValidVPC(vpc) {
+	if store.ValidVPC(vpc) || *vpc == store.ProjectVPC {
 		return true
 	}
-	invalid(w, "Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter")
+	invalid(w, "Use a network name of up to 48 lowercase letters, digits or hyphens, starting with a letter")
 	return false
+}
+
+func noOwnNetwork(w http.ResponseWriter) {
+	invalid(w, "This project has no private network: choose Isolated or a named network")
+}
+
+// sharedNetwork answers store.ErrSharedNetwork, for a move of an app or a database.
+func sharedNetwork(w http.ResponseWriter) {
+	writeError(w, http.StatusConflict, "shared_network", "that project is still on the server's shared network, which the apps of every team can reach; give it a private network, or first put what you move on Isolated or a named network (an app changes network when it is deployed)")
+}
+
+// placeIn turns the network asked for a new workload into the one to store. Asking for the
+// project's by its name is refused where the project has none of its own, as the workload
+// would join the server's shared network. Leaving the field out keeps meaning whichever of
+// the two the project has.
+func (s *Server) placeIn(w http.ResponseWriter, r *http.Request, project string, vpc **string) bool {
+	if *vpc == nil || **vpc != store.ProjectVPC {
+		return true
+	}
+	p, err := s.store.GetProject(r.Context(), project)
+	if s.storeError(w, "get project", err, "") {
+		return false
+	}
+	if !p.OwnNetwork() {
+		noOwnNetwork(w)
+		return false
+	}
+	*vpc = nil
+	return true
 }
 
 func (s *Server) handleVPCs(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +66,7 @@ func (s *Server) handleAppVPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (in.VPC == nil) != in.Cancel {
-		invalid(w, "Choose a VPC or cancel the pending change")
+		invalid(w, "Choose a network or cancel the pending change")
 		return
 	}
 	if !s.migrating.TryLock() {
@@ -48,7 +79,17 @@ func (s *Server) handleAppVPC(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get app", err, "") {
 		return
 	}
-	if err = s.store.StageAppVPC(ctx, a, in.VPC); s.storeError(w, "save VPC", err, "Wait for pending deployments to finish") {
+	if in.VPC != nil && *in.VPC == store.ProjectVPC {
+		p, err := s.store.GetProject(ctx, a.ProjectID)
+		if s.storeError(w, "get project", err, "") {
+			return
+		}
+		if !p.OwnNetwork() {
+			noOwnNetwork(w)
+			return
+		}
+	}
+	if err = s.store.StageAppVPC(ctx, a, in.VPC); s.storeError(w, "save network", err, "Wait for pending deployments to finish") {
 		return
 	}
 	s.audit(r, "app.vpc", "app", a.ID, a.Name, "")
@@ -67,7 +108,7 @@ func (s *Server) handleDBPlacement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Swarm == nil && in.VPC == nil {
-		invalid(w, "Choose a VPC or runtime")
+		invalid(w, "Choose a network or runtime")
 		return
 	}
 	if in.Swarm != nil {

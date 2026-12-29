@@ -1,4 +1,4 @@
-import { EditVpc, VpcLabel } from '../components/vpc'
+import { EditNetwork, NetworkLabel, useCurrentNetwork } from '../components/network'
 import { AppPlacement, nodesKey } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -673,7 +673,7 @@ function Settings({ app }: { app: App }) {
         ))}
       </nav>
       <div className="min-w-0 flex-1 space-y-6">
-        {section === 'vpc' && <AppVpc key={JSON.stringify([app.id, app.vpc, app.pending_vpc])} app={app} />}
+        {section === 'vpc' && <AppNetwork app={app} />}
         {section === 'general' && <AppPlacement app={app} settings />}
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
         {section === 'source' && <SourceSettings key={app.id} app={app} />}
@@ -731,10 +731,16 @@ function SectionForm(props: {
   )
 }
 
-function AppVpc({ app }: { app: App }) {
+function AppNetwork({ app }: { app: App }) {
+  const current = useCurrentNetwork(app.vpc, app.project_id)
+  if (current === undefined) return null
+  return <AppNetworkForm key={JSON.stringify([app.id, current, app.pending_vpc])} app={app} current={current} />
+}
+
+function AppNetworkForm({ app, current }: { app: App; current: string | null }) {
   const t = useT()
   const qc = useQueryClient()
-  const selected = app.pending_vpc ?? app.vpc
+  const selected = app.pending_vpc ?? current
   const [value, setValue] = useState<string | null | undefined>(selected)
   const save = useMutation({
     mutationFn: (cancel: boolean) => api<App>(`/apps/${app.id}/vpc`, { method: 'PUT', body: cancel ? { cancel: true } : { vpc: value } }),
@@ -744,15 +750,15 @@ function AppVpc({ app }: { app: App }) {
       qc.invalidateQueries({ queryKey: ['vpcs'] })
     },
   })
-  return <Panel title="VPC">
-    <form className="space-y-4 p-4 text-sm" onSubmit={e => { e.preventDefault(); save.mutate(value === app.vpc) }}>
-      <p>{t.servers.current} · <VpcLabel value={app.vpc} /></p>
-      {app.pending_vpc != null && <p className="text-warn">{t.project.nextVpc} · <VpcLabel value={app.pending_vpc} /></p>}
-      <EditVpc value={value} onChange={setValue} legacy={app.vpc == null} />
+  return <Panel title={t.project.network}>
+    <form className="space-y-4 p-4 text-sm" onSubmit={e => { e.preventDefault(); save.mutate(value === current) }}>
+      <p>{t.servers.current} · <NetworkLabel full value={app.vpc} projectId={app.project_id} /></p>
+      {app.pending_vpc != null && <p className="text-warn">{t.project.nextVpc} · <NetworkLabel full value={app.pending_vpc} projectId={app.project_id} /></p>}
+      <EditNetwork value={value} onChange={setValue} projectId={app.project_id} current={current} />
       <p className="text-xs text-muted">{t.project.appVpcHint}</p>
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={save.isPending || value === undefined || selected === value || value === app.vpc}>{t.app.saveSettings}</Button>
+        <Button disabled={save.isPending || value === undefined || selected === value || value === current}>{t.app.saveSettings}</Button>
         {app.pending_vpc != null && <Button type="button" variant="ghost" disabled={save.isPending} onClick={() => save.mutate(true)}>{t.project.cancelVpc}</Button>}
       </div>
     </form>

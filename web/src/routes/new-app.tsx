@@ -1,4 +1,4 @@
-import { VpcChoice } from '../components/vpc'
+import { NetworkChoice, useNetwork } from '../components/network'
 import { ServerPicker, nodesKey } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from '@tanstack/react-router'
@@ -45,7 +45,7 @@ export function NewAppPage() {
 function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [vpc, setVpc] = useState<string | null>(null)
+  const network = useNetwork(projectId)
   const [runtime, setRuntime] = useState('')
   const [name, setName] = useState('')
   const [source, setSource] = useState(sourceForm())
@@ -61,7 +61,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
     mutationFn: async ({ environment, deploy }: { environment: Record<string, string>; deploy: boolean }) => {
       const app = await api<App>(`/projects/${projectId}/apps`, {
         method: 'POST',
-        body: { name, vpc: vpc ?? '', runtime: source.source_type === 'image' ? runtime : '', port: Number(port), ...sourceInput(source), environment, cpu_limit: Number(limits.cpu) || 0, memory_limit_mb: Number(limits.memory) || 0 },
+        body: { name, vpc: network.vpc, runtime: source.source_type === 'image' ? runtime : '', port: Number(port), ...sourceInput(source), environment, cpu_limit: Number(limits.cpu) || 0, memory_limit_mb: Number(limits.memory) || 0 },
       })
       // The app exists either way; a refused address is fixed on its Routing tab.
       const routed = !address || await withToast(() => api<Route>('/routes', { method: 'POST', body: { hostname: address, app_id: app.id } }),
@@ -145,7 +145,6 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
         />
         <Field label={t.project.containerPort} name="port" type="number" required min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
       </div>
-      <VpcChoice value={vpc} onChange={setVpc} />
       <SourceFields form={source} onChange={setSource} onOther={setOther} />
       {image && <ServerPicker value={runtime} onChange={setRuntime} />}
       <Field label={`${t.routing.address} (${t.common.optional})`} name="address" dir="ltr" placeholder="shop.example.com"
@@ -176,6 +175,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
           <Field label={t.app.memoryLimit} name="memory" dir="ltr" type="number" min={0} step="1" hintTooltip hint={t.app.zeroUnlimited} value={limits.memory} onChange={(e) => setLimits({ ...limits, memory: e.target.value })} />
         </div>
       </details>
+      <NetworkChoice {...network.choice} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <CreateActions pending={create.isPending} onCancel={onDone} />
     </NewAppLayout>

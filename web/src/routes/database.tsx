@@ -1,4 +1,4 @@
-import { EditVpc, VpcLabel } from '../components/vpc'
+import { EditNetwork, NetworkLabel, useCurrentNetwork } from '../components/network'
 import { DatabaseHost, useServers } from '../components/app-placement'
 import { ResourceMetrics } from '../components/resource-metrics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -79,7 +79,7 @@ export function DatabasePage() {
       {tab === 'metrics' && <ResourceMetrics kind="databases" id={d.id} />}
       {tab === 'settings' && <div className="space-y-5">
         <RenameDatabase key={`${d.id}:${d.name}`} d={d} busy={busy} />
-        <DatabasePlacement key={JSON.stringify([d.id, d.vpc, d.swarm_service])} d={d} busy={busy} />
+        <DatabasePlacement d={d} busy={busy} />
         <DatabaseProject key={`${d.id}:${d.project_id}`} d={d} busy={busy} />
         {sql && <DatabasePublicAccess d={d} busy={busy} />}
         {can.remove && <RemoveDatabase d={d} busy={busy} />}
@@ -188,16 +188,22 @@ function RenameDatabase({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
 }
 
 function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+  const current = useCurrentNetwork(d.vpc, d.project_id)
+  if (current === undefined) return null
+  return <DatabasePlacementForm key={JSON.stringify([d.id, current, d.swarm_service])} d={d} busy={busy} current={current} />
+}
+
+function DatabasePlacementForm({ d, busy, current }: { d: DatabaseInstance; busy: boolean; current: string | null }) {
   const t = useT()
   const qc = useQueryClient()
   const servers = useServers()
-  const [vpc, setVpc] = useState<string | null | undefined>(d.vpc)
+  const [vpc, setVpc] = useState<string | null | undefined>(current)
   const [swarm, setSwarm] = useState(d.swarm_service)
   const stopped = d.status === 'stopped' && d.desired_state === 'stopped'
   const save = useMutation({
     mutationFn: () => api<DatabaseInstance>(`/databases/${d.id}/placement`, {
       method: 'PUT',
-      body: { vpc: vpc === d.vpc ? undefined : vpc, swarm_service: swarm === d.swarm_service ? undefined : swarm },
+      body: { vpc: vpc === current ? undefined : vpc, swarm_service: swarm === d.swarm_service ? undefined : swarm },
     }),
     onSuccess: updated => {
       qc.setQueryData(databaseQuery(d.id).queryKey, updated)
@@ -207,9 +213,8 @@ function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) 
   })
   return <Panel title={t.project.dbPlacement}>
     <form className="max-w-xl space-y-4 p-4 text-sm" onSubmit={e => { e.preventDefault(); save.mutate() }}>
-      <p>{t.servers.current} · {d.swarm_service ? 'Swarm' : t.servers.container} · <VpcLabel value={d.vpc} /></p>
-      <p className="text-xs text-muted">VPC</p>
-      <EditVpc value={vpc} onChange={setVpc} legacy={d.vpc == null} />
+      <p>{t.servers.current} · {d.swarm_service ? 'Swarm' : t.servers.container} · <NetworkLabel full value={d.vpc} projectId={d.project_id} /></p>
+      <EditNetwork value={vpc} onChange={setVpc} projectId={d.project_id} current={current} />
       {servers.owner && <label className="flex items-center gap-2">
         <input type="checkbox" checked={swarm} disabled={!!d.worker_id || !servers.data?.enabled} onChange={e => setSwarm(e.target.checked)} />
         Swarm · {t.servers.manager}
@@ -217,14 +222,14 @@ function DatabasePlacement({ d, busy }: { d: DatabaseInstance; busy: boolean }) 
       <p className="text-xs text-muted">{t.project.dbVpcHint}</p>
       {!stopped && <p className="text-xs text-warn">{t.project.stopFirst}</p>}
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
-      <Button disabled={busy || !stopped || vpc === undefined || save.isPending || (vpc === d.vpc && swarm === d.swarm_service)}>{t.common.save}</Button>
+      <Button disabled={busy || !stopped || vpc === undefined || save.isPending || (vpc === current && swarm === d.swarm_service)}>{t.common.save}</Button>
     </form>
-    <DatabaseSharing d={d} busy={busy} />
+    <DatabaseSharing d={d} busy={busy} onShared={current === null} />
   </Panel>
 }
 
 /** Opens the instance to every project of the team, or closes it: at once, unlike the form above. */
-function DatabaseSharing({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
+function DatabaseSharing({ d, busy, onShared }: { d: DatabaseInstance; busy: boolean; onShared: boolean }) {
   const t = useT().databases
   const can = useCan()
   const qc = useQueryClient()
@@ -237,7 +242,7 @@ function DatabaseSharing({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
     // After a failure too: a database that could not be closed again still shows as open.
     onSettled: () => qc.invalidateQueries({ queryKey: ['databases'] }),
   })
-  const why = !can.admin ? t.sharedAdmin : d.shared ? '' : d.worker_id ? t.sharedWorker : d.swarm_service ? t.sharedSwarm : d.vpc == null ? t.sharedLegacy : ''
+  const why = !can.admin ? t.sharedAdmin : d.shared ? '' : d.worker_id ? t.sharedWorker : d.swarm_service ? t.sharedSwarm : onShared ? t.sharedLegacy : ''
   return <div className="border-t border-line p-4 text-sm"><div className="max-w-xl space-y-3">
     <CheckOption label={t.sharedAccess} checked={d.shared} disabled={busy || save.isPending || why !== ''} onChange={() => setAsking(true)} />
     <p className="text-xs text-muted">{t.sharedAccessHint(d.name)}</p>
@@ -270,7 +275,7 @@ function DatabaseProject({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
         {!projects.data?.some((p) => p.id === d.project_id) && <option value={d.project_id}>{d.project_id}</option>}
         {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </DatabaseSelect>
-      <p className="text-xs text-muted">{d.vpc == null ? t.databases.projectMoveHint : <VpcLabel value={d.vpc} />}</p>
+      <p className="text-xs text-muted">{d.vpc == null ? t.databases.projectMoveHint : <NetworkLabel value={d.vpc} projectId={d.project_id} />}</p>
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <Button disabled={!projects.data?.length || projectId === d.project_id}>{save.isPending ? t.common.saving : t.common.save}</Button>
     </fieldset>

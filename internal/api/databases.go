@@ -48,6 +48,10 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 		writeError(w, 409, "network_change", err.Error())
 		return true
 	}
+	if errors.Is(err, store.ErrSharedNetwork) {
+		sharedNetwork(w)
+		return true
+	}
 	if errors.Is(err, database.ErrBusy) {
 		writeError(w, 409, "busy", err.Error())
 		return true
@@ -55,7 +59,7 @@ func (s *Server) databaseError(w http.ResponseWriter, err error) bool {
 	var taken *store.DBNameTaken
 	if errors.As(err, &taken) {
 		if taken.VPC != "" {
-			writeError(w, 409, "conflict", "the VPC "+taken.VPC+" already has a database named "+taken.Name+", in project "+taken.Project+"; apps on it could not tell the two apart, so choose another name")
+			writeError(w, 409, "conflict", "the network "+taken.VPC+" already has a database named "+taken.Name+", in project "+taken.Project+"; apps on it could not tell the two apart, so choose another name")
 		} else {
 			writeError(w, 409, "conflict", "a database named "+taken.Name+" is already accessible from all projects, in project "+taken.Project+"; apps could not tell the two apart, so rename one of them first")
 		}
@@ -141,7 +145,7 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
-	if !s.validDatabaseTarget(w, r, in.WorkerID) {
+	if !s.validDatabaseTarget(w, r, in.WorkerID) || !s.placeIn(w, r, in.ProjectID, &in.VPC) {
 		return
 	}
 	d, op, err := s.databases.CreateWithOperation(r.Context(), store.DBInstance{VPC: in.VPC, WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name,

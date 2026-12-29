@@ -294,8 +294,43 @@ func TestMoveApp(t *testing.T) {
 		}
 	}
 	set("config")
-	if a, err = s.MoveApp(ctx, a.ID, legacy.ID); err != nil || a.DeployedConfig != movedConfig {
-		t.Errorf("off a private network = %q, %v", a.DeployedConfig, err)
+	// Never from a private network onto the one every team is on, not even with another
+	// network pending: that change can be cancelled.
+	isolated, project := "", ProjectVPC
+	for _, pending := range []*string{nil, &isolated} {
+		if err := s.StageAppVPC(ctx, a, pending); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.MoveApp(ctx, a.ID, legacy.ID); !errors.Is(err, ErrSharedNetwork) {
+			t.Errorf("onto the shared network = %v", err)
+		}
+		if a, err = s.GetApp(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SwitchAppNetwork(ctx, a, dep.ID, StateRunning, false); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = s.GetApp(ctx, a.ID)
+	if err := s.StageAppVPC(ctx, a, &project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveApp(ctx, a.ID, legacy.ID); !errors.Is(err, ErrSharedNetwork) {
+		t.Errorf("on its way to a private network = %v", err)
+	}
+	a, _ = s.GetApp(ctx, a.ID)
+	if err := s.StageAppVPC(ctx, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = s.MoveApp(ctx, a.ID, legacy.ID); err != nil || a.VPC == nil || *a.VPC != "" {
+		t.Fatalf("isolated = %+v, %v", a, err)
+	}
+	if err := s.StageAppVPC(ctx, a, &project); !errors.Is(err, ErrConflict) {
+		t.Errorf("project network of a project without one = %v", err)
+	}
+	// Apps of projects from before private networks are on the shared one.
+	if _, err := s.db.ExecContext(ctx, "UPDATE apps SET vpc=NULL WHERE id=?", a.ID); err != nil {
+		t.Fatal(err)
 	}
 	// Both on the shared network, with no variable of the project: it works as it is.
 	set("config")

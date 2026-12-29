@@ -19,17 +19,26 @@ type sharer interface {
 
 const sharedProblem = "The database is running, but it could not be connected to the networks of all apps; restart it to retry"
 
-// shareable says why an instance cannot be opened to every project; nil when it can.
+// shareable says why an instance cannot be opened to every project; nil when it can. Which
+// network it is on is for onSharedNetwork to say.
 func shareable(d store.DBInstance) error {
 	switch {
 	case d.WorkerID != "":
 		return fmt.Errorf("%w: a database on a worker cannot be accessible from all projects", ErrInvalid)
 	case d.SwarmService:
 		return fmt.Errorf("%w: a database running on Swarm cannot be accessible from all projects; run it as a container first", ErrInvalid)
-	case d.VPC == nil:
-		return fmt.Errorf("%w: this database is on a legacy project network; choose a VPC or Isolated for it first", ErrInvalid)
 	}
 	return nil
+}
+
+// onSharedNetwork tells whether an instance is on the server's shared network, or on its way
+// to or from it: the workloads of every team are there.
+func (s *Service) onSharedNetwork(ctx context.Context, d store.DBInstance) (bool, error) {
+	if d.VPC != nil {
+		return false, nil
+	}
+	p, err := s.st.GetProject(ctx, d.ProjectID)
+	return !p.OwnNetwork(), err
 }
 
 // sharingTimeout bounds a change of the setting, which outlives the request that asked for it.
@@ -50,6 +59,16 @@ func (s *Service) SetShared(ctx context.Context, id string, shared bool) (store.
 	}
 	if shared {
 		if err := shareable(d); err != nil {
+			return d, err
+		}
+		onShared, err := s.onSharedNetwork(ctx, d)
+		if err != nil {
+			return d, err
+		}
+		if onShared {
+			return d, fmt.Errorf("%w: this database is on the server's shared network; choose another network for it first", ErrInvalid)
+		}
+		if err := s.needsRestart(ctx, d); err != nil {
 			return d, err
 		}
 	}
@@ -80,6 +99,23 @@ func (s *Service) SetShared(ctx context.Context, id string, shared bool) (store.
 	return s.st.GetDBInstance(ctx, id)
 }
 
+// needsRestart refuses a container that a project migration moved: its label, which cannot
+// change, still names its old network, so nothing would tell its own network from the ones it
+// visits. A restart makes the container again.
+func (s *Service) needsRestart(ctx context.Context, d store.DBInstance) error {
+	c, err := s.ex.InspectContainer(ctx, runtimeName(d))
+	if errors.Is(err, executor.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if c.Moved {
+		return fmt.Errorf("%w: restart this database first: its container is from before its project had a private network", ErrInvalid)
+	}
+	return nil
+}
+
 // closeShared takes an instance off every network it visits, then marks it as not shared.
 // When it cannot, the instance stays marked as shared, and says that something is wrong.
 func (s *Service) closeShared(ctx context.Context, id string) error {
@@ -105,7 +141,11 @@ func (s *Service) syncShared(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if shareable(d) != nil {
+	onShared, err := s.onSharedNetwork(ctx, d)
+	if err != nil {
+		return err
+	}
+	if onShared || shareable(d) != nil {
 		return nil // never a guest anywhere; the store refuses to mark it as shared
 	}
 	var keys []string
@@ -133,7 +173,7 @@ func (s *Service) syncShared(ctx context.Context, id string) error {
 
 // appNetworks lists the networks of an organisation's apps: the ones they are set to, and
 // the ones their containers are on. The two differ while an app moved to another project,
-// or to another VPC, runs on its old network until its next deployment.
+// or to another network, runs on its old network until its next deployment.
 func (s *Service) appNetworks(ctx context.Context, org string) ([]string, error) {
 	apps, err := s.st.AppNetworks(ctx, org)
 	if err != nil {
@@ -256,7 +296,7 @@ func (c candidates) find(name, ref string) (store.DBInstance, error) {
 	case len(list) > 1:
 		return store.DBInstance{}, fmt.Errorf("%w: %d databases on this network are named %s; rename all but one (%s)", ErrReference, len(list), name, ref)
 	case c.closed[name]:
-		return store.DBInstance{}, fmt.Errorf("database reference %s: %s is accessible from all projects, but this app is on the server's shared network; choose a VPC or Isolated for the app", ref, name)
+		return store.DBInstance{}, fmt.Errorf("database reference %s: %s is accessible from all projects, but this app is on the server's shared network; choose Isolated or a named network for the app, or give its project a private network", ref, name)
 	}
 	return store.DBInstance{}, fmt.Errorf("database reference %s does not exist on this network", ref)
 }

@@ -12,8 +12,8 @@ import (
 // background jobs are held to the same border as requests.
 
 // SetDBInstanceShared opens the instance to every project of its organisation, or closes
-// it. ErrConflict when it cannot be shared: on a worker, a Swarm service, or on the network
-// of a legacy project; a *DBNameTaken when a shared one has its name.
+// it. ErrConflict when it cannot be shared: on a worker, a Swarm service, or on the
+// server's shared network; a *DBNameTaken when a shared one has its name.
 func (s *Store) SetDBInstanceShared(ctx context.Context, did string, shared bool) error {
 	return s.setDBInstanceShared(ctx, did, shared, shared)
 }
@@ -40,7 +40,8 @@ func (s *Store) setDBInstanceShared(ctx context.Context, did string, shared, che
 		}
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE db_instances SET shared=?1, updated_at=?2
- WHERE id=?3 AND (?1=0 OR (vpc IS NOT NULL AND swarm_service=0 AND worker_id=''))`, shared, now(), did)
+ WHERE id=?3 AND (?1=0 OR (swarm_service=0 AND worker_id=''
+ AND (vpc IS NOT NULL OR EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND private_network=1 AND network_phase=''))))`, shared, now(), did)
 	if err != nil {
 		return err
 	}
@@ -102,6 +103,10 @@ func (s *Store) AppNetworks(ctx context.Context, org string) (map[string][]strin
 			case v == nil && i == 0 && private:
 				keys = append(keys, project)
 			case v == nil:
+			case *v == ProjectVPC:
+				if private {
+					keys = append(keys, project)
+				}
 			case *v == "":
 				keys = append(keys, "I"+id)
 			default:

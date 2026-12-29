@@ -22,7 +22,7 @@ type DBNameTaken struct {
 
 func (e *DBNameTaken) Error() string {
 	if e.VPC != "" {
-		return "the VPC " + e.VPC + " already has a database named " + e.Name + ", in project " + e.Project
+		return "the network " + e.VPC + " already has a database named " + e.Name + ", in project " + e.Project
 	}
 	return "a database named " + e.Name + " is already accessible from all projects, in project " + e.Project
 }

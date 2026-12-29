@@ -122,6 +122,15 @@ func (s *Store) MoveDBInstance(ctx context.Context, did, projectID string) (DBIn
 		if exists {
 			return DBInstance{}, ErrDBInstanceBusy
 		}
+		if d.VPC == nil {
+			var exposed bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ? AND private_network=1) AND EXISTS(SELECT 1 FROM projects WHERE id = ? AND private_network=0)`, d.ProjectID, projectID).Scan(&exposed); err != nil {
+				return DBInstance{}, err
+			}
+			if exposed {
+				return DBInstance{}, ErrSharedNetwork
+			}
+		}
 		if d.VPC == nil && (d.Status != "stopped" || d.DesiredState != StateStopped) {
 			var private bool
 			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id IN (?,?) AND private_network=1)", d.ProjectID, projectID).Scan(&private); err != nil {

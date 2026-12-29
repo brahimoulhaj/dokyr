@@ -62,7 +62,7 @@ func (s *Server) handleImportCompose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.store.GetProject(r.Context(), r.PathValue("id"))
-	if s.storeError(w, "get project", err, "") {
+	if s.storeError(w, "get project", err, "") || !s.placeIn(w, r, p.ID, &in.VPC) {
 		return
 	}
 	if len(in.Compose) > 256*1024 {

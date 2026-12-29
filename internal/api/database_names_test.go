@@ -46,7 +46,7 @@ func TestDatabaseNamesAPI(t *testing.T) {
 	}
 	data, sites := project("data"), project("sites")
 	one := create(data, "main", "web")
-	refused("POST", "/api/databases", body(sites, "main", "web"), "the VPC web already has a database named main, in project data")
+	refused("POST", "/api/databases", body(sites, "main", "web"), "the network web already has a database named main, in project data")
 	refused("POST", "/api/databases", body(data, "main", ""), "already exists in the project")
 
 	two := create(sites, "main", "")

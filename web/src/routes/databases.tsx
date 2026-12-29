@@ -1,4 +1,4 @@
-import { VpcChoice, VpcLabel } from '../components/vpc'
+import { NetworkChoice, NetworkLabel, useNetwork } from '../components/network'
 import { ServerPicker, DatabaseHost } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -95,7 +95,8 @@ function DatabaseRow({ d, projectName }: { d: DatabaseInstance; projectName: str
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <DatabaseStatus value={shownStatus(d)} />
-        <span className="text-muted">{engineLabel(d.engine)} {versionLabel(d.version)} <VpcLabel value={d.vpc} /> <DatabaseHost worker={d.worker_id} /></span>
+        <span className="text-muted">{engineLabel(d.engine)} {versionLabel(d.version)} <DatabaseHost worker={d.worker_id} /></span>
+        <NetworkLabel value={d.vpc} projectId={d.project_id} />
         {d.shared && <Badge tone="muted">{t.databases.sharedBadge}</Badge>}
         {d.public_port > 0 && <Badge tone="warn">{tl.publicPort(d.public_port)}</Badge>}
       </span>
@@ -131,7 +132,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [project, setProject] = useState('')
-  const [vpc, setVpc] = useState<string | null>(null)
+  const network = useNetwork(projectId || project || projects.data?.[0]?.id || '')
   const [worker, setWorker] = useState('')
   const [name, setName] = useState(defaults?.name ?? 'main')
   const [engine, setEngine] = useState(fixedEngine ?? 'postgres')
@@ -144,7 +145,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
   const create = useMutation({
     mutationFn: () => submitDatabaseOperation(() => api<DatabaseAccepted>('/databases', { method: 'POST', body: {
       project_id: projectId || project || projects.data?.[0]?.id, name, engine, version: version || versions[0],
-      worker_id: worker, vpc: defaults ? defaults.vpc : vpc ?? '', database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
+      worker_id: worker, vpc: defaults ? defaults.vpc : network.vpc, database_name: database, username: user, cpu_limit: Number(cpu), memory_mb: Number(memory),
     } }), t.databases.operationRunning.create(name)),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: databasesQuery.queryKey })
@@ -160,7 +161,6 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
       {projectId
         ? <Field name="database-project" label={t.databases.project} readOnly value={projects.data?.find((p) => p.id === projectId)?.name ?? projectId} />
         : <DatabaseSelect label={t.databases.project} value={project || projects.data?.[0]?.id || ''} onChange={setProject}>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>}
-      {defaults ? <VpcLabel value={defaults.vpc ?? null} /> : <VpcChoice value={vpc} onChange={setVpc} />}
       <Field name="instance-name" label={t.common.name} hint={t.databases.nameHint} required autoFocus maxLength={48} pattern="[a-z][a-z0-9-]*" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="grid grid-cols-2 gap-4">
         <DatabaseSelect label={t.databases.engine} value={engine} onChange={(v) => { setEngine(v); setVersion('') }}>{engines.data?.filter((e) => !fixedEngine || e.id === fixedEngine).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</DatabaseSelect>
@@ -175,6 +175,7 @@ export function NewDatabase({ onDone, projectId, engine: fixedEngine, defaults, 
         <Field name="memory" label={t.databases.memory} type="number" min={0} max={1048576} required value={memory} onChange={(e) => setMemory(e.target.value)} />
       </div>
       <p className="text-xs text-muted">{t.databases.limitHint}</p>
+      {!defaults && <NetworkChoice {...network.choice} />}
       <p className="text-xs text-muted">{t.databases.privateHint} {t.databases.passwords}</p>
     </>}
     {create.error && <ErrorNote>{create.error.message}</ErrorNote>}

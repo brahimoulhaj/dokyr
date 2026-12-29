@@ -127,7 +127,7 @@ func (s *Server) handleRestoreInstance(w http.ResponseWriter, r *http.Request) {
 			in.ProjectID, in.CPULimit, in.MemoryMB = d.ProjectID, d.CPULimit, d.MemoryMB
 		}
 	}
-	if !s.validDatabaseTarget(w, r, in.WorkerID) {
+	if !s.validDatabaseTarget(w, r, in.WorkerID) || !s.placeIn(w, r, in.ProjectID, &in.VPC) {
 		return
 	}
 	d, op, e := s.databases.RestoreInstance(r.Context(), source, in.BackupID, store.DBInstance{VPC: in.VPC, WorkerID: in.WorkerID, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
@@ -197,6 +197,9 @@ func (s *Server) handleRestoreOrphanBackup(w http.ResponseWriter, r *http.Reques
 		}
 		if in.ProjectID == "" {
 			in.ProjectID = o.ProjectID
+		}
+		if !s.placeIn(w, r, in.ProjectID, &in.VPC) {
+			return
 		}
 		d, op, e := s.databases.RestoreInstance(r.Context(), o.InstanceID, o.ID, store.DBInstance{VPC: in.VPC, ProjectID: in.ProjectID, Name: in.Name, CPULimit: in.CPULimit, MemoryMB: in.MemoryMB})
 		if s.databaseError(w, e) {

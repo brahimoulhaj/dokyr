@@ -16,14 +16,14 @@ MariaDB's application user has privileges on its initial database only.
 An app names a database in `${db.<name>.URL}`, so a name is used once:
 
 - in a project,
-- in a VPC, whatever the projects,
+- in a named network, whatever the projects,
 - among the instances of the team that are
   [accessible from all projects](#access-from-all-projects).
 
 The panel refuses a second one wherever it could appear: when an instance is created, copied or
-restored, renamed, moved to another project, put on a VPC or opened to all projects. The same name
+restored, renamed, moved to another project, put on a named network or opened to all projects. The same name
 in two projects is fine while no app sees both, for example a `main` for staging and one for
-production, each on its own VPC. Another team's names never count.
+production, each on the network of its project. Another team's names never count.
 
 **Settings → Name** renames an instance (`PATCH /api/databases/{id}` with `{"name":"cache"}`, or
 `dokyr databases rename`). Its data, container, internal host and passwords do not change, and it
@@ -132,27 +132,27 @@ Each project's **Databases** tab lists only its own instances, with engine/versi
 current status and panel-managed database names. Open an instance to manage its databases,
 users and permissions, or use **New instance** to create one in that project.
 `GET /api/projects/{id}/databases` provides the same scoped list without credentials.
-Use **Settings → Project** to regroup an instance. Its selected VPC or
-isolated network stays the same. The following rules apply to legacy
-instances only. If either project has a
-private network, stop the database before moving it. Start it afterwards.
+Use **Settings → Project** to regroup an instance. A named or
+isolated network stays the same. An instance on the project network changes network
+with its project: stop it before moving it, and start it afterwards.
 Dokyr replaces the stopped container on the destination network and reuses
-its volume and credentials. Existing clients lose their connections. Moving
-between two legacy shared projects remains a metadata change and can be
+its volume and credentials. Existing clients lose their connections. It cannot move to
+a project that is still on the [server's shared network](architecture.md#upgrading-a-populated-installation).
+Moving between two projects on that shared network remains a metadata change and can be
 done while running. Active operations and duplicate names block moves.
 Update app references before redeploying. The API returns HTTP 409 with
 `network_change` for a live move between networks.
 
-## Changing the VPC or runtime
+## Changing the network or runtime
 
 1. Verify a recent backup, then stop the instance. This disconnects clients.
-2. Open **Database → Settings → VPC and runtime**. Select a named VPC,
-   **Isolated**, or leave the current network unchanged.
+2. Open **Database → Settings → Network and runtime**. Select **Project network**,
+   **Isolated** or a named network, or leave the current one unchanged.
 3. With Swarm enabled, the server owner can check **Swarm** for a database
    stored on the manager. Leave it unchecked for a standalone container.
    Databases on workers stay on their existing host.
 4. Save, then select **Start**. Check the status and test a query from an app
-   on the same VPC. Saving alone leaves the database stopped.
+   on the same network. Saving alone leaves the database stopped.
 
 The engine is recreated with the original local volume, hostname and
 credentials. Swarm runs one replica pinned to the manager. This provides
@@ -161,9 +161,9 @@ standalone container, stop the service, uncheck Swarm, save and start it.
 
 ## Access from all projects
 
-An instance is reached only by the apps on its own network: those of the same VPC, or none when
-it is isolated. To keep the databases of several projects in one instance, turn on **Settings →
-VPC and runtime → Accessible from all projects**. It is off by default.
+An instance is reached only by the apps on its own network: those of its project by default, those
+of the same named network, or none when it is isolated. To keep the databases of several projects in one instance, turn on **Settings →
+Network and runtime → Accessible from all projects**. It is off by default.
 
 - **What it opens.** Apps in every project of the same team can connect to the instance and use
   `${db.main.URL}` and its other references. Anyone who can edit an app in the team can then read
@@ -175,9 +175,9 @@ VPC and runtime → Accessible from all projects**. It is off by default.
   and no port is published on the server. The database itself can open connections to the apps
   whose network it joins.
 - **Who.** Admins and the owner, in a browser session. Both changes are in the activity log.
-- **When.** At once, without a restart. Apps deployed later, moved to another VPC or project, and
+- **When.** At once, without a restart. Apps deployed later, moved to another network or project, and
   a database that is recreated are connected as part of that operation. Turning it off closes the
-  connections of apps outside the instance's own VPC, and their next deployment fails while they
+  connections of apps outside the instance's own network, and their next deployment fails while they
   use its reference.
 
 A database on the app's own network wins over a shared one of the same name. Two shared
@@ -189,8 +189,9 @@ It is refused, with the reason, for:
 | --- | --- |
 | Instance on a worker | Not available |
 | Instance running on Swarm | Run it as a container first. A shared instance cannot move to Swarm either |
-| Instance on a legacy network | Choose a VPC or **Isolated** for it first (see above) |
-| App on the server's shared network (legacy project without a private network) | Choose a VPC or **Isolated** for the app: that network holds the apps of every team |
+| Instance on the server's shared network (project from before private networks) | Choose another network for it first (see above), or give the project a private network |
+| Instance whose project got its private network while it ran | Restart it once: its container is made again on that network |
+| App on the server's shared network | Choose **Isolated** or a named network for the app, or give its project a private network: that network holds the apps of every team |
 
 Apps that themselves run on Swarm or on a worker can use a shared instance: it joins their
 overlay networks. A running instance that could not be connected to every network says so on its
@@ -203,7 +204,7 @@ Docker answers again.
 
 In an app's environment, set `DATABASE_URL=${db.main.URL}` (for an instance named `main`),
 or use `${db.main.HOST}`, `${db.main.PORT}`, `${db.main.DATABASE}`,
-`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References use the app's VPC (or its original project for legacy workloads), then the instances
+`${db.main.USERNAME}` and `${db.main.PASSWORD}`. References look on the app's network, then among the instances
 [accessible from all projects](#access-from-all-projects),
 and apply on its next deployment; a missing or stopped instance fails the deploy.
 

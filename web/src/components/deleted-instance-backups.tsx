@@ -1,4 +1,4 @@
-import { VpcChoice } from './vpc'
+import { NetworkChoice, useNetwork } from './network'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -34,7 +34,6 @@ export function DeletedInstanceBackups() {
   const instances = useQuery(databasesQuery)
   const [restoring, setRestoring] = useState<OrphanBackup | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
-  const [vpc, setVpc] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [project, setProject] = useState('')
   const [target, setTarget] = useState('')
@@ -43,12 +42,13 @@ export function DeletedInstanceBackups() {
   const targets = (instances.data ?? []).filter((d) => d.engine === restoring?.engine && d.status === 'running' && d.runtime === 'running')
   const selectedTarget = target || targets[0]?.id || ''
   const selectedProject = project || (projects.data?.some((p) => p.id === restoring?.project_id) ? restoring?.project_id : projects.data?.[0]?.id) || ''
+  const network = useNetwork(selectedProject)
   const restore = useMutation({
     mutationFn: () => {
       const b = restoring!
       const path = `/database-backups/orphaned/${b.id}/restore`
       if (b.scope === 'instance') {
-        return submitDatabaseOperation(() => api<DatabaseAccepted>(path, { method: 'POST', body: { name, vpc: vpc ?? '', project_id: selectedProject, cpu_limit: 1, memory_mb: 512 } }), t.operationRunning.create(name))
+        return submitDatabaseOperation(() => api<DatabaseAccepted>(path, { method: 'POST', body: { name, vpc: network.vpc, project_id: selectedProject, cpu_limit: 1, memory_mb: 512 } }), t.operationRunning.create(name))
       }
       return submitDatabaseOperation(() => api<{ operation: DatabaseOperation }>(path, { method: 'POST', body: { name, target_id: selectedTarget } }), t.operationRunning.restore(name))
     },
@@ -74,7 +74,7 @@ export function DeletedInstanceBackups() {
           {remove.error && remove.variables === b.id && <p className="text-xs text-danger">{remove.error.message}</p>}
         </div>
         <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${b.id}`} items={[
-          { label: b.scope === 'instance' ? t.restoreInstance : t.restoreBackup, disabled: !b.ready || b.status !== 'succeeded', onSelect: () => { restore.reset(); setName(''); setTarget(''); setProject(''); setVpc(null); setRestoring(b) } },
+          { label: b.scope === 'instance' ? t.restoreInstance : t.restoreBackup, disabled: !b.ready || b.status !== 'succeeded', onSelect: () => { restore.reset(); setName(''); setTarget(''); setProject(''); network.reset(); setRestoring(b) } },
           ...(can.remove ? [{ label: remove.isPending && remove.variables === b.id ? tc.working : t.deleteBackup, danger: true, disabled: remove.isPending, onSelect: () => setDeleting(b.id) }] : []),
         ]} />
       </li>)}</ul>
@@ -82,7 +82,6 @@ export function DeletedInstanceBackups() {
     <ConfirmModal open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }} title={t.deleteBackupTitle} message={t.deleteBackupMessage} confirm={t.confirmDeleteBackup} onConfirm={() => { if (deleting) remove.mutate(deleting) }} />
     <Sheet open={!!restoring} onOpenChange={(open) => { if (!open) setRestoring(null) }} title={instanceRestore ? t.restoreInstance : t.restoreBackup} description={instanceRestore ? t.orphanInstanceHint : t.orphanRestoreHint}>
       <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); restore.mutate() }}>
-        {instanceRestore && <VpcChoice value={vpc} onChange={setVpc} />}
         {instanceRestore
           ? <>
             <DatabaseSelect label={t.project} value={selectedProject} onChange={setProject}>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</DatabaseSelect>
@@ -94,6 +93,7 @@ export function DeletedInstanceBackups() {
               <DatabaseSelect label={t.restoreInto} value={selectedTarget} onChange={setTarget}>{targets.map((d) => <option key={d.id} value={d.id}>{d.name} · {engineLabel(d.engine)} {d.version}</option>)}</DatabaseSelect>
               <Field name="orphan-database-name" autoFocus label={t.newDatabase} value={name} onChange={(e) => setName(e.target.value)} pattern="[a-z][a-z0-9_]*" maxLength={48} required />
             </>}
+        {instanceRestore && <NetworkChoice {...network.choice} />}
         {restore.error && <ErrorNote>{restore.error.message}</ErrorNote>}
         <SheetActions><Button disabled={restore.isPending || !name || (instanceRestore ? !selectedProject : !selectedTarget)}>{instanceRestore ? t.restoreInstance : t.restoreBackup}</Button></SheetActions>
       </form>

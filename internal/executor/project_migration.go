@@ -22,6 +22,7 @@ func (d *Docker) readProjectNetworks(c *Container, nets map[string]*network.Endp
 			c.ProjectNetwork = key
 		}
 	}
+	c.Moved = c.ProjectNetwork != home
 	c.DualNetwork = c.ProjectNetwork != "" && (nets[d.network] != nil || nets[d.network+"-swarm"] != nil)
 }
 

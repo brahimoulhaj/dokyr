@@ -84,7 +84,7 @@ func TestSharedDatabasePlacement(t *testing.T) {
 		}
 		return d
 	}
-	for _, d := range []DBInstance{create("worker", "w", &isolated), create("legacy", "", nil)} {
+	for _, d := range []DBInstance{create("worker", "w", &isolated)} {
 		if err := s.SetDBInstanceShared(ctx, d.ID, true); !errors.Is(err, ErrConflict) {
 			t.Fatalf("%s: %v", d.Name, err)
 		}
@@ -92,7 +92,32 @@ func TestSharedDatabasePlacement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// On the network of its project, when that is a private one. It then stays private.
+	old, err := s.CreateProjectWithNetwork(ctx, "old", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := create("own", "", nil)
+	if err := s.SetDBInstanceShared(ctx, own.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ChangeProjectNetwork(ctx, p, false, ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("shared database put on the network of every team: %v", err)
+	}
+	if _, err := s.MoveDBInstance(ctx, own.ID, old.ID); !errors.Is(err, ErrSharedNetwork) {
+		t.Fatalf("moved to the network of every team: %v", err)
+	}
+	p, err = s.GetProject(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDBInstanceShared(ctx, create("legacy", "", nil).ID, true); !errors.Is(err, ErrConflict) {
+		t.Fatalf("shared from the network of every team: %v", err)
+	}
 	d := create("main", "", &isolated)
+	if err := s.SetStoppedDBPlacement(ctx, d, nil, false); !errors.Is(err, ErrConflict) {
+		t.Fatalf("put on the network of every team: %v", err)
+	}
 	if err := s.SetDBInstanceShared(ctx, d.ID, true); err != nil {
 		t.Fatal(err)
 	}

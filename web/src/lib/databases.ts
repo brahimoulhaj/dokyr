@@ -31,7 +31,7 @@ export function databasesFor(app: { vpc: string | null; project_id: string }, al
   return [...own, ...all.filter((d) => d.shared && !own.some((o) => o.name === d.name))]
 }
 /** Another database of the same name that some app could mean by the same reference: one shared
- *  like this one, or on its VPC. New ones are refused; this finds those made before that. */
+ *  like this one, or on its named network. New ones are refused; this finds those made before that. */
 export function nameClash(d: DatabaseInstance, all: DatabaseInstance[]) {
   return all.some((o) => o.id !== d.id && o.name === d.name && ((o.shared && d.shared) || (!!d.vpc && o.vpc === d.vpc)))
 }

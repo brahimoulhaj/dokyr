@@ -403,7 +403,7 @@ func (s *Service) provision(ctx context.Context, id string) error {
 	c, err := host.InspectContainer(ctx, runtimeName(d))
 	// Moving a stopped database changes its network. Recreate only the
 	// owned container, preserving the named data volume and credentials.
-	if err == nil && c.Kind == executor.KindDatabase && c.ResourceID == id && c.ProjectNetwork != projectNetwork && !c.DualNetwork {
+	if err == nil && c.Kind == executor.KindDatabase && c.ResourceID == id && (c.ProjectNetwork != projectNetwork || c.Moved && !c.Running) && !c.DualNetwork {
 		if c.Running {
 			return errors.New("stop the database to change its network")
 		}

@@ -145,7 +145,7 @@ func (s *Server) networkScope(ctx context.Context, id string) (executor.NetworkS
 		return scope, err
 	}
 	for _, a := range apps {
-		if a.VPC == nil && a.PendingVPC != nil {
+		if a.PendingVPC != nil && (a.VPC == nil || *a.PendingVPC == store.ProjectVPC) {
 			return scope, errors.New("finish or cancel the pending app network change first")
 		}
 		if a.VPC == nil {
@@ -158,7 +158,10 @@ func (s *Server) networkScope(ctx context.Context, id string) (executor.NetworkS
 	}
 	for _, d := range dbs {
 		if d.VPC == nil && d.SwarmService {
-			return scope, errors.New("select a VPC in the Swarm database settings first")
+			return scope, errors.New("choose Isolated or a named network for the databases that run on Swarm first")
+		}
+		if d.VPC == nil && d.Shared {
+			return scope, errors.New("turn off Accessible from all projects for the database " + d.Name + " first, or choose Isolated or a named network for it")
 		}
 		if d.VPC == nil {
 			scope.Databases[d.ID] = d.WorkerID

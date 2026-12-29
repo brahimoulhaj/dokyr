@@ -97,14 +97,24 @@ func (s *Store) ProjectNetwork(ctx context.Context, id string) (string, error) {
 	return id, nil
 }
 
+// OwnNetwork tells whether new workloads can be put on a private network of the project: it
+// has one, and is not moving to or from it.
+func (p Project) OwnNetwork() bool { return p.PrivateNetwork && p.NetworkPhase == "" }
+
+// ErrSharedNetwork refuses to put a workload of a private project network on the one of a
+// project from before those, which the workloads of every team are on.
+var ErrSharedNetwork = errors.New("store: that project is on the server's shared network")
+
 // ChangeProjectNetwork compares the preflight against the latest state before
 // committing. A concurrent deployment must never straddle a phase change.
 func (s *Store) ChangeProjectNetwork(ctx context.Context, p Project, private bool, phase string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE projects SET private_network=?,network_phase=?,updated_at=?
  WHERE id=? AND private_network=? AND network_phase=?
  AND NOT EXISTS(SELECT 1 FROM deployments d JOIN apps a ON a.id=d.app_id WHERE a.project_id=projects.id AND d.status IN ('queued','running'))
- AND NOT EXISTS(SELECT 1 FROM db_operations o WHERE o.project_id=projects.id AND o.status IN ('queued','running'))`,
-		private, phase, now(), p.ID, p.PrivateNetwork, p.NetworkPhase)
+ AND NOT EXISTS(SELECT 1 FROM db_operations o WHERE o.project_id=projects.id AND o.status IN ('queued','running'))
+ AND NOT EXISTS(SELECT 1 FROM apps a WHERE a.project_id=projects.id AND a.pending_vpc=?)
+ AND NOT EXISTS(SELECT 1 FROM db_instances d WHERE d.project_id=projects.id AND d.vpc IS NULL AND d.shared=1)`,
+		private, phase, now(), p.ID, p.PrivateNetwork, p.NetworkPhase, ProjectVPC)
 	if err != nil {
 		return err
 	}
@@ -547,11 +557,12 @@ func (s *Store) MoveApp(ctx context.Context, appID, projectID string) (App, erro
 	if a.ProjectID == projectID {
 		return a, nil
 	}
-	var known, busy, private bool
+	var known, busy, private, exposed bool
 	if err := tx.QueryRowContext(ctx, `SELECT
 		EXISTS(SELECT 1 FROM projects WHERE id = ?2 AND org_id = (SELECT org_id FROM projects WHERE id = ?1)),
 		EXISTS(SELECT 1 FROM projects WHERE id IN (?1, ?2) AND network_phase <> '') OR EXISTS(SELECT 1 FROM deployments WHERE app_id = ?3 AND status IN ('queued', 'running')),
-		EXISTS(SELECT 1 FROM projects WHERE id IN (?1, ?2) AND private_network = 1)`, a.ProjectID, projectID, appID).Scan(&known, &busy, &private); err != nil {
+		EXISTS(SELECT 1 FROM projects WHERE id IN (?1, ?2) AND private_network = 1),
+		EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND private_network = 1) AND EXISTS(SELECT 1 FROM projects WHERE id = ?2 AND private_network = 0)`, a.ProjectID, projectID, appID).Scan(&known, &busy, &private, &exposed); err != nil {
 		return App{}, err
 	}
 	switch {
@@ -559,6 +570,9 @@ func (s *Store) MoveApp(ctx context.Context, appID, projectID string) (App, erro
 		return App{}, ErrNotFound
 	case busy:
 		return App{}, ErrAppBusy
+	// Also with another network pending: that change can still be cancelled.
+	case exposed && (a.VPC == nil || a.PendingVPC != nil && *a.PendingVPC == ProjectVPC):
+		return App{}, ErrSharedNetwork
 	}
 	config := a.DeployedConfig
 	if a.CurrentDeploymentID != "" && (a.VPC == nil && private || referencesProject(a.Environment)) {

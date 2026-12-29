@@ -1,4 +1,4 @@
-import { VpcChoice } from '../components/vpc'
+import { NetworkChoice, useNetwork } from './network'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, projectsQuery, type ComposeResult } from '../lib/api'
@@ -41,13 +41,12 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
   const t = useT()
   const queryClient = useQueryClient()
   const [file, setFile] = useState('')
-  const [vpc, setVpc] = useState<string | null>(null)
-  const send = (compose: string, dry_run: boolean) => api<ComposeResult>(`/projects/${projectId}/compose`, { method: 'POST', body: { compose, vpc: vpc ?? '', dry_run } })
+  const send = (body: { compose: string; dry_run?: boolean; vpc?: string }) => api<ComposeResult>(`/projects/${projectId}/compose`, { method: 'POST', body })
   // Checked as it is typed, by the converter itself: what it accepts here is what it creates.
   const typed = useDebounced(file, 400)
   const check = useQuery({
     queryKey: ['compose-check', projectId, typed] as const,
-    queryFn: () => send(typed, true),
+    queryFn: () => send({ compose: typed, dry_run: true }),
     enabled: typed.trim() !== '',
     retry: false,
     staleTime: 30_000,
@@ -55,9 +54,11 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
   })
   const settled = typed === file && !check.isFetching
   const problem = settled && file.trim() !== '' && check.error ? check.error.message : ''
+  const valid = settled && file.trim() !== '' && check.data ? check.data : undefined
+  const network = useNetwork(projectId, (valid?.apps.length ?? 0) > 1)
   const create = useMutation({
     mutationFn: async ({ n, deploy }: { n: number; deploy: boolean }) => {
-      const made = await withToast(() => send(file, false), { loading: t.compose.creating(n), success: (r) => t.compose.created(r.apps.length), error: t.compose.failed })
+      const made = await withToast(() => send({ compose: file, vpc: network.vpc }), { loading: t.compose.creating(n), success: (r) => t.compose.created(r.apps.length), error: t.compose.failed })
       // Services without a port, like a database or a cache, before the ones that use them.
       const order = [...made.apps].sort((a, b) => Number(a.port > 0) - Number(b.port > 0))
       if (deploy) await deployNew(order.flatMap((a) => (a.id ? [{ id: a.id, name: a.name }] : [])))
@@ -67,7 +68,6 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
       onDone()
     },
   })
-  const valid = settled && file.trim() !== '' && check.data ? check.data : undefined
   function submit(e: FormEvent) {
     e.preventDefault()
     if (valid) create.mutate({ n: valid.apps.length, deploy: wantsDeploy(e) })
@@ -117,7 +117,7 @@ export function NewFromCompose({ projectId, onDone, onSource }: { projectId: str
           {file.trim() === '' ? '' : problem ? problem : valid ? t.compose.valid(valid.apps.length, valid.notes.length) : t.compose.checking}
         </p>
       </div>
-      <VpcChoice value={vpc} onChange={setVpc} required={(valid?.apps.length ?? 0) > 1} />
+      <NetworkChoice {...network.choice} />
       {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
       <CreateActions pending={create.isPending} disabled={!valid} onCancel={onDone} />
     </NewAppLayout>

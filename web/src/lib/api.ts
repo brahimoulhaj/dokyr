@@ -186,7 +186,9 @@ export type EnvScope = 'runtime' | 'build' | 'both'
 export type EnvMeta = { scope: EnvScope; secret: boolean }
 
 export type App = {
+  /** The network the next deployment moves it to; '@project' is the project's own. */
   pending_vpc: string | null
+  /** null is the network of its project, '' none but its own, anything else a named one. */
   vpc: string | null
   mounts: AppMount[]
   processes: AppProcess[]

@@ -7,8 +7,9 @@ and accepts web requests through Caddy. You can keep existing containers there
 and run selected apps as Docker Swarm services. Adding a VM gives Swarm another
 place to run work. Public DNS and the panel can stay where they are.
 
-**Projects group workloads in the UI.** Choose a private network separately
-when creating an app or database. See [VPC membership](#project-boundaries).
+**A project is also a private network.** Its apps and databases reach each other,
+and other projects do not. An app or a database can use another network instead.
+See [Project boundaries](#project-boundaries).
 
 ## Who does what
 
@@ -31,7 +32,7 @@ from Caddy to the workload. The panel configures that path during deployment.
 Check **Overview → Docker** first. Docker's own Swarm status alone cannot tell
 you which runtime Dokyr uses. These are the default network names.
 
-| Mode | Infrastructure and legacy network | What happens on deploy |
+| Mode | Infrastructure and shared network | What happens on deploy |
 | --- | --- | --- |
 | Standalone (installer default) | Local `dokyr` bridge | Docker starts containers on the panel host. |
 | Hybrid (existing installation) | Original bridge plus `dokyr-swarm` overlay | Existing apps stay standalone. Choose Swarm per eligible app and redeploy. |
@@ -168,25 +169,32 @@ There is no need to publish a database port for this connection.
 
 ## Project boundaries
 
-![Two VPCs share the router. Each app reaches its own database.](diagrams/project-networks.svg)
+![Two private networks share the router. Each app reaches its own database.](diagrams/project-networks.svg)
 
-Select **Connect to a VPC** when creating an app or database. Choose an
-existing name or type a new one. Leaving the box unchecked gives that
-workload its own isolated network. Project membership does not grant access.
-Moving a database with an explicit network selection keeps its connectivity.
+A new app or database joins the private network of its project. **Network** in the form
+changes that:
 
-| Workload | Project | VPC | Private access |
+| Network | Who reaches it privately |
+| --- | --- |
+| **Project network** (default) | The apps and databases of the same project |
+| **Isolated** | No other app or database |
+| **Named network** | The apps and databases that chose the same name, in any project of the team |
+
+Lists show a network only when it is not the project's own. The API calls a named network a
+VPC, in the field [`vpc`](api.md#app-and-database-networking).
+
+A named network connects services of different projects:
+
+| Workload | Project | Network | Private access |
 | --- | --- | --- | --- |
 | WordPress | Sites | shop | MariaDB |
 | MariaDB | Data | shop | WordPress |
-| Frontend | Sites | dashboard | Backend |
-| Backend | APIs | dashboard | Frontend |
-| Worker | APIs | Unchecked | No other app or database |
+| Worker | Sites | Project network | The other apps of Sites on the project network, not WordPress |
 
-Use unique service names within a VPC. For example, WordPress can resolve
+Use unique service names within a network. For example, WordPress can resolve
 `${db.main.HOST}` and the frontend can use `${app.backend.HOST}`.
 Ambiguous references fail deployment. A template that provisions a database
-or a stack of connected services uses the selected VPC for all its members.
+or a stack of connected services puts all its members on the chosen network.
 
 Standalone Docker uses a bridge. Swarm and hybrid deployments use an attachable
 overlay across hosts. Dokyr creates the network on first use and checks its
@@ -209,19 +217,24 @@ opened.
 
 ### Upgrading a populated installation
 
-An upgrade leaves existing workload connections intact. **Legacy network**
-indicates the previous project policy. Finish any migration already underway
-under **Project → Settings** before changing individual workloads.
+An upgrade leaves existing workload connections intact. Projects that had apps or databases
+before private networks existed are still on the **server's shared network**, which the
+workloads of every team can reach. In those projects the project network is not offered: new
+apps and databases start isolated, or on a named network. The server's owner gives such a
+project its own network under **Project → Settings → Check migration**. Finish any migration already underway
+there before changing individual workloads.
 
-In **App → Settings → VPC**, choose an existing network, name a new VPC or
-select **Isolated**. Save the change. A deployed app keeps its current network
-until its next successful deployment, including automatic deployments. You can
-cancel the pending change before deploying. Review other pending settings,
-source changes and database references before deploying. Stateful apps using
-the recreate strategy may have downtime. A failed deployment leaves the
-previous VPC selected and the requested change pending.
+What is on a private project network cannot be moved to a project on the shared network. Put it
+on **Isolated** or a named network first, or give that project a private network.
 
-For [database settings](databases.md#changing-the-vpc-or-runtime), plan a
+In **App → Settings → Network**, choose another network and save. A deployed app keeps its
+current network until its next successful deployment, including automatic deployments. You can
+cancel the pending change before deploying. Review other pending settings, source changes and
+database references before deploying. Stateful apps using the recreate strategy may have
+downtime. A failed deployment leaves the previous network in place and the requested change
+pending.
+
+For [database settings](databases.md#changing-the-network-or-runtime), plan a
 maintenance window. If moving a database and app together, stage the app
 change, stop and reconfigure the database, then start it and deploy the app.
 Clients on the original network lose access when the database moves.
@@ -234,8 +247,8 @@ For a Swarm service use `docker service inspect --format '{{json .Spec.TaskTempl
 Compare the network ID with `docker network inspect NETWORK`. A worker may
 only show an overlay while it has local endpoints.
 
-- Check a known listening port from another app on the same VPC using its
-  internal name. From a different VPC, verify the same connection
+- Check a known listening port from another app on the same network using its
+  internal name. From a different network, verify the same connection
   fails using both the name and the private IP.
 - Keep Docker's firewall and inter-network isolation enabled. Published ports
   and public Caddy routes are separate entry points. Require authentication
@@ -246,8 +259,8 @@ only show an overlay while it has local endpoints.
   there. Private app containers on that bridge lack internet egress and cannot
   publish raw host ports. Use Caddy for inbound web requests. A public database
   gateway also joins the infrastructure network to publish its TLS port.
-- Every VPC and isolated workload takes a subnet of the Docker daemon, whose default ranges
-  hold about 30 networks. Once they are used up, Dokyr takes a free `/24` of `10.212.0.0/14`
+- Every project network in use, named network and isolated workload takes a subnet of the
+  Docker daemon, whose default ranges hold about 30 networks. Once they are used up, Dokyr takes a free `/24` of `10.212.0.0/14`
   for a new network, and skips the ones another Docker network or a route of the server uses.
   To choose the ranges yourself, set
   [`default-address-pools`](https://docs.docker.com/reference/cli/dockerd/#daemon-configuration-file)

@@ -71,7 +71,8 @@ func TestDatabaseSharing(t *testing.T) {
 	if d := maintainer.must(200, "GET", "/api/databases/"+id, nil); d["shared"] != true {
 		t.Fatal(d)
 	}
-	e.must(422, "PUT", "/api/databases/"+create(data, "old", nil)+"/sharing", on)
+	legacy := e.must(201, "POST", "/api/projects", map[string]any{"name": "legacy", "private_network": false})["id"].(string)
+	e.must(422, "PUT", "/api/databases/"+create(legacy, "old", nil)+"/sharing", on)
 
 	// Another team cannot see it, let alone change it.
 	outsider, err := st.CreateUser(ctx, "out@b.co", "hash", "owner")

@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+// Databases shared before the project network could be stay so, and the others not.
+func TestSharedDatabaseUpgrade(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(filepath.Join(t.TempDir(), "upgrade.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.migrate(ctx, 75); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.db.ExecContext(ctx, `
+ INSERT INTO projects(id,name,created_at,updated_at) VALUES ('a','shop','now','now');
+ INSERT INTO db_instances(id,project_id,name,version,database_name,username,credentials,created_at,updated_at,vpc,shared) VALUES
+  ('open','a','open','18','db','user','{}','now','now','',1),('own','a','own','18','db','user','{}','now','now',NULL,0),('web','a','web','18','db','user','{}','now','now','web',0);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"open": true, "own": false, "web": false} {
+		if d, err := s.GetDBInstance(ctx, id); err != nil || d.Shared != want || d.Name != id {
+			t.Fatalf("%s = %+v, %v", id, d, err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE db_instances SET worker_id='w' WHERE id='open'"); err == nil {
+		t.Fatal("a shared database on a worker")
+	}
+}
+
 func TestProjectNetworkUpgrade(t *testing.T) {
 	ctx := t.Context()
 	s, err := Open(filepath.Join(t.TempDir(), "upgrade.db"), "")

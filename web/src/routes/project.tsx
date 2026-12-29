@@ -1,4 +1,4 @@
-import { VpcLabel } from '../components/vpc'
+import { NetworkLabel } from '../components/network'
 import { ServerBadges, useServers } from '../components/app-placement'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -103,7 +103,7 @@ export function ProjectPage() {
           {databases.data && databases.data.length > 0 && <ul className="divide-y divide-line">{databases.data.map((d) => <li key={d.id}>
             <Link to="/databases/$databaseId" params={{ databaseId: d.id }} search={{ tab: d.engine === 'redis' ? 'overview' : 'access' }} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-raised">
               <div className="min-w-0"><span className="block break-words text-sm">{d.name}</span>
-                <span className="text-xs text-muted">{engineLabel(d.engine)} {versionLabel(d.version)}</span> <VpcLabel value={d.vpc} />
+                <span className="text-xs text-muted">{engineLabel(d.engine)} {versionLabel(d.version)}</span> <NetworkLabel value={d.vpc} projectId={d.project_id} />
                 {d.engine !== 'redis' && <p className="mt-1 text-xs text-muted">{t.databases.databasesList}: <span dir="ltr" className="break-words">{d.database_names.join(', ')}</span></p>}
               </div>
               <DatabaseStatus value={d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status} />
@@ -115,7 +115,7 @@ export function ProjectPage() {
       {tab === 'environment' && <ProjectEnvironment projectId={p.id} />}
       {tab === 'settings' && (
         <Panel title={t.project.settingsTitle}>
-          {p.network_phase && <ProjectNetwork key={`${p.id}-${p.network_phase}-${p.private_network}`} project={p} apps={apps.data ?? []} />}
+          {(p.network_phase || !p.private_network) && <ProjectNetwork key={`${p.id}-${p.network_phase}-${p.private_network}`} project={p} apps={apps.data ?? []} />}
           <ProjectSettings key={p.updated_at} project={p} />
         </Panel>
       )}
@@ -287,7 +287,7 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
       >
         <span className="min-w-0 flex-1 basis-60">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm">{app.name}</span><VpcLabel value={app.vpc} />
+            <span className="truncate text-sm">{app.name}</span><NetworkLabel value={app.vpc} projectId={app.project_id} />
             <ServerBadges data={servers} id={app.id} />
           </span>
           <span className="block truncate text-xs text-muted">

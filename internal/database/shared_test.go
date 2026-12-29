@@ -17,6 +17,14 @@ type shareHost struct {
 	running []bool
 	// closes makes only disconnecting work: a network cannot be joined.
 	closes bool
+	// Moved are the containers a project migration put on another network, by name.
+	Moved map[string]bool
+}
+
+func (h *shareHost) InspectContainer(ctx context.Context, name string) (executor.Container, error) {
+	c, err := h.testHost.InspectContainer(ctx, name)
+	c.Moved = h.Moved[name]
+	return c, err
 }
 
 func (h *shareHost) VerifyDatabaseVolume(context.Context, string, bool) error { return nil }
@@ -59,6 +67,43 @@ func setShared(t *testing.T, svc *Service, d store.DBInstance, shared bool) {
 	got, err := svc.SetShared(t.Context(), d.ID, shared)
 	if err != nil || got.Shared != shared {
 		t.Fatalf("shared %t = %+v, %v", shared, got, err)
+	}
+}
+
+// The network of its project, the default, is as good as any private one to share from.
+func TestShareFromProjectNetwork(t *testing.T) {
+	svc, h, p := sharedService(t)
+	ctx := t.Context()
+	other, err := svc.st.CreateProject(ctx, "other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.st.CreateApp(ctx, other.ID, store.AppInput{Name: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	d := createOn(t, svc, p, "main", nil)
+	h.running = nil
+	// Moved here by a project migration: Docker cannot tell its own network until it is made again.
+	h.Moved = map[string]bool{ContainerName(d.ID): true}
+	if _, err := svc.SetShared(ctx, d.ID, true); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "restart") {
+		t.Fatalf("moved container: %v", err)
+	}
+	made := len(h.specs)
+	if err := svc.Action(ctx, d.ID, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	svc.Wait()
+	if len(h.specs) != made+1 || h.specs[made].ProjectNetwork != p.ID {
+		t.Fatalf("not made again: %d containers, was %d", len(h.specs), made)
+	}
+	h.Moved = nil
+	setShared(t, svc, d, true)
+	if got := h.visits(d); !slices.Contains(got, other.ID) {
+		t.Fatalf("visits %v, want %s", got, other.ID)
+	}
+	setShared(t, svc, d, false)
+	if got := h.visits(d); len(got) != 0 {
+		t.Fatalf("still visits %v", got)
 	}
 }
 
@@ -323,8 +368,12 @@ func TestSharedFailures(t *testing.T) {
 		t.Fatalf("not repaired: %v %q", err, state().Error)
 	}
 
-	// Not on the network of a legacy project, a worker or Swarm.
-	legacy := createOn(t, svc, p, "old", nil)
+	// Not on the server's shared network, a worker or Swarm.
+	shared, err := svc.st.CreateProjectWithNetwork(ctx, "legacy", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := createOn(t, svc, shared, "old", nil)
 	if _, err := svc.SetShared(ctx, legacy.ID, true); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("legacy network: %v", err)
 	}

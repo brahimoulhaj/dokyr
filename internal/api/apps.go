@@ -769,6 +769,9 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
 		return
 	}
+	if !s.placeIn(w, r, r.PathValue("id"), &in.VPC) {
+		return
+	}
 	input := in.apply(store.AppInput{VPC: in.VPC})
 	if !validApp(w, input) || !s.mayChangeApp(w, r, store.AppInput{}, input) || !s.validGitSource(w, r, input) || !s.validRegistry(w, r, input) {
 		return
@@ -856,6 +859,10 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.MoveApp(r.Context(), r.PathValue("id"), in.ProjectID)
 	if errors.Is(err, store.ErrAppBusy) {
 		writeError(w, http.StatusConflict, "busy", "wait for the app's deployment to finish before moving it")
+		return
+	}
+	if errors.Is(err, store.ErrSharedNetwork) {
+		sharedNetwork(w)
 		return
 	}
 	if s.storeError(w, "move app", err, "an app with this name already exists in that project") {

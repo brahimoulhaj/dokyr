@@ -646,9 +646,7 @@ func (s *Service) start(app store.App, dep store.Deployment, ready <-chan struct
 // succeeded or failed, and a failed attempt leaves the previous container serving.
 func (s *Service) run(ctx context.Context, app store.App, dep store.Deployment) {
 	original := app
-	if app.PendingVPC != nil {
-		app.VPC = app.PendingVPC
-	}
+	app = app.ApplyPendingVPC()
 
 	st, ex := s.opts.Store, s.opts.Executor
 	// Bookkeeping must still be written when ctx is cancelled (shutdown mid-deploy).

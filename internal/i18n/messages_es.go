@@ -13,9 +13,13 @@ func init() {
 		"an agent with this name already exists":                 "Ya existe un agente con este nombre",
 		"the agent operation failed; check Docker and try again": "La operación del agente falló. Comprueba Docker e inténtalo de nuevo.",
 
-		"Choose a VPC or cancel the pending change": "Elige una VPC o cancela el cambio pendiente",
+		"Choose a network or cancel the pending change": "Elige una red o cancela el cambio pendiente",
+		"that project is still on the server's shared network, which the apps of every team can reach; give it a private network, or first put what you move on Isolated or a named network (an app changes network when it is deployed)": "Ese proyecto sigue en la red compartida del servidor, a la que llegan las aplicaciones de todos los equipos; dale una red privada, o pon antes lo que mueves en Aislado o en una red con nombre (una aplicación cambia de red al desplegarse)",
+		"restart this database first: its container is from before its project had a private network": "Reinicia antes esta base de datos: su contenedor es anterior a la red privada del proyecto",
+		"this project has no private network": "Este proyecto no tiene red privada",
+		"This project has no private network: choose Isolated or a named network": "Este proyecto no tiene red privada: elige Aislado o una red con nombre",
 
-		"the VPC %s already has a database named %s, in project %s; apps on it could not tell the two apart, so choose another name":                 "La VPC %s ya tiene una base de datos llamada %s, en el proyecto %s; sus aplicaciones no podrían distinguirlas, así que elige otro nombre",
+		"the network %s already has a database named %s, in project %s; apps on it could not tell the two apart, so choose another name": "La red %s ya tiene una base de datos llamada %s, en el proyecto %s; sus aplicaciones no podrían distinguirlas, así que elige otro nombre",
 		"a database named %s is already accessible from all projects, in project %s; apps could not tell the two apart, so rename one of them first": "Una base de datos llamada %s ya es accesible desde todos los proyectos, en el proyecto %s; las aplicaciones no podrían distinguirlas, así que cambia antes el nombre de una de ellas",
 		"change the name or the project of a database, not both at once":                                                                             "Cambia el nombre o el proyecto de una base de datos, no ambos a la vez",
 		"this database reference cannot be used":                                                            "Esta referencia de base de datos no se puede usar",
@@ -27,18 +31,18 @@ func init() {
 		"turn off Accessible from all projects before running this database on Swarm":                       "Desactiva «Accesible desde todos los proyectos» antes de ejecutar esta base de datos en Swarm",
 		"a database on a worker cannot be accessible from all projects":                                     "Una base de datos en un nodo de trabajo no puede ser accesible desde todos los proyectos",
 		"a database running on Swarm cannot be accessible from all projects; run it as a container first":   "Una base de datos que se ejecuta en Swarm no puede ser accesible desde todos los proyectos; ejecútala antes como contenedor",
-		"this database is on a legacy project network; choose a VPC or Isolated for it first":               "Esta base de datos está en una red de proyecto antigua; elige antes una VPC o Aislado",
+		"this database is on the server's shared network; choose another network for it first": "Esta base de datos está en la red compartida del servidor; elige antes otra red para ella",
 		"Warning: a database accessible from all projects could not be connected to this app's network: %v": "Aviso: no se pudo conectar a la red de esta aplicación una base de datos accesible desde todos los proyectos: %v",
 
-		"Choose a VPC or runtime": "Elige una VPC o un modo de ejecución",
+		"Choose a network or runtime": "Elige una red o un modo de ejecución",
 
-		"stop the database before changing its VPC or runtime": "Detén la base de datos antes de cambiar su VPC o ejecución",
+		"stop the database before changing its network or runtime": "Detén la base de datos antes de cambiar su red o ejecución",
 
 		"this database host does not support runtime changes": "Este servidor de base de datos no permite cambiar el modo de ejecución",
 
-		"Choose the same VPC for the app and database": "Selecciona la misma VPC para la aplicación y la base de datos",
+		"The app and the database must be on the same network": "La aplicación y la base de datos deben estar en la misma red",
 
-		"Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter": "Usa hasta 48 letras minúsculas, dígitos o guiones y empieza con una letra",
+		"Use a network name of up to 48 lowercase letters, digits or hyphens, starting with a letter": "Para el nombre de la red, usa hasta 48 letras minúsculas, dígitos o guiones y empieza con una letra",
 
 		"Cannot read Swarm nodes":                                      "No se pueden consultar los nodos de Swarm",
 		"Enable hybrid mode first":                                     "Activa primero el modo híbrido",

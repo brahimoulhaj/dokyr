@@ -104,7 +104,7 @@ func (s *Service) ConfigureStopped(ctx context.Context, id string, vpc *string, 
 		return d, err
 	}
 	if d.Status != "stopped" || d.DesiredState != store.StateStopped {
-		return d, fmt.Errorf("%w: stop the database before changing its VPC or runtime", ErrInvalid)
+		return d, fmt.Errorf("%w: stop the database before changing its network or runtime", ErrInvalid)
 	}
 	p, err := s.st.GetProject(ctx, d.ProjectID)
 	if err != nil {
@@ -116,6 +116,12 @@ func (s *Service) ConfigureStopped(ctx context.Context, id string, vpc *string, 
 	next := d
 	if vpc != nil {
 		next.VPC = vpc
+		if *vpc == store.ProjectVPC {
+			if !p.OwnNetwork() {
+				return d, fmt.Errorf("%w: this project has no private network", ErrInvalid)
+			}
+			next.VPC = nil
+		}
 	}
 	if swarm != nil {
 		next.SwarmService = *swarm
@@ -153,7 +159,7 @@ func (s *Service) ConfigureStopped(ctx context.Context, id string, vpc *string, 
 	if err := s.st.SetStoppedDBPlacement(context.WithoutCancel(ctx), d, next.VPC, next.SwarmService); err != nil {
 		return d, err
 	}
-	if d.VPC != nil && next.VPC != nil && *d.VPC != *next.VPC {
+	if d.VPC != nil && (next.VPC == nil || *d.VPC != *next.VPC) {
 		if cleaner, ok := s.ex.(interface {
 			RemoveProjectNetworks(context.Context, string) error
 		}); ok {

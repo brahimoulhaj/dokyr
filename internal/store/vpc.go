@@ -9,6 +9,27 @@ import (
 
 var vpcName = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
 
+// ProjectVPC asks for the private network of the workload's project. The column keeps NULL
+// for it, which in a project without one means the server's shared network, so it is only
+// written after a look at the project. As a pending change it is stored as it is.
+const ProjectVPC = "@project"
+
+// networkOf is the vpc column of a workload that takes a choice.
+func networkOf(choice *string) *string {
+	if choice == nil || *choice == ProjectVPC {
+		return nil
+	}
+	return choice
+}
+
+// ApplyPendingVPC is the app as its next deployment makes it.
+func (a App) ApplyPendingVPC() App {
+	if a.PendingVPC != nil {
+		a.VPC = networkOf(a.PendingVPC)
+	}
+	return a
+}
+
 func ValidVPC(v *string) bool { return v == nil || *v == "" || vpcName.MatchString(*v) }
 
 // Resolve from the stored owner, including for jobs without a session.
@@ -36,7 +57,7 @@ func vpcKey(org, vpc string) string {
 
 func (s *Store) VPCs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND vpc<>''
- UNION SELECT pending_vpc AS vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND pending_vpc<>''
+ UNION SELECT pending_vpc AS vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND pending_vpc NOT IN ('','@project')
  UNION SELECT vpc FROM db_instances JOIN projects ON projects.id=db_instances.project_id WHERE org_id=? AND vpc<>'' ORDER BY vpc`, ownerOrg(ctx), ownerOrg(ctx), ownerOrg(ctx))
 	if err != nil {
 		return nil, err
@@ -130,14 +151,15 @@ func (s *Store) CleanupWorkloadNetwork(ctx context.Context, project, id string, 
 }
 
 // StageAppVPC preserves live membership until the deployment switches traffic.
-// A nil target cancels a pending change. An empty string means isolation.
+// A nil target cancels a pending change. An empty string means isolation, ProjectVPC the
+// network of the project, which must be private.
 func (s *Store) StageAppVPC(ctx context.Context, a App, target *string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE apps SET
- vpc=CASE WHEN current_deployment_id IS NULL THEN COALESCE(?,vpc) ELSE vpc END,
- pending_vpc=CASE WHEN current_deployment_id IS NOT NULL AND ? IS NOT vpc THEN ? END, updated_at=?
- WHERE id=? AND vpc IS ? AND pending_vpc IS ?
- AND NOT EXISTS(SELECT 1 FROM deployments WHERE app_id=? AND status IN ('queued','running'))
- AND EXISTS(SELECT 1 FROM projects WHERE id=apps.project_id AND network_phase='')`, target, target, target, now(), a.ID, a.VPC, a.PendingVPC, a.ID)
+ vpc=CASE WHEN current_deployment_id IS NULL AND ?1 IS NOT NULL THEN NULLIF(?1,'@project') ELSE vpc END,
+ pending_vpc=CASE WHEN current_deployment_id IS NOT NULL AND NULLIF(?1,'@project') IS NOT vpc THEN ?1 END, updated_at=?2
+ WHERE id=?3 AND vpc IS ?4 AND pending_vpc IS ?5
+ AND NOT EXISTS(SELECT 1 FROM deployments WHERE app_id=?3 AND status IN ('queued','running'))
+ AND EXISTS(SELECT 1 FROM projects WHERE id=apps.project_id AND network_phase='' AND (?1 IS NOT '@project' OR private_network=1))`, target, now(), a.ID, a.VPC, a.PendingVPC)
 	if err != nil {
 		return err
 	}
@@ -150,14 +172,16 @@ func (s *Store) StageAppVPC(ctx context.Context, a App, target *string) error {
 // SwitchAppNetwork updates both the live deployment pointer and membership.
 // Route rollback uses the same transaction to restore the previous values.
 func (s *Store) SwitchAppNetwork(ctx context.Context, a App, dep, state string, reverse bool) error {
-	from, to := a.VPC, a.PendingVPC
+	from, to := a.VPC, networkOf(a.PendingVPC)
 	var pending *string
 	if reverse {
-		from, to, pending = to, from, to
+		from, to, pending = to, from, a.PendingVPC
 	}
 	return affected(s.db.ExecContext(ctx, `UPDATE apps SET current_deployment_id=NULLIF(?,''),desired_state=?,vpc=?,pending_vpc=?,updated_at=? WHERE id=? AND vpc IS ?`, dep, state, to, pending, now(), a.ID, from))
 }
 
+// SetStoppedDBPlacement saves the network and the runtime of a stopped database. A nil vpc
+// that replaces another is the network of its project, which must be private.
 func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *string, swarm bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -167,10 +191,10 @@ func (s *Store) SetStoppedDBPlacement(ctx context.Context, d DBInstance, vpc *st
 	if err := placementNameFree(ctx, tx, d, vpc); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE db_instances SET vpc=?,swarm_service=?,require_volume=1,updated_at=?
- WHERE id=? AND project_id=? AND status='stopped' AND desired_state='stopped' AND (shared=0 OR ?=0)
- AND vpc IS ? AND swarm_service=? AND NOT EXISTS(SELECT 1 FROM db_operations WHERE instance_id=? AND status IN ('queued','running'))
- AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='')`, vpc, swarm, now(), d.ID, d.ProjectID, swarm, d.VPC, d.SwarmService, d.ID)
+	res, err := tx.ExecContext(ctx, `UPDATE db_instances SET vpc=?1,swarm_service=?2,require_volume=1,updated_at=?3
+ WHERE id=?4 AND project_id=?5 AND status='stopped' AND desired_state='stopped' AND (shared=0 OR ?2=0)
+ AND vpc IS ?6 AND swarm_service=?7 AND NOT EXISTS(SELECT 1 FROM db_operations WHERE instance_id=?4 AND status IN ('queued','running'))
+ AND EXISTS(SELECT 1 FROM projects WHERE id=db_instances.project_id AND network_phase='' AND (?1 IS NOT NULL OR ?6 IS NULL OR private_network=1))`, vpc, swarm, now(), d.ID, d.ProjectID, d.VPC, d.SwarmService)
 	if err != nil {
 		return err
 	}

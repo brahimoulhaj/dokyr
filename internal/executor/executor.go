@@ -129,6 +129,7 @@ const (
 type Container struct {
 	DualNetwork    bool
 	ProjectNetwork string
+	Moved          bool // a project migration put it on ProjectNetwork; its label names another
 	ID             string
 	Name           string
 	Image          string

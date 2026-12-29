@@ -60,7 +60,7 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 		name = tpl.ID
 	}
 	p, err := s.store.GetProject(r.Context(), r.PathValue("id"))
-	if s.storeError(w, "get project", err, "") {
+	if s.storeError(w, "get project", err, "") || !s.placeIn(w, r, p.ID, &in.VPC) {
 		return
 	}
 	stack, err := tpl.Stack(name)

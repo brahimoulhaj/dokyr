@@ -11,13 +11,13 @@
 <text x="32" y="40" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#4a7c15">DOKYR  /  04   PRIVATE NETWORKS</text>
 <text x="32" y="84" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" font-weight="700" fill="#1b1f27">Private networks per project</text>
 <rect x="32" y="548" width="896" height="1" fill="#b5bac6" stroke="none" />
-<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">Only services on the same VPC can connect privately, even across projects.</text>
+<text x="32" y="578" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="15" font-weight="400" fill="#5d6474">Only services on the same network can connect privately, even across projects.</text>
 <rect x="32" y="252" width="360" height="264" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
 <rect x="48" y="240" width="114" height="24" fill="#f3f4f6" stroke="none" />
-<text x="60" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">VPC A</text>
+<text x="60" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">Network A</text>
 <rect x="568" y="252" width="360" height="264" fill="#f3f4f6" stroke="#5d6474" stroke-dasharray="5 5"/>
 <rect x="584" y="240" width="105" height="24" fill="#f3f4f6" stroke="none" />
-<text x="596" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">VPC B</text>
+<text x="596" y="257" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="14" font-weight="600" fill="#5d6474">Network B</text>
 <path d="M212 364 V408" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#project-networks-arrow)"/>
 <path d="M748 364 V408" fill="none" stroke="#5d6474" stroke-width="2" marker-end="url(#project-networks-arrow)"/>
 <path d="M324 156 H220 Q212 156 212 164 V284" fill="none" stroke="#4a7c15" stroke-width="2" marker-end="url(#project-networks-arrow-accent)"/>

@@ -13,14 +13,20 @@ see [AI agents (MCP)](mcp.md).
 
 ## App and database networking
 
-`GET /api/vpcs` lists available network names. Set `vpc` on app, database,
-template, Compose and whole-instance restore requests. A value of `"shop"`
-joins or creates that VPC. Use `""` to isolate the workload. Names start
-with a lowercase letter and contain up to 48 lowercase letters, digits or
-hyphens. The UI sends an explicit choice. Older clients that omit the field
-retain legacy behavior. Responses identify those workloads with `vpc: null`.
+Set `vpc` on app, database, template, Compose and whole-instance restore requests:
 
-Use `PUT /api/apps/{id}/vpc` with `{"vpc":"shop"}` or `{"vpc":""}`.
+| `vpc` | Network |
+| --- | --- |
+| `"@project"` | The private network of the project. Refused (422) when the project has none |
+| `""` | Isolated |
+| `"shop"` | The named network `shop`, created on first use. `GET /api/vpcs` lists the names in use |
+| left out | The network of the project: its private one, or the server's shared one in a project from before private networks |
+
+Names start with a lowercase letter and contain up to 48 lowercase letters, digits or
+hyphens. In responses `vpc: null` is the network of the project; the project's
+`private_network` tells which of the two that is.
+
+Use `PUT /api/apps/{id}/vpc` with `{"vpc":"shop"}`, `{"vpc":""}` or `{"vpc":"@project"}`.
 For deployed apps, `vpc` stays current while `pending_vpc` holds the next
 choice. Send `{"cancel":true}` to discard it. Never-deployed apps change
 immediately.
@@ -39,8 +45,9 @@ closes it (admins and the owner, browser session only). It answers the instance,
 one, it answers `409` with the code `conflict` when an app could not tell two databases of that
 name apart (see [Names](databases.md#names)).
 
-The project `private_network` and `network_phase` fields and the
-`/api/projects/{id}/network` migration endpoint concern legacy workloads only.
+The project's `private_network` tells whether it has its own network, and `network_phase` whether
+a migration to or from it is underway. The server's owner runs one with
+`/api/projects/{id}/network`. It moves only the workloads whose `vpc` is null.
 See [networking](architecture.md#project-boundaries).
 
 ## Favorite projects
@@ -54,8 +61,9 @@ undoes it. Both answer 204. `GET /api/projects` reports it as `favorite`. Nobody
 same team. Its routes, volumes and deployments follow, and a running container is left as it
 is. The answer's `needs_redeploy` is true when the app takes values from its project
 (`${project.X}`, `${app.X}`, `${db.X}`) or is on the project's private network: both change with
-the next deployment. The API answers 409 when that project already has an app of this name, or
-while the app is being deployed.
+the next deployment. The API answers 409 when that project already has an app of this name,
+while the app is being deployed, or when an app on its project's private network would land on the
+server's shared network.
 
 ## API version
 

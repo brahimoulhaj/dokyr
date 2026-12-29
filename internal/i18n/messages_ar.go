@@ -13,9 +13,13 @@ func init() {
 		"an agent with this name already exists":                 "يوجد وكيل بهذا الاسم بالفعل",
 		"the agent operation failed; check Docker and try again": "فشلت عملية الوكيل. تحقق من Docker وحاول مرة أخرى.",
 
-		"Choose a VPC or cancel the pending change": "اختر شبكة أو ألغ التغيير المعلق",
+		"Choose a network or cancel the pending change": "اختر شبكة أو ألغ التغيير المعلق",
+		"that project is still on the server's shared network, which the apps of every team can reach; give it a private network, or first put what you move on Isolated or a named network (an app changes network when it is deployed)": "لا يزال ذلك المشروع على الشبكة المشتركة للخادم، التي تصل إليها تطبيقات جميع الفرق؛ امنحه شبكة خاصة، أو ضع أولًا ما تنقله على «معزول» أو على شبكة مسمّاة (يغيّر التطبيق شبكته عند نشره)",
+		"restart this database first: its container is from before its project had a private network": "أعد تشغيل قاعدة البيانات هذه أولًا: حاويتها أقدم من الشبكة الخاصة بالمشروع",
+		"this project has no private network": "ليس لهذا المشروع شبكة خاصة",
+		"This project has no private network: choose Isolated or a named network": "ليس لهذا المشروع شبكة خاصة: اختر «معزول» أو شبكة مسمّاة",
 
-		"the VPC %s already has a database named %s, in project %s; apps on it could not tell the two apart, so choose another name":                 "توجد بالفعل في شبكة VPC %s قاعدة بيانات باسم %s، في المشروع %s؛ لن تستطيع تطبيقاتها التمييز بينهما، فاختر اسمًا آخر",
+		"the network %s already has a database named %s, in project %s; apps on it could not tell the two apart, so choose another name": "توجد بالفعل في الشبكة %s قاعدة بيانات باسم %s، في المشروع %s؛ لن تستطيع تطبيقاتها التمييز بينهما، فاختر اسمًا آخر",
 		"a database named %s is already accessible from all projects, in project %s; apps could not tell the two apart, so rename one of them first": "توجد بالفعل قاعدة بيانات باسم %s متاحة من جميع المشاريع، في المشروع %s؛ لن تستطيع التطبيقات التمييز بينهما، فأعد تسمية إحداهما أولًا",
 		"change the name or the project of a database, not both at once":                                                                             "غيّر اسم قاعدة البيانات أو مشروعها، لا كليهما معًا",
 		"this database reference cannot be used":                                                            "لا يمكن استخدام مرجع قاعدة البيانات هذا",
@@ -27,18 +31,18 @@ func init() {
 		"turn off Accessible from all projects before running this database on Swarm":                       "أوقف خيار «متاحة من جميع المشاريع» قبل تشغيل قاعدة البيانات هذه على Swarm",
 		"a database on a worker cannot be accessible from all projects":                                     "لا يمكن إتاحة قاعدة بيانات موجودة على عقدة عاملة من جميع المشاريع",
 		"a database running on Swarm cannot be accessible from all projects; run it as a container first":   "لا يمكن إتاحة قاعدة بيانات تعمل على Swarm من جميع المشاريع؛ شغّلها كحاوية أولًا",
-		"this database is on a legacy project network; choose a VPC or Isolated for it first":               "قاعدة البيانات هذه على شبكة مشروع قديمة؛ اختر لها شبكة VPC أو «معزول» أولًا",
+		"this database is on the server's shared network; choose another network for it first": "قاعدة البيانات هذه على الشبكة المشتركة للخادم؛ اختر لها شبكة أخرى أولًا",
 		"Warning: a database accessible from all projects could not be connected to this app's network: %v": "تحذير: تعذّر توصيل قاعدة بيانات متاحة من جميع المشاريع بشبكة هذا التطبيق: %v",
 
-		"Choose a VPC or runtime": "اختر شبكة أو بيئة تشغيل",
+		"Choose a network or runtime": "اختر شبكة أو بيئة تشغيل",
 
-		"stop the database before changing its VPC or runtime": "أوقف قاعدة البيانات قبل تغيير الشبكة أو بيئة التشغيل",
+		"stop the database before changing its network or runtime": "أوقف قاعدة البيانات قبل تغيير الشبكة أو بيئة التشغيل",
 
 		"this database host does not support runtime changes": "لا يدعم هذا الخادم تغيير بيئة التشغيل",
 
-		"Choose the same VPC for the app and database": "اختر شبكة VPC نفسها للتطبيق وقاعدة البيانات",
+		"The app and the database must be on the same network": "يجب أن يكون التطبيق وقاعدة البيانات على الشبكة نفسها",
 
-		"Use a VPC name of up to 48 lowercase letters, digits or hyphens, starting with a letter": "اختر اسمًا من 48 حرفًا صغيرًا أو رقمًا أو شرطة كحد أقصى يبدأ بحرف",
+		"Use a network name of up to 48 lowercase letters, digits or hyphens, starting with a letter": "اختر اسم شبكة من 48 حرفًا صغيرًا أو رقمًا أو شرطة كحد أقصى يبدأ بحرف",
 
 		"Cannot read Swarm nodes":                                      "تعذّر جلب عُقد Swarm",
 		"Enable hybrid mode first":                                     "فعّل الوضع الهجين أولًا",
