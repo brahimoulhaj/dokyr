@@ -35,7 +35,7 @@ Choose a [private network (VPC)](docs/architecture.md#project-boundaries) per ap
 3. Invite your team from Settings → Users ([Users and roles](docs/users-and-roles.md)).
 4. Create a project, then deploy apps ([First deploy](docs/first-deploy.md)) and add
    [databases](docs/databases.md) to it.
-5. Set up the panel backup in Settings → Backup ([Backups and restore](docs/backups.md)).
+5. Set up the panel backup on the Backup page ([Backups and restore](docs/backups.md)).
 6. Optionally connect an AI agent (Claude, ChatGPT, Cursor…) to `https://<panel-domain>/mcp`
    ([AI agents](docs/mcp.md)).
 
@@ -44,7 +44,7 @@ Lost the setup link or the owner password? Use the `dokyr` host command
 
 ### Update
 
-Later versions install from the panel (Settings → Updates) or over SSH with `dokyr update`
+Later versions install from the panel (Settings → General) or over SSH with `dokyr update`
 (`--check` only reports, `--yes` skips the prompt).
 
 ### Guides

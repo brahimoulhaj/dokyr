@@ -81,7 +81,7 @@ against `internal/store/schema.sql`, a snapshot of the migrated database that
 
 Push a tag `vX.Y.Z`: the Release workflow publishes `ghcr.io/brahimoulhaj/paas:X.Y.Z` (and
 `:latest`) for amd64 and arm64 and attaches the matching `install.sh` to a GitHub release.
-Installed panels see the new tag in Settings → Updates.
+Installed panels see the new tag in Settings → General.
 
 To build an image and installer locally, see [Install on a server](install.md#install-on-a-server-custom-image).
 

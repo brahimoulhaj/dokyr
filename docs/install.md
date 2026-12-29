@@ -252,7 +252,7 @@ requires recovery before the app can resume on that server.
 
 Two ways, same mechanism:
 
-- **In the panel**: Settings → Updates shows the running version and whether a newer one
+- **In the panel**: Settings → General shows the running version and whether a newer one
   exists (**Check now**), and installs it with **Update now**. **Update automatically**
   checks every hour and installs what it finds; an update waits while a deployment runs.
 - **Over SSH**: `dokyr update` (`--check` only reports, `--yes` skips the prompt).
@@ -262,7 +262,7 @@ What happens: the new image is pulled, then a short-lived helper container
 configuration (mounts, environment, networks, ports). The panel is away for a few
 seconds; the proxy, apps and databases keep running and serving traffic. If the new panel
 does not answer its health check within 90 seconds, it is removed and the previous one
-comes back; Settings → Updates and the activity log say why.
+comes back; Settings → General and the activity log say why.
 
 The installer's `/var/lib/dokyr/compose.yaml` is rewritten to the new image, so running
 the installer again later keeps the updated version.

@@ -3,7 +3,7 @@
 Back to the [docs index](README.md).
 
 Everything the web app does goes through the panel's HTTP API under `/api`, and the same
-API is open to scripts with an API token (Settings → API tokens, sent as
+API is open to scripts with an API token (made on the API tokens page, sent as
 `Authorization: Bearer <token>`). A token carries the role of its user. Some endpoints
 answer a browser session only, because they ask for a password, a passkey or a
 passphrase: restoring the panel, handing over ownership, the host terminal.

@@ -16,7 +16,7 @@ passwords, environment values) is encrypted with it. A panel backup always carri
 
 ## Panel backup
 
-Settings → Backup (owner and admins). It needs an S3 storage connection first
+On the **Backup** page (owner and admins). It needs an S3 storage connection first
 (Settings → Storage): AWS S3, Cloudflare R2, Backblaze B2 or any S3-compatible service.
 Prefer a bucket outside the server; the built-in storage runs on the same disk as the
 panel and does not survive losing it.
@@ -44,7 +44,7 @@ manifest, packed as `age(passphrase) → gzip → tar`. Not included: Caddy's ce
 
 ### From the panel
 
-For a backup still listed in Settings → Backup, on a panel that works: open the backup's
+For a backup still listed on the Backup page, on a panel that works: open the backup's
 menu and choose **Restore…**. Only the owner sees it. Enter the passphrase and check the
 backup: the panel downloads it, verifies it and shows when it was made and by which
 version. Confirming takes a backup of the current state first (it stays in the bucket, so
@@ -67,7 +67,7 @@ never deleted.
 
 1. Install the panel if it is not there ([Install and update](install.md)), the same
    version as the backup or a newer one. No need to finish the setup link.
-2. Copy the backup file to the server (download it from Settings → Backup, or from the
+2. Copy the backup file to the server (download it from the Backup page, or from the
    bucket), then into the container:
 
    ```sh
@@ -144,6 +144,6 @@ Not there yet: a schedule, retention, and host paths. To run backups on a schedu
 
 ## What to check now and then
 
-- The last backup's time on Settings → Backup, or a notification rule for `backup.failed`.
+- The last backup's time on the Backup page, or a notification rule for `backup.failed`.
 - That the passphrase is written down somewhere that is not this server.
 - A test restore on a throw-away server: the only proof a backup works.

@@ -78,7 +78,7 @@ API key's user needs the right to create services in Dokploy to read a stack fro
 1. Take a backup of your VPS or critical databases.
 2. In Dokploy, create an API key under **Settings → Profile → API/CLI Keys**.
 3. If you use private container registries or private Git repositories, add them in Dokyr
-   (**Settings → Registries** / **Settings → Git**) before deploying.
+   (**Registry** and **Git connections** in the menu) before deploying.
 
 ## Stage 1 — Install Dokyr alongside Dokploy (zero downtime)
 
@@ -99,7 +99,7 @@ ssh -L 8080:127.0.0.1:8080 root@<your-vps-ip>
 
 Open the printed setup link at `http://127.0.0.1:8080/setup?token=…`, create the owner
 account, create a Dokyr project, and create a personal API token in
-**Settings → API tokens**.
+**API tokens** in the menu.
 
 Then, on the server, set the values the commands below use. Keep this shell open, or set
 them again in a new one. The commands need `jq`:

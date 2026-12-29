@@ -430,7 +430,7 @@ function ConnectedRepo({ form, onChange }: { form: SourceForm; onChange: (f: Sou
           repos.error ? (
             <span className="text-danger">{repos.error.message}</span>
           ) : repos.data?.length === 0 ? (
-            t.source.noRepositories
+            rich(t.source.noRepositories, { a: (c) => <Link to="/git" className="text-accent hover:underline">{c}</Link> })
           ) : undefined
         }
       />

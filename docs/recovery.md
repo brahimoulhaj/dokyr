@@ -91,4 +91,4 @@ or the `dokyr` host command was removed by accident.
 Settings → Users → remove the user: their sessions and API tokens end at once. For your
 own account, Settings → Security → **Log out other sessions**, then change the password.
 A deploy webhook URL that leaked is replaced with **New URL** in the app's Deploy on push
-panel; a leaked API token is revoked in Settings → API tokens.
+panel; a leaked API token is revoked on the API tokens page.

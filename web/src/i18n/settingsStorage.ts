@@ -1,9 +1,9 @@
-// Texts of Settings → Storage: S3-compatible connections (registry storage, later backups).
+// Texts of Settings → Storage: S3-compatible connections (backups and registry storage).
 
 export const en = {
   title: 'Storage',
   what: 'S3 connections',
-  intro: 'S3-compatible buckets (AWS S3, Cloudflare R2, MinIO, RustFS…) the panel can store data in: the built-in registry’s images, and backups later. The keys are checked by writing a small file, then stored encrypted.',
+  intro: 'S3-compatible buckets (AWS S3, Cloudflare R2, MinIO, RustFS…) the panel can store data in: backups and the built-in registry’s images. The keys are checked by writing a small file, then stored encrypted.',
   add: 'Add S3 connection',
   empty: 'No S3 connections yet.',
   emptyHint: 'Without one, the built-in registry keeps its images in a Docker volume on this server.',
@@ -29,7 +29,7 @@ export const en = {
 export const fr: typeof en = {
   title: 'Stockage',
   what: 'connexions S3',
-  intro: 'Buckets compatibles S3 (AWS S3, Cloudflare R2, MinIO, RustFS…) où le panneau peut stocker des données : les images du registre intégré, puis les sauvegardes. Les clés sont vérifiées en écrivant un petit fichier, puis stockées chiffrées.',
+  intro: 'Buckets compatibles S3 (AWS S3, Cloudflare R2, MinIO, RustFS…) où le panneau peut stocker des données : les sauvegardes et les images du registre intégré. Les clés sont vérifiées en écrivant un petit fichier, puis stockées chiffrées.',
   add: 'Ajouter une connexion S3',
   empty: 'Aucune connexion S3.',
   emptyHint: 'Sans connexion, le registre intégré garde ses images dans un volume Docker sur ce serveur.',
@@ -55,7 +55,7 @@ export const fr: typeof en = {
 export const ar: typeof en = {
   title: 'التخزين',
   what: 'اتصالات S3',
-  intro: 'حاويات متوافقة مع S3 (AWS S3 وCloudflare R2 وMinIO وRustFS…) يخزّن فيها اللوح البيانات: صور السجل المدمج، ولاحقًا النسخ الاحتياطية. تُفحص المفاتيح بكتابة ملف صغير، ثم تُخزَّن مشفّرة.',
+  intro: 'حاويات متوافقة مع S3 (AWS S3 وCloudflare R2 وMinIO وRustFS…) يخزّن فيها اللوح البيانات: النسخ الاحتياطية وصور السجل المدمج. تُفحص المفاتيح بكتابة ملف صغير، ثم تُخزَّن مشفّرة.',
   add: 'إضافة اتصال S3',
   empty: 'لا توجد اتصالات S3 بعد.',
   emptyHint: 'من دونها يحفظ السجل المدمج صوره في وحدة تخزين Docker على هذا الخادم.',
@@ -81,7 +81,7 @@ export const ar: typeof en = {
 export const es: typeof en = {
   title: 'Almacenamiento',
   what: 'conexiones S3',
-  intro: 'Buckets compatibles con S3 (AWS S3, Cloudflare R2, MinIO, RustFS…) donde el panel puede guardar datos: las imágenes del registro integrado y, más adelante, las copias de seguridad. Las claves se comprueban escribiendo un archivo pequeño y se guardan cifradas.',
+  intro: 'Buckets compatibles con S3 (AWS S3, Cloudflare R2, MinIO, RustFS…) donde el panel puede guardar datos: las copias de seguridad y las imágenes del registro integrado. Las claves se comprueban escribiendo un archivo pequeño y se guardan cifradas.',
   add: 'Añadir conexión S3',
   empty: 'Aún no hay conexiones S3.',
   emptyHint: 'Sin ninguna, el registro integrado guarda sus imágenes en un volumen Docker de este servidor.',
