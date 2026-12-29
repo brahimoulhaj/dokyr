@@ -15,6 +15,28 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.66.3',
+    date: '2026-12-29',
+    changes: {
+      en: [
+        'Deployments no longer fail with “all predefined address pools have been fully subnetted” on servers with about 30 networks or more. When Docker has no address range left, the panel picks a free one itself. Deploy the apps that failed again.',
+        'In Arabic, references like ${db.main.URL} are shown the right way round.',
+      ],
+      fr: [
+        'Les déploiements n’échouent plus avec « all predefined address pools have been fully subnetted » sur les serveurs qui ont une trentaine de réseaux ou plus. Quand Docker n’a plus de plage d’adresses, le panneau en choisit une libre lui-même. Redéployez les applications qui ont échoué.',
+        'En arabe, les références comme ${db.main.URL} s’affichent dans le bon sens.',
+      ],
+      ar: [
+        'لم تعد عمليات النشر تفشل بالخطأ \u2066“all predefined address pools have been fully subnetted”\u2069 على الخوادم التي فيها نحو 30 شبكة أو أكثر. حين لا يبقى لدى Docker نطاق عناوين، تختار اللوحة نطاقًا حرًا بنفسها. أعد نشر التطبيقات التي فشلت.',
+        'تظهر المراجع مثل \u2066${db.main.URL}\u2069 بالاتجاه الصحيح في العربية.',
+      ],
+      es: [
+        'Los despliegues ya no fallan con «all predefined address pools have been fully subnetted» en servidores con unas 30 redes o más. Cuando a Docker no le quedan rangos de direcciones, el panel elige uno libre él mismo. Vuelve a desplegar las aplicaciones que fallaron.',
+        'En árabe, las referencias como ${db.main.URL} se muestran en el sentido correcto.',
+      ],
+    },
+  },
+  {
     version: '0.66.2',
     date: '2026-12-29',
     changes: {
