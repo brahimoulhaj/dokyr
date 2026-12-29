@@ -73,7 +73,11 @@ export function MailPage() {
       return d?.enabled && (d.status !== 'ready' || (d.webmail && d.webmail_state !== 'running')) ? poll(3000)() : false
     },
   })
-  const operation = useQuery({ ...mailOperationQuery, enabled: can.mailOperations }).data
+  const operation = useQuery({
+    ...mailOperationQuery,
+    enabled: can.mailOperations,
+    refetchInterval: (q) => mailOperationQuery.refetchInterval(q) || 5000,
+  }).data
   const turningOff = can.mailOperations && operation?.running && operation.action === 'disable'
   const [installing, setInstalling] = useState(false)
   const data = server.data

@@ -20,11 +20,13 @@ type LogLine = { at: string; text: string }
 
 export const mailOperationKey = ['mail', 'operation'] as const
 
+// Asked again only while one runs: the page that starts one calls watchMailOperation, and
+// the Mail page looks for one started elsewhere.
 export const mailOperationQuery = {
   queryKey: mailOperationKey,
   queryFn: () => api<MailOperation | null>('/mail/server/operation'),
   retry: false,
-  refetchInterval: (q: { state: { data?: MailOperation | null } }) => (q.state.data?.running ? 1500 : 5000),
+  refetchInterval: (q: { state: { data?: MailOperation | null } }): number | false => (q.state.data?.running ? 1500 : false),
 }
 
 /** Shows a just-started operation's toast at once, without waiting for a poll. */
