@@ -113,7 +113,7 @@ func (d *Docker) EnsureNetwork(ctx context.Context) error {
 	if !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("inspect network %s: %w", d.network, err)
 	}
-	_, err = d.cli.NetworkCreate(ctx, d.network, client.NetworkCreateOptions{
+	_, err = d.createBridge(ctx, d.network, client.NetworkCreateOptions{
 		Driver: "bridge",
 		Labels: map[string]string{d.labelManaged(): "true"},
 	})

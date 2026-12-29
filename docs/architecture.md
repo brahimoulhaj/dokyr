@@ -246,7 +246,12 @@ only show an overlay while it has local endpoints.
   there. Private app containers on that bridge lack internet egress and cannot
   publish raw host ports. Use Caddy for inbound web requests. A public database
   gateway also joins the infrastructure network to publish its TLS port.
-- Docker needs an available subnet per VPC and per isolated workload. Check daemon address pools if provisioning fails.
+- Every VPC and isolated workload takes a subnet of the Docker daemon, whose default ranges
+  hold about 30 networks. Once they are used up, Dokyr takes a free `/24` of `10.212.0.0/14`
+  for a new network, and skips the ones another Docker network or a route of the server uses.
+  To choose the ranges yourself, set
+  [`default-address-pools`](https://docs.docker.com/reference/cli/dockerd/#daemon-configuration-file)
+  in the daemon's configuration: they go first. Swarm overlays use the Swarm's own ranges.
 
 Private networks do not change user permissions, provide dedicated hosts or
 isolate privileged operators. See [Security](security.md) and [Users and roles](users-and-roles.md).

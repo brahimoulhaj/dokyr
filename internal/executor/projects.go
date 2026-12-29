@@ -85,11 +85,15 @@ func (d *Docker) ensureProject(ctx context.Context, key string, overlay bool) (p
 					opts.Options = map[string]string{"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
 				}
 			}
-			res, err := d.cli.NetworkCreate(ready, name, opts)
-			if err != nil {
+			if overlay { // its addresses come from the ranges of the Swarm
+				res, err := d.cli.NetworkCreate(ready, name, opts)
+				if err != nil {
+					return projectNet{}, err
+				}
+				created = res.ID
+			} else if created, err = d.createBridge(ready, name, opts); err != nil {
 				return projectNet{}, err
 			}
-			created = res.ID
 			continue
 		}
 		select {
