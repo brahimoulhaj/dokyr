@@ -40,7 +40,7 @@ export function LanguagePicker() {
           <Primitive.Popup className="flex w-56 max-w-(--available-width) origin-(--transform-origin) flex-col border border-line-strong bg-surface text-fg shadow-lg shadow-black/30 transition-[opacity,scale] duration-100 outline-none data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
             <Primitive.Input
               placeholder={t.shell.searchLanguages}
-              className="h-9 w-full shrink-0 border-b border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:outline-none"
+              className="h-9 w-full shrink-0 border-b border-line bg-bg px-3 text-sm text-fg placeholder:text-muted focus:outline-none"
             />
             <Primitive.Empty className="px-3 py-2 text-xs text-muted empty:hidden">{t.shell.noLanguage}</Primitive.Empty>
             <Primitive.List className="py-1 data-[empty]:hidden">

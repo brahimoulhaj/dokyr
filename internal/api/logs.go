@@ -48,7 +48,7 @@ func (s *Server) handleAppLogStream(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.Tail = n
 	}
-	if last, err := time.Parse(time.RFC3339Nano, r.Header.Get("Last-Event-ID")); err == nil {
+	if last, err := time.Parse(time.RFC3339Nano, resumeAfter(r)); err == nil {
 		opts.Since, opts.Tail = last.Add(time.Nanosecond), 0
 	}
 	// ?process=NAME reads one of the app's extra processes instead of the main container.
@@ -136,7 +136,7 @@ func (s *Server) handleDeploymentLogStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var offset int64
-	if n, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64); err == nil && n > 0 {
+	if n, err := strconv.ParseInt(resumeAfter(r), 10, 64); err == nil && n > 0 {
 		offset = n
 	}
 	path := s.deployer.LogPath(dep)

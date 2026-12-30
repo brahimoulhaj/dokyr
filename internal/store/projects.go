@@ -132,7 +132,7 @@ func (s *Store) NetworkMigrationActive(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, projectSelect+` WHERE (? = '' OR p.org_id = ?) ORDER BY p.name COLLATE NOCASE`, inOrg(ctx)...)
+	rows, err := s.db.QueryContext(ctx, projectSelect+` WHERE `+projectScope+` ORDER BY p.name COLLATE NOCASE`, inScope(ctx)...)
 	if err != nil {
 		return nil, err
 	}

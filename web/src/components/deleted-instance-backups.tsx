@@ -28,7 +28,8 @@ export function DeletedInstanceBackups() {
   const t = all.databases, tc = all.common
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const list = useQuery(orphanBackupsQuery)
+  // Of databases that are gone: whose project it was is not known for sure.
+  const list = useQuery({ ...orphanBackupsQuery, enabled: !can.limited })
   const storage = useQuery(s3ConnectionsQuery)
   const projects = useQuery(projectsQuery)
   const instances = useQuery(databasesQuery)
@@ -73,10 +74,10 @@ export function DeletedInstanceBackups() {
           {b.error && <p className="text-xs text-danger">{b.error}</p>}
           {remove.error && remove.variables === b.id && <p className="text-xs text-danger">{remove.error.message}</p>}
         </div>
-        <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${b.id}`} items={[
+        {can.write && <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${b.id}`} items={[
           { label: b.scope === 'instance' ? t.restoreInstance : t.restoreBackup, disabled: !b.ready || b.status !== 'succeeded', onSelect: () => { restore.reset(); setName(''); setTarget(''); setProject(''); network.reset(); setRestoring(b) } },
           ...(can.remove ? [{ label: remove.isPending && remove.variables === b.id ? tc.working : t.deleteBackup, danger: true, disabled: remove.isPending, onSelect: () => setDeleting(b.id) }] : []),
-        ]} />
+        ]} />}
       </li>)}</ul>
     </Panel>
     <ConfirmModal open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }} title={t.deleteBackupTitle} message={t.deleteBackupMessage} confirm={t.confirmDeleteBackup} onConfirm={() => { if (deleting) remove.mutate(deleting) }} />

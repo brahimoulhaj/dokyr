@@ -1,9 +1,12 @@
+import { toast } from '@yusufceng1z/ding-react'
 import { Fragment, useSyncExternalStore, type ReactNode } from 'react'
-import { messages, type Messages } from '../i18n'
+import { loadMessages, type Messages } from '../i18n'
+import { load } from './load'
 
 // The interface language. Like the theme, the choice lives in localStorage and is applied
 // to <html> (lang and dir) before the first render; components read their text with
-// useT(), code outside components with tr().
+// useT(), code outside components with tr(). Only the language in use is downloaded.
+// Neither may be called before the first download, which main.tsx waits for.
 
 export type Lang = 'en' | 'fr' | 'ar' | 'es'
 
@@ -47,8 +50,31 @@ let current = initial()
 apply(current)
 const listeners = new Set<() => void>()
 
-export function setLang(lang: Lang) {
-  if (!byCode(lang) || lang === current) return
+const loaded: Partial<Record<Lang, Messages>> = {}
+let wantedLang = current
+
+async function fetchTexts(lang: Lang) {
+  loaded[lang] ??= await load(() => loadMessages(lang))
+}
+
+/** Downloads the texts of the saved language, before the first render. */
+export async function startLang(): Promise<void> {
+  while (!loaded[current]) {
+    await fetchTexts(current).catch(() => new Promise((again) => setTimeout(again, 2_000)))
+  }
+}
+
+/** Switches the language once its texts are here; without them nothing changes. */
+export async function setLang(lang: Lang): Promise<void> {
+  if (!byCode(lang)) return
+  wantedLang = lang
+  try {
+    await fetchTexts(lang)
+  } catch (e) {
+    toast.error((e as Error).message)
+    return
+  }
+  if (lang !== wantedLang || lang === current) return // another choice came after this one
   current = lang
   apply(lang)
   try {
@@ -70,12 +96,12 @@ export function useLang(): Lang {
 
 /** The texts in the current language. The component re-renders when the language changes. */
 export function useT(): Messages {
-  return messages[useLang()]
+  return loaded[useLang()]!
 }
 
 /** The texts in the current language, for code that is not a component. */
 export function tr(): Messages {
-  return messages[current]
+  return loaded[current]!
 }
 
 /** The current language as a BCP 47 tag, for Intl formatters. */

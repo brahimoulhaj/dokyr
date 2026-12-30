@@ -3,10 +3,11 @@ import { lazy, Suspense, useState } from 'react'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { locale, useT } from '../lib/i18n'
+import { load } from '../lib/load'
 import type { MetricSeries } from './metric-chart'
-import { cx, Empty, HelpTip, Panel, QueryState } from './ui'
+import { cx, Empty, HelpTip, Panel, QueryState, RadioGroup } from './ui'
 
-const MetricChart = lazy(() => import('./metric-chart'))
+const MetricChart = lazy(() => load(() => import('./metric-chart')))
 const ranges = ['1h', '6h', '24h', '7d', '30d'] as const
 type Range = (typeof ranges)[number]
 
@@ -35,10 +36,10 @@ export function ResourceMetrics({ kind, id = 'host' }: { kind: 'apps' | 'databas
   const title = host ? t.hostTitle : t.title
   return <Panel
     title={<span className="inline-flex items-center gap-2">{title}<HelpTip label={title}>{host ? t.hostHelp : t.help}</HelpTip></span>}
-    actions={<div role="radiogroup" aria-label={t.range} className="flex border border-line">
+    actions={<RadioGroup label={t.range} className="flex border border-line">
       {ranges.map((r) => <button key={r} type="button" role="radio" aria-checked={range === r} title={t.ranges[r]} onClick={() => setRange(r)}
         className={cx('px-2.5 py-1 text-xs', range === r ? 'bg-raised text-fg' : 'text-muted hover:text-fg')}>{r}</button>)}
-    </div>}>
+    </RadioGroup>}>
     <QueryState loading={q.isPending} error={q.error} what={title} />
     {data && (data.points.length === 0 ? <Empty title={host ? t.hostEmpty : t.empty} /> :
       <Suspense fallback={<div className="h-96" />}>

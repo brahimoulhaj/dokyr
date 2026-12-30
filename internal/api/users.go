@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"panel/internal/account"
@@ -13,9 +14,13 @@ import (
 )
 
 type inviteJSON struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
+	// AllProjects is false when they will see only ProjectIDs.
+	AllProjects bool     `json:"all_projects"`
+	ProjectIDs  []string `json:"project_ids"`
+
 	ExpiresAt time.Time `json:"expires_at"`
 	CreatedAt time.Time `json:"created_at"`
 	Expired   bool      `json:"expired"`
@@ -28,7 +33,7 @@ type inviteJSON struct {
 }
 
 func toInviteJSON(i store.Invite) inviteJSON {
-	return inviteJSON{ID: i.ID, Email: i.Email, Role: i.Role, ExpiresAt: i.ExpiresAt, CreatedAt: i.CreatedAt, Expired: !time.Now().Before(i.ExpiresAt)}
+	return inviteJSON{ID: i.ID, Email: i.Email, Role: i.Role, AllProjects: i.Access.All, ProjectIDs: nonNil(i.Access.IDs), ExpiresAt: i.ExpiresAt, CreatedAt: i.CreatedAt, Expired: !time.Now().Before(i.ExpiresAt)}
 }
 
 // userError answers the account package's rule violations; false when err is nil.
@@ -36,13 +41,14 @@ func (s *Server) userError(w http.ResponseWriter, what string, err error) bool {
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, account.ErrInvalidEmail), errors.Is(err, account.ErrWeakPassword), errors.Is(err, account.ErrInvalidRole):
+	case errors.Is(err, account.ErrInvalidEmail), errors.Is(err, account.ErrWeakPassword), errors.Is(err, account.ErrInvalidRole),
+		errors.Is(err, account.ErrNoProjects), errors.Is(err, account.ErrProjectsRole):
 		invalid(w, err.Error())
 	case errors.Is(err, account.ErrEmailTaken):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, account.ErrAlreadyOwner):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
-	case errors.Is(err, account.ErrOwnerProtected):
+	case errors.Is(err, account.ErrOwnerProtected), errors.Is(err, account.ErrNotOriginalOwner), errors.Is(err, account.ErrOwnAccount):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, account.ErrBadInvite):
 		writeError(w, http.StatusForbidden, "bad_invite", err.Error())
@@ -65,23 +71,82 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// projectsInput is the choice of projects of a member or an invite. all_projects wins over
+// project_ids; project_ids alone means only those.
+type projectsInput struct {
+	AllProjects *bool     `json:"all_projects"`
+	ProjectIDs  *[]string `json:"project_ids"`
+}
+
+// access is that choice; nil when the request makes none.
+func (in projectsInput) access() *store.ProjectAccess {
+	if in.AllProjects == nil && in.ProjectIDs == nil {
+		return nil
+	}
+	if in.AllProjects != nil && *in.AllProjects {
+		return &store.ProjectAccess{All: true}
+	}
+	out := &store.ProjectAccess{}
+	if in.ProjectIDs != nil {
+		out.IDs = *in.ProjectIDs
+	}
+	return out
+}
+
+// validProjects answers 422 and reports false when the choice names a project the team does
+// not have. (project_ids is not in bodyKinds: an import has a field of that name too.)
+func (s *Server) validProjects(w http.ResponseWriter, r *http.Request, access *store.ProjectAccess) bool {
+	if access == nil {
+		return true
+	}
+	for _, id := range access.IDs {
+		if err := s.store.InOrg(r.Context(), store.KindProject, id); errors.Is(err, store.ErrNotFound) {
+			invalid(w, "one of these projects does not exist")
+			return false
+		} else if err != nil {
+			s.internal(w, "check projects", err)
+			return false
+		}
+	}
+	return true
+}
+
+// accessDetail says in the activity log what a member may see.
+func accessDetail(role string, all bool, ids []string) string {
+	if all {
+		return role
+	}
+	return role + ", projects: " + strconv.Itoa(len(ids))
+}
+
+// handleUpdateUser changes a member's role, the projects they see, or both. Making someone
+// an owner is a separate request, which asks for a confirmation (handleMakeOwner).
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Role string `json:"role"`
+		Role *string `json:"role"`
+		projectsInput
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	u, err := s.accounts.SetRole(r.Context(), r.PathValue("id"), in.Role)
+	change := account.MemberChange{Role: in.Role, Access: in.access()}
+	if change.Role == nil && change.Access == nil {
+		invalid(w, "choose a role or projects")
+		return
+	}
+	if !s.validProjects(w, r, change.Access) {
+		return
+	}
+	u, err := s.accounts.UpdateMember(r.Context(), userFrom(r.Context()).ID, r.PathValue("id"), change)
 	if s.userError(w, "update user", err) {
 		return
 	}
-	s.audit(r, "user.role", "user", u.ID, u.Email, u.Role)
+	s.audit(r, "user.role", "user", u.ID, u.Email, accessDetail(u.Role, u.AllProjects, u.ProjectIDs))
 	writeJSON(w, http.StatusOK, toUserJSON(u))
 }
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
-	u, err := s.accounts.RemoveUser(r.Context(), r.PathValue("id"))
+	u, err := s.accounts.RemoveUser(r.Context(), userFrom(r.Context()).ID, r.PathValue("id"))
 	if s.userError(w, "delete user", err) {
 		return
 	}
@@ -123,6 +188,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 		Send  bool   `json:"send"`
+		projectsInput
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -147,11 +213,18 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		}
 		origin = o
 	}
-	inv, token, err := s.accounts.Invite(r.Context(), userFrom(r.Context()).ID, in.Email, in.Role)
+	access := store.ProjectAccess{All: true}
+	if a := in.access(); a != nil {
+		if !s.validProjects(w, r, a) {
+			return
+		}
+		access = *a
+	}
+	inv, token, err := s.accounts.Invite(r.Context(), userFrom(r.Context()).ID, in.Email, in.Role, access)
 	if s.userError(w, "create invite", err) {
 		return
 	}
-	s.audit(r, "user.invite", "user", inv.ID, inv.Email, inv.Role)
+	s.audit(r, "user.invite", "user", inv.ID, inv.Email, accessDetail(inv.Role, inv.Access.All, inv.Access.IDs))
 	out := toInviteJSON(inv)
 	out.Token = token
 	if in.Send {
@@ -171,22 +244,44 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
-// handleTransferOwnership makes another member the owner and the caller an admin. It asks
-// for the caller's password again, or a passkey confirmation made just before: the panel
-// changes hands, and a session left open must not be enough for that.
-func (s *Server) handleTransferOwnership(w http.ResponseWriter, r *http.Request) {
+// confirmedByUser answers false, having written the response, unless the request carries the
+// caller's password again, or a passkey confirmation made just before: a session left open
+// must not be enough to give the panel to someone.
+func (s *Server) confirmedByUser(w http.ResponseWriter, r *http.Request) bool {
 	var in struct {
 		Password string `json:"password"`
 	}
 	if !readJSON(w, r, &in) {
+		return false
+	}
+	if in.Password != "" {
+		return s.confirmLoginPassword(w, r, in.Password)
+	}
+	if !s.confirmed.take(sessionHash(r)) {
+		writeError(w, http.StatusUnauthorized, "confirm_required", "confirm with your password or a passkey")
+		return false
+	}
+	return true
+}
+
+// handleMakeOwner makes another member an owner too. The caller stays one, and the
+// original owner stays out of the new one's reach.
+func (s *Server) handleMakeOwner(w http.ResponseWriter, r *http.Request) {
+	if !s.confirmedByUser(w, r) {
 		return
 	}
-	if in.Password == "" {
-		if !s.confirmed.take(sessionHash(r)) {
-			writeError(w, http.StatusUnauthorized, "confirm_required", "confirm with your password or a passkey")
-			return
-		}
-	} else if !s.confirmLoginPassword(w, r, in.Password) {
+	u, err := s.accounts.MakeOwner(r.Context(), r.PathValue("id"))
+	if s.userError(w, "make owner", err) {
+		return
+	}
+	s.audit(r, "user.make_owner", "user", u.ID, u.Email, "")
+	writeJSON(w, http.StatusOK, toUserJSON(u))
+}
+
+// handleTransferOwnership hands the panel over: another member becomes the original owner
+// and the caller, who is it now, an admin.
+func (s *Server) handleTransferOwnership(w http.ResponseWriter, r *http.Request) {
+	if !s.confirmedByUser(w, r) {
 		return
 	}
 	me := userFrom(r.Context())

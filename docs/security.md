@@ -10,12 +10,18 @@ privately to the maintainers rather than in a public issue.
 
 - **The panel is root on the server.** It holds the Docker socket; whoever controls the
   panel controls the host. Everything below is about who gets to control the panel.
-- **Three roles** ([Users and roles](users-and-roles.md)). The owner and admins may reach
+- **Four roles** ([Users and roles](users-and-roles.md)). Owners and admins may reach
   the host on purpose (host terminal, cron jobs, host paths in apps). A **maintainer must
   not** be able to: a way from maintainer to the host, to the panel's secrets or to another
-  user's session is a vulnerability.
+  user's session is a vulnerability. So is a way for a **viewer** to change something or read
+  a secret the panel holds, and a way for a member limited to some projects to read or change
+  what is in the others.
+- **The original owner is protected by the panel's rules only.** Other owners cannot change or
+  remove that account in the panel, but they are root on the server like every owner and admin.
 - **Inside an app there is no sandbox between roles.** A maintainer can open an app's
-  terminal and read its variables. Projects do not separate users either.
+  terminal and read its variables. Limiting a member to some projects separates what they
+  reach through the panel. It does not separate the containers: apps on a shared network
+  still reach each other, and a maintainer runs code in theirs.
 - **App containers are not trusted.** An app may be compromised from the internet; it
   shares a Docker network with the proxy and the panel. See [private networks](architecture.md#project-boundaries) for shared legacy projects, published ports and trusted gateways.
 
@@ -25,7 +31,9 @@ privately to the maintainers rather than in a public issue.
 
 - Every API route needs a session or an API token; role checks are on the server. Host
   terminal, cron jobs, panel settings, panel backup, registry and storage settings,
-  notification channels and updates are admin-only; users and invites are owner-only.
+  notification channels and updates are admin-only; users and invites are owner-only. What a
+  viewer and a member limited to some projects may call is a list in `internal/api/access.go`:
+  a route missing from it is refused to them, and a test fails when a new one is not decided.
 - App containers get no privileged mode, no host network, no added capabilities and no
   published ports; `NET_RAW` is dropped. Compose import keeps only image, ports,
   environment, volumes, command and limits.
@@ -144,7 +152,8 @@ Ordered by how much they matter.
   and SSH. Published database ports are open to the addresses you allow.
 - **Give the panel a domain**, so sign-in runs over HTTPS, and do not host apps on
   subdomains of the panel's own hostname (see 7 above).
-- **Hand out roles sparingly.** Admins are root. Give maintainers no app with the Docker
+- **Hand out roles sparingly.** Owners and admins are root. Prefer a viewer for someone who
+  only looks, and only the projects they need for the others. Give maintainers no app with the Docker
   socket or a sensitive host path mounted.
 - **One panel per server, and nothing else on its Docker.** Volumes are named host-wide:
   a maintainer can mount a volume of another stack running on the same Docker daemon.

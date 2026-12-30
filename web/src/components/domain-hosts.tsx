@@ -13,6 +13,7 @@ import { fold, SearchBox } from './list-controls'
 import { HostSection, RouteForm } from './routing'
 import { Sheet } from './sheet'
 import { Button, cx, Empty, Panel, QueryState } from './ui'
+import { useCan } from '../lib/roles'
 
 const columns = 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_10rem]'
 
@@ -28,6 +29,7 @@ export function DomainHosts({ domain, names, labels, routes, loading }: {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('all')
   const [draft, setDraft] = useState<{ route?: Route; hostname?: string } | null>(null)
+  const can = useCan()
   const known = routesByHost(routes)
   const byHost = new Map(known.map(h => [h.hostname, h.routes]))
   const q = fold(query.trim())
@@ -45,14 +47,14 @@ export function DomainHosts({ domain, names, labels, routes, loading }: {
           <button key={id} type="button" className={cx('h-8 px-2 text-xs sm:px-3', kind === id ? 'bg-raised font-semibold text-fg' : 'text-muted hover:text-fg')}
             aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}
       </div>
-      <Button className="ms-auto shrink-0 px-2! sm:px-4!" onClick={() => setDraft({ hostname: domain })}><Plus weight="bold" aria-hidden />{tr.connectApp}</Button>
+      {can.write && <Button className="ms-auto shrink-0 px-2! sm:px-4!" onClick={() => setDraft({ hostname: domain })}><Plus weight="bold" aria-hidden />{tr.connectApp}</Button>}
     </div>
     {loading && <QueryState loading error={null} what={tr.what} />}
     {!loading && <Panel>
       {!shown.length ? <Empty title={names.length ? tr.noHosts : tr.none}>
         {names.length ? <Button variant="ghost" onClick={() => { setKind('all'); setQuery('') }}>{tr.allHosts}</Button> : tr.noneHint}
       </Empty> : <>
-        <div aria-hidden className={cx('hidden gap-4 border-b border-line bg-bg/50 py-3 ps-4 pe-14 font-pixel text-xs text-muted uppercase md:grid', columns)}>
+        <div aria-hidden className={cx('hidden gap-4 border-b border-line bg-bg/50 py-3 ps-4 pe-14 text-xs font-medium text-muted md:grid', columns)}>
           <span className="ps-7">{tr.host}</span><span>{tr.destination}</span><span>DNS</span>
         </div>
         <ul className="divide-y divide-line">

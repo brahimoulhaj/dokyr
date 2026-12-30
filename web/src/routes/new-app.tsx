@@ -122,7 +122,7 @@ function NewApp({ projectId, onDone }: { projectId: string; onDone: () => void }
             <HelpTip label={t.app.environment}>{t.app.environmentFormat}</HelpTip>
           </div>
           <textarea id="new-app-env" dir="ltr" spellCheck={false} value={envText} onChange={(e) => { setEnvText(e.target.value); setEnvError('') }}
-            className="min-h-28 w-full resize-y border border-line bg-bg p-3 font-mono text-xs text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+            className="min-h-28 w-full resize-y border border-line bg-bg p-3 font-mono text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
             placeholder={'APP_ENV=production\nDATABASE_URL=${db.main.URL}'} />
           {envError && <ErrorNote>{envError}</ErrorNote>}
         </div>

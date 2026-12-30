@@ -75,6 +75,13 @@ English in the code and translated where they are shown, from the catalogs in
 `internal/i18n/messages_*.go`. A new message needs an entry in each: `go test ./internal/i18n`
 lists the ones that are missing.
 
+The web app downloads in parts: each page when it is opened, and only the language in use. A
+new page goes in `web/src/router.tsx` through `page(() => import(…), 'Name')`; code shared
+with other pages belongs in `lib/` or `components/`, since importing it from `routes/` pulls
+that whole page into their download. A new file in `web/src/i18n/` is found by itself, but its
+name goes in the `Files` type of `i18n/index.ts`. Load other parts with `load()` from
+`lib/load.ts`, which reloads the tab when an update has replaced the files it knows.
+
 Typed queries: stores move to [sqlc](https://sqlc.dev) one at a time. A query goes in
 `internal/store/queries/*.sql`; `make sqlc` generates its Go in `internal/store/sqlcgen`
 against `internal/store/schema.sql`, a snapshot of the migrated database that

@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { lazy, Suspense, useState } from 'react'
 import { ResourceMetrics } from '../components/resource-metrics'
-import { Badge, Button, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
+import { Badge, Button, ConfirmButton, cx, ErrorNote, Field, PageHeader, Panel, QueryState, RadioGroup } from '../components/ui'
+import { useT } from '../lib/i18n'
+import { load } from '../lib/load'
+import { TabNav } from '../components/tabs'
 import {
   agentEngineLabel,
   agentOperationsQuery,
@@ -15,12 +18,12 @@ import {
 import { api } from '../lib/api'
 import { useCan } from '../lib/roles'
 import { withToast } from '../lib/toasts'
+import { agentTabs, type AgentTab } from '../lib/tabs'
 import { AgentStatus, activeChannels } from './agents'
+import { Editable } from '../components/editable'
 
-const ContainerTerminal = lazy(() => import('../components/container-terminal'))
+const ContainerTerminal = lazy(() => load(() => import('../components/container-terminal')))
 
-export const agentTabs = ['overview', 'usage', 'config', 'logs', 'metrics', 'terminal', 'settings'] as const
-export type AgentTab = (typeof agentTabs)[number]
 
 const tabLabels: Record<AgentTab, string> = {
   overview: 'Overview',
@@ -33,9 +36,12 @@ const tabLabels: Record<AgentTab, string> = {
 }
 
 export function AgentPage() {
+  const t = useT()
   const can = useCan()
   const { agentId } = useParams({ from: '/app/agents/$agentId' })
-  const { tab = 'overview' } = useSearch({ from: '/app/agents/$agentId' })
+  const search = useSearch({ from: '/app/agents/$agentId' })
+  const tabs = agentTabs.filter((key) => key !== 'terminal' || can.share)
+  const tab = tabs.find((key) => key === search.tab) ?? 'overview'
   const agent = useQuery(agentQuery(agentId))
   const ops = useQuery(agentOperationsQuery)
   const qc = useQueryClient()
@@ -63,10 +69,11 @@ export function AgentPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={a && `${tabLabels[tab]} · ${a.name}`}
         title={<>{a?.name ?? 'AI Agent'}{a && <AgentStatus value={shown} />}</>}
-        crumbs={<Link to="/agents" className="hover:text-fg">AI Agents</Link>}
+        crumbs={<Link to="/agents" className="hover:text-fg">{t.shell.aiAgents}</Link>}
         subtitle={a && `${agentEngineLabel(a.engine)} ${a.version} · Isolated workspace`}
-        actions={a && (
+        actions={a && can.share && (
           <div className="flex items-center gap-2">
             <Button variant="ghost" disabled={busy || ready} onClick={() => action.mutate('start')}>Start</Button>
             <ConfirmButton
@@ -101,8 +108,8 @@ export function AgentPage() {
 
       {a && (
         <>
-          <nav aria-label="Agent sections" className="flex gap-4 overflow-x-auto border-b border-line">
-            {agentTabs.map((key) => (
+          <TabNav label="Agent sections" current={tab} className="gap-4">
+            {tabs.map((key) => (
               <Link
                 key={key}
                 to="/agents/$agentId"
@@ -117,14 +124,14 @@ export function AgentPage() {
                 {tabLabels[key]}
               </Link>
             ))}
-          </nav>
+          </TabNav>
 
           {tab === 'overview' && <AgentOverview a={a} />}
           {tab === 'usage' && <AgentUsageView a={a} />}
-          {tab === 'config' && <AgentConfigForm key={a.updated_at} a={a} busy={busy} />}
+          {tab === 'config' && <Editable><AgentConfigForm key={a.updated_at} a={a} busy={busy} /></Editable>}
           {tab === 'logs' && <AgentLogs id={a.id} />}
           {tab === 'metrics' && <ResourceMetrics kind="agents" id={a.id} />}
-          <div className={tab === 'terminal' ? undefined : 'hidden'}>
+          {can.share && <div className={tab === 'terminal' ? undefined : 'hidden'}>
             <Suspense fallback={<div className="p-4 text-xs text-muted">Loading terminal…</div>}>
               <ContainerTerminal
                 targetId={a.id}
@@ -134,7 +141,7 @@ export function AgentPage() {
                 visible={tab === 'terminal'}
               />
             </Suspense>
-          </div>
+          </div>}
           {tab === 'settings' && (
             <div className="space-y-5">
               <Panel title="Persistent workspace">
@@ -514,7 +521,7 @@ function AgentUsageView({ a }: { a: AgentInstance }) {
       <Panel
         title="LLM Usage &amp; Spend Guardrail"
         actions={
-          <div role="radiogroup" aria-label="Usage range" className="flex border border-line">
+          <RadioGroup label="Usage range" className="flex border border-line">
             {(['24h', '7d', '30d'] as const).map((r) => (
               <button
                 key={r}
@@ -527,7 +534,7 @@ function AgentUsageView({ a }: { a: AgentInstance }) {
                 {r}
               </button>
             ))}
-          </div>
+          </RadioGroup>
         }
       >
         <div className="space-y-5 p-4">

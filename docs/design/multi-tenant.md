@@ -19,7 +19,7 @@ bringing their own servers.
 
 | Today (one company) | Phase 1 |
 |---|---|
-| One owner, roles for one team | **Platform admins** (us) above **organisations** (customers); owner/admin/maintainer become roles inside an organisation |
+| One owner, roles for one team | **Platform admins** (us) above **organisations** (customers); owner/admin/maintainer/viewer become roles inside an organisation |
 | Everything global | Projects, apps, databases, routes, registries, Git connections, storage, notifications, tokens: each belongs to one organisation |
 | Every container on one bridge network, with the proxy and the panel | One network per organisation; the proxy joins each; the panel and other organisations unreachable |
 | Containers run with runc | Customer containers run under **gVisor** (`runsc`): a kernel of their own in user space |
@@ -35,7 +35,7 @@ bringing their own servers.
 ```
 platform_admins ── super admins: see and manage everything, run the server
 organizations   ── one customer: name, slug, plan, status, created_by
-org_members     ── (org, user, role): owner | admin | maintainer
+org_members     ── (org, user, role): owner | admin | maintainer | viewer, the original owner, all projects or some (member_projects)
 users           ── a person; may belong to several organisations
 ```
 

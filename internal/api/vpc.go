@@ -34,6 +34,9 @@ func sharedNetwork(w http.ResponseWriter) {
 // would join the server's shared network. Leaving the field out keeps meaning whichever of
 // the two the project has.
 func (s *Server) placeIn(w http.ResponseWriter, r *http.Request, project string, vpc **string) bool {
+	if !s.mayJoin(w, r, *vpc) {
+		return false
+	}
 	if *vpc == nil || **vpc != store.ProjectVPC {
 		return true
 	}
@@ -62,7 +65,7 @@ func (s *Server) handleAppVPC(w http.ResponseWriter, r *http.Request) {
 		VPC    *string `json:"vpc"`
 		Cancel bool    `json:"cancel"`
 	}
-	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) || !s.mayJoin(w, r, in.VPC) {
 		return
 	}
 	if (in.VPC == nil) != in.Cancel {
@@ -104,7 +107,7 @@ func (s *Server) handleDBPlacement(w http.ResponseWriter, r *http.Request) {
 		VPC   *string `json:"vpc"`
 		Swarm *bool   `json:"swarm_service"`
 	}
-	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) {
+	if !readJSON(w, r, &in) || !validVPC(w, in.VPC) || !s.mayJoin(w, r, in.VPC) {
 		return
 	}
 	if in.Swarm == nil && in.VPC == nil {

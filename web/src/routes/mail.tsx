@@ -6,29 +6,15 @@ import { ConfirmModal } from '../components/confirm-dialog'
 import { Failure } from '../components/failure'
 import { MailOperationLog, mailOperationQuery, watchMailOperation } from '../components/mail-operation'
 import { Sheet, SheetActions } from '../components/sheet'
-import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
-import { api, type Cause } from '../lib/api'
+import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState, RadioGroup } from '../components/ui'
+import { TabNav } from '../components/tabs'
+import { api } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
+import { mailTabs, type MailTab, domainViews, type DomainView } from '../lib/tabs'
+import { mailServerQuery, type MailRelay, type MailServer } from '../lib/mail'
 
-export type MailServer = {
-  enabled: boolean
-  status: '' | 'installing' | 'ready' | 'failed'
-  state: string
-  hostname: string
-  suggested_hostname?: string
-  last_error?: string
-  cause?: Cause
-  ports: number[]
-  internal_host: string
-  webmail: boolean
-  webmail_url?: string
-  webmail_state?: string
-  relay?: MailRelay
-  hourly_limit: number
-}
-type MailRelay = { host: string; port: number; tls: boolean; username?: string; has_password: boolean }
 type MailDomain = { dns_warning?: string; id: string; name: string; accounts: number; forwards: number; forward_only: boolean; pending: boolean; catch_all: string; created_at: string; verified_at?: string }
 type MailRecord = {
   name: string
@@ -54,13 +40,8 @@ type MailAccount = {
 }
 type MailForward = { id: string; domain_id: string; local_part: string; address: string; to: string[] }
 
-export const mailTabs = ['domains', 'queue', 'server'] as const
-export type MailTab = (typeof mailTabs)[number]
-export const domainViews = ['mailboxes', 'forwards', 'dns', 'settings'] as const
-export type DomainView = (typeof domainViews)[number]
 type MailSearch = { tab?: MailTab; domain?: string; view?: DomainView }
 
-export const mailServerQuery = { queryKey: ['mail', 'server'] as const, queryFn: () => api<MailServer>('/mail/server') }
 const domainsKey = ['mail', 'domains'] as const
 
 export function MailPage() {
@@ -90,6 +71,7 @@ export function MailPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={tab === 'domains' ? tm.title : `${tabLabel[tab]} · ${tm.title}`}
         title={tm.title}
         subtitle={tm.intro}
         actions={data?.enabled && data.status === 'ready' && data.webmail && data.webmail_url && (
@@ -149,7 +131,7 @@ function TabBar<T extends string>(props: { label: string; items: { name: T; labe
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as MailSearch
   return (
-    <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={props.label}>
+    <TabNav label={props.label} current={props.current}>
       {props.items.map((it) => (
         <button
           key={it.name}
@@ -161,7 +143,7 @@ function TabBar<T extends string>(props: { label: string; items: { name: T; labe
           {it.label}
         </button>
       ))}
-    </nav>
+    </TabNav>
   )
 }
 
@@ -383,14 +365,14 @@ function RelayForm({ relay, onDone }: { relay?: MailRelay; onDone: () => void })
   return (
     <form onSubmit={submit} className="space-y-4 p-4">
       <p className="text-xs text-muted">{tm.relayHint}</p>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tm.relayProvider}>
+      <RadioGroup className="flex flex-wrap gap-2" label={tm.relayProvider}>
         {relayProviders.map((p) => (
           <Button key={p.id} type="button" variant={provider === p.id ? 'primary' : 'ghost'} className="h-8 px-3 text-xs"
             role="radio" aria-checked={provider === p.id} onClick={() => pick(p.id)}>
             {p.label || tm.relayOther}
           </Button>
         ))}
-      </div>
+      </RadioGroup>
       <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
         <Field name="relay-host" label={tm.relayHost} dir="ltr" required value={host} onChange={(e) => setHost(e.target.value)}
           autoComplete="off" spellCheck={false} placeholder="smtp.example.com" />
@@ -852,7 +834,7 @@ function RecordRow({ record: r }: { record: MailRecord }) {
     <tr className="align-top">
       <td className="px-4 py-2 whitespace-nowrap">
         <code>{r.type}</code>
-        <span className="block text-[11px] text-muted">{r.required ? tm.required : tm.optional}</span>
+        <span className="block text-xs text-muted">{r.required ? tm.required : tm.optional}</span>
       </td>
       <td className="px-4 py-2"><code dir="ltr" className="break-all">{r.name}</code></td>
       <td className="max-w-md px-4 py-2">

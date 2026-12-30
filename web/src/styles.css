@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /* Theme tokens. The whole look is defined here: zero radius, 1px borders, a monospace
-   body, a pixel font for headings and badges only, and one accent on a dark base. */
+   body, a pixel font for the logo and page titles only, and one accent on a dark base. */
 @theme {
   /* The Arabic font comes second: JetBrains Mono draws Latin, and Arabic text falls through
      to a font that joins its letters (the system monospace fonts do not). */
@@ -29,6 +29,10 @@
     }
   }
 
+  /* The panel's density: paddings, gaps and heights are a tenth tighter than usual, while
+     text keeps the reader's own size. A phone gets the usual ones, for fingers. */
+  --spacing: 0.225rem;
+
   --radius-xs: 0;
   --radius-sm: 0;
   --radius-md: 0;
@@ -41,9 +45,18 @@
   color-scheme: dark;
 }
 
-/* The panel's density: every rem-based size (spacing, type, widths) follows this. */
-html {
-  font-size: 90%;
+@media (width < 48rem) {
+  :root {
+    --spacing: 0.25rem;
+  }
+}
+
+/* Safari on iOS zooms the page into a field whose text is smaller than this. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 1rem !important;
+  }
 }
 
 html,

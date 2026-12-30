@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { toast } from '@yusufceng1z/ding-react'
 import { useState } from 'react'
 import { api, s3ConnectionsQuery, type App } from '../lib/api'
@@ -7,6 +8,7 @@ import { useT } from '../lib/i18n'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
 import { ActionsMenu } from './actions-menu'
+import { AddStorage } from './backup-storage'
 import { ConfirmModal } from './confirm-dialog'
 import { Badge, Button, ErrorNote, Panel } from './ui'
 
@@ -28,6 +30,7 @@ export function VolumeBackupsPanel({ app }: { app: App }) {
     refetchInterval: (q) => (q.state.data?.backups.some((b) => b.status === 'running') ? poll(3000)() : false),
   })
   const storage = useQuery(s3ConnectionsQuery).data ?? []
+  const [adding, setAdding] = useState(false)
   const [volume, setVolume] = useState('')
   const [connection, setConnection] = useState('')
   const [restoring, setRestoring] = useState<VolumeBackup | null>(null)
@@ -55,12 +58,15 @@ export function VolumeBackupsPanel({ app }: { app: App }) {
   if (!list.data) return list.error ? <ErrorNote>{list.error.message}</ErrorNote> : null
   const select = 'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg'
   return (
-    <Panel title={tv.title}>
+    <Panel title={tv.title} actions={<Link to="/backups" className="text-xs text-accent hover:underline">{t.backups.history}</Link>}>
       <p className="border-b border-line px-4 py-3 text-xs text-muted">{tv.intro}</p>
       {volumes.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-muted">{tv.noVolumes}</p>
       ) : storage.length === 0 ? (
-        <p className="px-4 py-6 text-center text-sm text-muted">{tv.noStorage}</p>
+        <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-6 text-sm text-muted">
+          {tv.noStorage}
+          {can.share && <Button type="button" variant="ghost" onClick={() => setAdding(true)}>{t.backups.addStorage}</Button>}
+        </div>
       ) : (
         <div className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">
           <label className="min-w-40 flex-1 space-y-1.5 text-xs text-muted">
@@ -117,6 +123,7 @@ export function VolumeBackupsPanel({ app }: { app: App }) {
           </table>
         </div>
       )}
+      <AddStorage open={adding} onOpenChange={setAdding} />
       {restoring && (
         <ConfirmModal open onOpenChange={(o) => { if (!o) setRestoring(null) }} title={tv.restoreTitle} confirm={tv.restoreConfirm}
           message={tv.restoreMessage(restoring.volume, timeAgo(restoring.created_at))} onConfirm={() => restore.mutate(restoring.id)} />

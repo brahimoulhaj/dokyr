@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -144,10 +145,13 @@ func TestAppLogStream(t *testing.T) {
 	// A reconnect with Last-Event-ID gets only what came after that line.
 	_, resumed, _ := e.stream(path, three.id)
 	wantLog(t, resumed, "four \"quoted\"\twith tab")
+	// So does a page that closed the stream itself and opens it again.
+	_, reopened, _ := e.stream(path+"?after="+url.QueryEscape(three.id), "")
+	wantLog(t, reopened, "four \"quoted\"\twith tab")
 
 	// The container stops: both streams say so and close.
 	e.must(200, "POST", "/api/apps/"+appID+"/stop", nil)
-	for name, c := range map[string]<-chan sseEvent{"first": ch, "resumed": resumed} {
+	for name, c := range map[string]<-chan sseEvent{"first": ch, "resumed": resumed, "reopened": reopened} {
 		ev, ok := next(t, c)
 		if !ok || ev.name != "end" || ev.data["reason"] != "the container stopped" {
 			t.Errorf("%s stream: event = %+v (open %v), want end", name, ev, ok)

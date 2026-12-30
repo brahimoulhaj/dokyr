@@ -149,7 +149,8 @@ function DeployStack({
   onViewMail: () => void
 }) {
   const t = useT()
-  const owner = useCan().serverOwner
+  const can = useCan()
+  const owner = can.serverOwner
   const status = usePowerDNS().data
   const [showDNS, setShowDNS] = useState(false)
   const dns = useServiceOperation(owner && status?.operation
@@ -216,14 +217,14 @@ function DeployStack({
               ) : running ? (
                 <span className="size-4 animate-spin rounded-full border-2 border-bg/25 border-t-bg motion-reduce:animate-none" />
               ) : (
-                <span className="font-pixel text-xs text-bg/60">{n}</span>
+                <span className="text-xs text-bg/60">{n}</span>
               )}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{title}</span>
               {sub && <span className="line-clamp-2 text-xs break-words text-bg/60">{sub}</span>}
             </span>
-            {!end && (
+            {!end && can.write && (
               <button
                 type="button"
                 onClick={(e) => onCancel(d, e.currentTarget)}
@@ -320,10 +321,10 @@ function CancelConfirm({ target, onClose }: { target: { d: ActiveDeployment; anc
         <Popover.Positioner anchor={target?.anchor} side="top" sideOffset={6} className="z-[2147483647]">
           <Popover.Popup className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-1.5 border border-line bg-surface px-2 py-1.5 text-xs text-fg shadow-md">
             <Popover.Title className="me-1">{t.overview.cancelConfirmTitle}</Popover.Title>
-            <Button variant="danger" type="button" className="h-6! px-2! text-[11px]! leading-none" disabled={cancel.isPending} onClick={() => target && cancel.mutate(target.d.id)}>
+            <Button variant="danger" type="button" className="h-6! px-2! text-xs! leading-none" disabled={cancel.isPending} onClick={() => target && cancel.mutate(target.d.id)}>
               {cancel.isPending ? t.common.working : t.overview.cancelYes}
             </Button>
-            <Popover.Close render={<Button variant="ghost" type="button" className="h-6! px-2! text-[11px]! leading-none" />}>{t.overview.cancelNo}</Popover.Close>
+            <Popover.Close render={<Button variant="ghost" type="button" className="h-6! px-2! text-xs! leading-none" />}>{t.overview.cancelNo}</Popover.Close>
             {cancel.error && <p className="w-full text-danger">{cancel.error.message}</p>}
           </Popover.Popup>
         </Popover.Positioner>

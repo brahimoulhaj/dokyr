@@ -364,6 +364,12 @@ type MailForward struct {
 	UpdatedAt  string
 }
 
+type MemberProject struct {
+	OrgID     string
+	UserID    string
+	ProjectID string
+}
+
 type MetricsSample struct {
 	Kind        string
 	ResourceID  string
@@ -419,11 +425,13 @@ type OauthGrant struct {
 }
 
 type OrgMember struct {
-	OrgID     string
-	UserID    string
-	Role      string
-	CreatedAt string
-	UpdatedAt string
+	OrgID         string
+	UserID        string
+	Role          string
+	OriginalOwner int64
+	AllProjects   int64
+	CreatedAt     string
+	UpdatedAt     string
 }
 
 type Organization struct {
@@ -564,15 +572,17 @@ type User struct {
 }
 
 type UserInvite struct {
-	ID        string
-	OrgID     string
-	Email     string
-	Role      string
-	TokenHash string
-	InvitedBy sql.NullString
-	ExpiresAt string
-	CreatedAt string
-	UpdatedAt string
+	ID          string
+	OrgID       string
+	Email       string
+	Role        string
+	TokenHash   string
+	InvitedBy   sql.NullString
+	ExpiresAt   string
+	CreatedAt   string
+	UpdatedAt   string
+	AllProjects int64
+	ProjectIds  string
 }
 
 type VolumeBackup struct {

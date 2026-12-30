@@ -21,11 +21,13 @@ const (
 
 	InviteTTL = 7 * 24 * time.Hour
 
-	// Roles. The owner does everything. An admin does everything but manage users. A
-	// maintainer also cannot delete resources; see the api package for the exact rules.
+	// Roles. An owner does everything. An admin does everything but manage users. A
+	// maintainer also cannot delete resources, and a viewer only looks; both can be limited
+	// to some projects. See the api package for the exact rules.
 	RoleOwner      = "owner"
 	RoleAdmin      = "admin"
 	RoleMaintainer = "maintainer"
+	RoleViewer     = "viewer"
 
 	keySetupHash    = "setup_token_hash"
 	keySetupExpires = "setup_token_expires_at"
@@ -38,10 +40,14 @@ var (
 	ErrBadSetupToken      = errors.New("setup token is invalid or expired")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrEmailTaken         = errors.New("a user with this email already exists")
-	ErrInvalidRole        = errors.New("choose the admin or maintainer role")
+	ErrInvalidRole        = errors.New("choose the admin, maintainer or viewer role")
 	ErrBadInvite          = errors.New("this invite link is invalid or has expired")
-	ErrOwnerProtected     = errors.New("the owner's account cannot be changed or removed")
-	ErrAlreadyOwner       = errors.New("this account is already the owner")
+	ErrOwnerProtected     = errors.New("the original owner's account cannot be changed or removed")
+	ErrAlreadyOwner       = errors.New("this account is already an owner")
+	ErrNotOriginalOwner   = errors.New("only the original owner can hand over the panel")
+	ErrOwnAccount         = errors.New("you cannot change your own role or remove yourself; ask another owner")
+	ErrNoProjects         = errors.New("choose at least one project")
+	ErrProjectsRole       = errors.New("owners and admins see every project")
 )
 
 type Service struct {
@@ -138,10 +144,10 @@ func (s *Service) CreateOwner(ctx context.Context, email, password string) (stor
 }
 
 func (s *Service) createOwner(ctx context.Context, email, password string) (store.User, error) {
-	return s.createUser(ctx, email, password, RoleOwner)
+	return s.createUser(ctx, email, password, RoleOwner, store.ProjectAccess{All: true})
 }
 
-func (s *Service) createUser(ctx context.Context, email, password, role string) (store.User, error) {
+func (s *Service) createUser(ctx context.Context, email, password, role string, access store.ProjectAccess) (store.User, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return store.User{}, err
@@ -158,14 +164,31 @@ func (s *Service) createUser(ctx context.Context, email, password, role string) 
 	if err != nil {
 		return store.User{}, err
 	}
-	return s.store.CreateUser(ctx, email, hash, role)
+	return s.store.CreateMember(ctx, email, hash, role, access)
 }
 
-func invitableRole(role string) bool { return role == RoleAdmin || role == RoleMaintainer }
+func invitableRole(role string) bool { return role == RoleAdmin || Limitable(role) }
 
-// Invite creates a one-time link token for the email to join with the role. Inviting
+// Limitable reports whether a member with this role can be limited to some projects.
+func Limitable(role string) bool { return role == RoleMaintainer || role == RoleViewer }
+
+// checkAccess refuses a choice of projects the role cannot have, or one of none.
+func checkAccess(role string, access store.ProjectAccess) error {
+	switch {
+	case access.All:
+		return nil
+	case !Limitable(role):
+		return ErrProjectsRole
+	case len(access.IDs) == 0:
+		return ErrNoProjects
+	}
+	return nil
+}
+
+// Invite creates a one-time link token for the email to join with the role, seeing the
+// projects of access. Inviting
 // the same email again replaces the earlier invite, so its old link stops working.
-func (s *Service) Invite(ctx context.Context, inviterID, email, role string) (store.Invite, string, error) {
+func (s *Service) Invite(ctx context.Context, inviterID, email, role string, access store.ProjectAccess) (store.Invite, string, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return store.Invite{}, "", err
@@ -173,13 +196,16 @@ func (s *Service) Invite(ctx context.Context, inviterID, email, role string) (st
 	if !invitableRole(role) {
 		return store.Invite{}, "", ErrInvalidRole
 	}
+	if err := checkAccess(role, access); err != nil {
+		return store.Invite{}, "", err
+	}
 	if _, err := s.store.GetUserByEmail(ctx, email); err == nil {
 		return store.Invite{}, "", ErrEmailTaken
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return store.Invite{}, "", err
 	}
 	token := auth.NewToken()
-	inv, err := s.store.SaveInvite(ctx, email, role, auth.HashToken(token), inviterID, time.Now().Add(InviteTTL))
+	inv, err := s.store.SaveInvite(ctx, email, role, access, auth.HashToken(token), inviterID, time.Now().Add(InviteTTL))
 	return inv, token, err
 }
 
@@ -204,7 +230,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password string) (sto
 		return store.User{}, err
 	}
 	ctx = store.WithOrg(ctx, inv.OrgID)
-	u, err := s.createUser(ctx, inv.Email, password, inv.Role)
+	u, err := s.createUser(ctx, inv.Email, password, inv.Role, inv.Access)
 	if err != nil {
 		return store.User{}, err
 	}
@@ -212,25 +238,83 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password string) (sto
 	return u, err
 }
 
-// SetRole changes a member's role. Owners are never changed, and nobody becomes one here.
-func (s *Service) SetRole(ctx context.Context, userID, role string) (store.User, error) {
-	if !invitableRole(role) {
+// MemberChange is what UpdateMember changes; what is nil stays.
+type MemberChange struct {
+	Role   *string
+	Access *store.ProjectAccess
+}
+
+// UpdateMember changes a member's role or the projects they see. The original owner is
+// never changed, nobody becomes an owner here, and nobody changes themselves: an owner
+// could otherwise lose the panel by accident. Owners and admins see every project.
+func (s *Service) UpdateMember(ctx context.Context, byID, userID string, change MemberChange) (store.User, error) {
+	if change.Role != nil && !invitableRole(*change.Role) {
 		return store.User{}, ErrInvalidRole
 	}
+	u, err := s.changeable(ctx, byID, userID)
+	if err != nil {
+		return store.User{}, err
+	}
+	role, access := u.Role, store.ProjectAccess{All: u.AllProjects, IDs: u.ProjectIDs}
+	if change.Role != nil {
+		role = *change.Role
+	}
+	switch {
+	case change.Access != nil:
+		if err := checkAccess(role, *change.Access); err != nil {
+			return store.User{}, err
+		}
+		access = *change.Access
+	case !Limitable(role):
+		access = store.ProjectAccess{All: true}
+	}
+	if err := s.store.UpdateMember(ctx, userID, role, access); err != nil {
+		return store.User{}, err
+	}
+	return s.store.GetUserByID(ctx, userID)
+}
+
+// changeable is the member userID, when byID may change or remove them.
+func (s *Service) changeable(ctx context.Context, byID, userID string) (store.User, error) {
+	u, err := s.store.GetUserByID(ctx, userID)
+	switch {
+	case err != nil:
+		return store.User{}, err
+	case u.OriginalOwner:
+		return store.User{}, ErrOwnerProtected
+	case byID == userID:
+		return store.User{}, ErrOwnAccount
+	}
+	return u, nil
+}
+
+// MakeOwner makes a member an owner beside the ones there are. The original owner stays
+// out of their reach: see UpdateMember and RemoveUser.
+func (s *Service) MakeOwner(ctx context.Context, userID string) (store.User, error) {
 	u, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return store.User{}, err
 	}
 	if u.Role == RoleOwner {
-		return store.User{}, ErrOwnerProtected
+		return store.User{}, ErrAlreadyOwner
 	}
-	u.Role = role
-	return u, s.store.UpdateUserRole(ctx, userID, role)
+	if err := s.store.UpdateMember(ctx, userID, RoleOwner, store.ProjectAccess{All: true}); err != nil {
+		return store.User{}, err
+	}
+	return s.store.GetUserByID(ctx, userID)
 }
 
-// TransferOwnership hands the panel to another member: they become the owner and the
-// owner becomes an admin. There is one owner at a time, so the two change together.
+// TransferOwnership hands the panel to another member: they become the original owner and
+// the one who was it, the only one who can do this, an admin. There is one original owner
+// at a time, so the two change together.
 func (s *Service) TransferOwnership(ctx context.Context, ownerID, userID string) (store.User, error) {
+	me, err := s.store.GetUserByID(ctx, ownerID)
+	if err != nil {
+		return store.User{}, err
+	}
+	if !me.OriginalOwner {
+		return store.User{}, ErrNotOriginalOwner
+	}
 	if ownerID == userID {
 		return store.User{}, ErrAlreadyOwner
 	}
@@ -243,21 +327,19 @@ func (s *Service) TransferOwnership(ctx context.Context, ownerID, userID string)
 	return s.store.GetUserByID(ctx, userID)
 }
 
-// RemoveUser deletes a member and everything that signs them in. Owners are never removed.
-func (s *Service) RemoveUser(ctx context.Context, userID string) (store.User, error) {
-	u, err := s.store.GetUserByID(ctx, userID)
+// RemoveUser deletes a member and everything that signs them in. The original owner is
+// never removed, and nobody removes themselves.
+func (s *Service) RemoveUser(ctx context.Context, byID, userID string) (store.User, error) {
+	u, err := s.changeable(ctx, byID, userID)
 	if err != nil {
 		return store.User{}, err
-	}
-	if u.Role == RoleOwner {
-		return store.User{}, ErrOwnerProtected
 	}
 	return u, s.store.DeleteUser(ctx, userID)
 }
 
 // ResetPassword sets a new password, signs the user out everywhere and revokes their API
 // tokens: it is the recovery path, used when the account may be in other hands.
-// An empty email targets the first owner.
+// An empty email targets the original owner.
 func (s *Service) ResetPassword(ctx context.Context, email, password string) (store.User, error) {
 	if err := checkPassword(password); err != nil {
 		return store.User{}, err

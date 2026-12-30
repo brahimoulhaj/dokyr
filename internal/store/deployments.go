@@ -237,8 +237,8 @@ func (s *Store) FinishDeployment(ctx context.Context, deploymentID, status, errM
 // first. At startup these are the ones a previous panel process left behind.
 func (s *Store) ListUnfinishedDeployments(ctx context.Context) ([]Deployment, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+deploymentCols+` FROM deployments WHERE status IN (?, ?) AND `+fmt.Sprintf(appInOrg, "app_id")+` ORDER BY id`,
-		append([]any{DeployQueued, DeployRunning}, inOrg(ctx)...)...)
+		`SELECT `+deploymentCols+` FROM deployments WHERE status IN (?, ?) AND `+fmt.Sprintf(appInScope, "app_id")+` ORDER BY id`,
+		append([]any{DeployQueued, DeployRunning}, inScope(ctx)...)...)
 	if err != nil {
 		return nil, err
 	}

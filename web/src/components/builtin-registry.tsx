@@ -90,7 +90,7 @@ export function TurnOff({ saved, onDone }: { saved: RegistrySettings; onDone: ()
   })
   return (
     <section className="space-y-3 border-t border-danger/30 p-5">
-      <h3 className="font-pixel text-xs text-danger uppercase">{t.turnOff}</h3>
+      <h3 className="text-sm font-medium text-danger">{t.turnOff}</h3>
       <p className="text-xs text-muted">{t.turnOffHint}</p>
       <ConfirmButton label={t.turnOffButton} confirm={t.turnOffConfirm} pending={off.isPending} onConfirm={() => off.mutate()} />
       {off.error && <ErrorNote>{off.error.message}</ErrorNote>}
@@ -129,9 +129,10 @@ export function Tokens() {
   const tokens = useQuery(registryTokensQuery)
   const tt = useT()
   const t = tt.builtinRegistry
+  const can = useCan()
   const [open, setOpen] = useState(false)
   return (
-    <Panel title={t.tokens} actions={<Button variant="ghost" onClick={() => setOpen(true)}>{t.create}</Button>}>
+    <Panel title={t.tokens} actions={can.share && <Button variant="ghost" onClick={() => setOpen(true)}>{t.create}</Button>}>
       <p className="border-b border-line px-4 py-3 text-sm text-muted">{t.tokensIntro}</p>
       <QueryState loading={tokens.isPending} error={tokens.error} what={t.tokens} />
       {tokens.data &&
@@ -228,6 +229,7 @@ function TokenRow({ token }: { token: RegistryToken }) {
 
 export function Repositories({ domain }: { domain: string }) {
   const repos = useQuery(repositoriesQuery)
+  const can = useCan()
   const queryClient = useQueryClient()
   const t = useT().builtinRegistry
   const gc = useMutation({
@@ -237,7 +239,7 @@ export function Repositories({ domain }: { domain: string }) {
   return (
     <Panel
       title={t.repositories}
-      actions={
+      actions={can.share &&
         <span className="flex items-center gap-2">
           <HelpTip label={t.gc}>{t.gcHint}</HelpTip>
           <Button variant="ghost" disabled={gc.isPending} onClick={() => gc.mutate()}>{t.gc}</Button>

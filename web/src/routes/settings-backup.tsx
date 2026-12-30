@@ -1,33 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@yusufceng1z/ding-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ActionsMenu } from '../components/actions-menu'
+import { WithStorage } from '../components/backup-storage'
 import { ConfirmDialog, ConfirmModal } from '../components/confirm-dialog'
+import { Fold } from '../components/fold'
 import { Sheet, SheetActions } from '../components/sheet'
-import { Button, CheckOption, Empty, ErrorNote, Field, Panel, QueryState } from '../components/ui'
+import { Badge, Button, CheckOption, Empty, ErrorNote, Field, Panel, QueryState } from '../components/ui'
 import { api, meQuery, metaQuery, s3ConnectionsQuery } from '../lib/api'
+import { cronOnMyClock, panelBackupQuery, panelBackupResult, type PanelBackup } from '../lib/backups'
 import { dateTime, formatBytes, timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { poll } from '../lib/live'
 import { DatabaseSelect } from './databases'
 
-type Status = { last_run_at: string | null; last_success_at: string | null; last_error: string; last_key: string; last_size: number }
-type PanelBackup = {
-  enabled: boolean
-  s3_connection_id: string
-  schedule: string
-  keep: number
-  has_passphrase: boolean
-  configured: boolean
-  next_run_at: string | null
-  status: Status
-  running: boolean
-}
 type BackupObject = { key: string; name: string; size: number; last_modified: string }
 type RestoreInfo = { name: string; created_at: string; panel_version: string; schema_version: number; restarting: boolean }
 
-const settingsKey = ['settings', 'panel-backup'] as const
-export const panelBackupQuery = { queryKey: settingsKey, queryFn: () => api<PanelBackup>('/settings/panel-backup') }
+const settingsKey = panelBackupQuery.queryKey
 const toastId = 'panel-backup'
 const restoreToastId = 'panel-restore'
 const restoredKey = 'panel-restored' // session storage: the backup a restore reloaded the page for
@@ -95,18 +85,20 @@ export function PanelBackupSettings() {
 
   const data = settings.data
   const connection = storage.data?.find((s) => s.id === data?.s3_connection_id)
-  const noStorage = storage.data?.length === 0
+  const preset = data && Object.entries(presets).find(([, cron]) => cron === data.schedule)?.[0]
+  const presetLabel = { daily: tb.presetDaily, sixHours: tb.presetSixHours, weekly: tb.presetWeekly }[preset ?? '']
+  const mine = data ? cronOnMyClock(data.schedule) : ''
 
   return (
     <>
       <Panel
-        title={t.common.settings}
+        title={<span className="flex flex-wrap items-center gap-2">{tb.panelTitle}{data && !panelBackupResult(data).last_success && <Badge tone="warn">{t.backups.notBackedUp}</Badge>}</span>}
         actions={data && (
           <div className="flex flex-wrap gap-2">
             {data.configured && (
               <Button type="button" variant="ghost" onClick={() => setRestoring(true)}>{tb.restore}</Button>
             )}
-            <Button type="button" variant="ghost" disabled={noStorage} onClick={() => setEditing(true)}>
+            <Button type="button" variant={data.configured ? 'ghost' : 'primary'} onClick={() => setEditing(true)}>
               {data.configured ? tb.edit : tb.setUp}
             </Button>
             {data.configured && (
@@ -120,13 +112,13 @@ export function PanelBackupSettings() {
         {!data ? (
           <div className="p-4"><QueryState loading={settings.isPending} error={settings.error} what={tb.what} /></div>
         ) : !data.configured ? (
-          <div className="p-4 text-sm text-muted">{noStorage ? tb.noStorage : tb.notSetUp}</div>
+          <div className="p-4 text-sm text-muted">{tb.notSetUp}</div>
         ) : (
           <dl className="grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-2">
             <Row label={tb.storage}>{connection ? `${connection.name} · ${connection.bucket}` : '—'}</Row>
             <Row label={tb.schedule}>
               {data.enabled
-                ? <><code dir="ltr">{data.schedule}</code> UTC{data.next_run_at && <span className="text-muted"> · {tb.nextRun} {dateTime(data.next_run_at)}</span>}</>
+                ? <>{presetLabel ?? <code dir="ltr">{data.schedule}</code>} UTC{mine && ` (${t.backups.yourTime(mine)})`}{data.next_run_at && <span className="text-muted"> · {tb.nextRun} {dateTime(data.next_run_at)}</span>}</>
                 : tb.scheduleOff}
             </Row>
             <Row label={tb.keep}>{tb.keepValue(data.keep)}</Row>
@@ -143,7 +135,7 @@ export function PanelBackupSettings() {
       </Panel>
 
       {data?.s3_connection_id && (
-        <Panel title={tb.backups}>
+        <div className="-mt-6 bg-surface [&>details]:border-t-0"><Fold title={tb.backups} note={backups.data?.length} force={!!backups.error}>
           {backups.error ? (
             <div className="p-4"><ErrorNote>{backups.error.message}</ErrorNote></div>
           ) : !backups.data ? (
@@ -179,13 +171,15 @@ export function PanelBackupSettings() {
               </table>
             </div>
           )}
-        </Panel>
+        </Fold></div>
       )}
 
-      <OrphanContainers />
-
       <Sheet open={editing} onOpenChange={setEditing} title={tb.sheetTitle} description={tb.sheetDescription}>
-        {data && <BackupForm current={data} onDone={() => setEditing(false)} />}
+        {data && editing && (
+          <WithStorage initial={data.s3_connection_id} onCancel={() => setEditing(false)}>
+            {(connection, picker) => <BackupForm current={data} connection={connection} picker={picker} onDone={() => setEditing(false)} />}
+          </WithStorage>
+        )}
       </Sheet>
       <Sheet open={restoring} onOpenChange={setRestoring} title={tb.restoreTitle} description={tb.restoreDescription}>
         <RestoreSteps example={backups.data?.[0]?.name} />
@@ -202,7 +196,7 @@ type Orphan = { id: string; name: string; image: string; kind: string; resource_
 const orphansKey = ['orphans'] as const
 
 /** Containers of apps and databases the panel has forgotten; nothing is shown when there are none. */
-function OrphanContainers() {
+export function OrphanContainers() {
   const tb = useT().settingsBackup
   const qc = useQueryClient()
   const role = useQuery(meQuery).data?.role
@@ -254,26 +248,21 @@ function OrphanContainers() {
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="min-w-0"><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 truncate">{children}</dd></div>
+  return <div className="min-w-0"><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 [overflow-wrap:anywhere]">{children}</dd></div>
 }
 
-function BackupForm({ current, onDone }: { current: PanelBackup; onDone: () => void }) {
+function BackupForm({ current, connection, picker, onDone }: { current: PanelBackup; connection: string; picker: ReactNode; onDone: () => void }) {
   const t = useT()
   const tb = t.settingsBackup
   const qc = useQueryClient()
-  const storage = useQuery(s3ConnectionsQuery)
   const weak = useQuery(metaQuery).data?.weak_passwords // development: any length
   const initialPreset = (Object.entries(presets).find(([, cron]) => cron === current.schedule)?.[0] ?? 'custom') as Preset
   const [enabled, setEnabled] = useState(current.configured ? current.enabled : true)
-  const [connection, setConnection] = useState(current.s3_connection_id)
   const [preset, setPreset] = useState<Preset>(initialPreset)
   const [cron, setCron] = useState(current.schedule)
   const [keep, setKeep] = useState(String(current.keep))
   const [passphrase, setPassphrase] = useState('')
   const [confirm, setConfirm] = useState('')
-  useEffect(() => {
-    if (!connection && storage.data?.[0]) setConnection(storage.data[0].id)
-  }, [connection, storage.data])
 
   const save = useMutation({
     mutationFn: () => api<PanelBackup>('/settings/panel-backup', {
@@ -287,6 +276,7 @@ function BackupForm({ current, onDone }: { current: PanelBackup; onDone: () => v
       onDone()
     },
   })
+  const mine = cronOnMyClock(preset === 'custom' ? cron : presets[preset])
   const mismatch = passphrase !== '' && confirm !== '' && passphrase !== confirm
   const needsPassphrase = !current.has_passphrase && passphrase === ''
 
@@ -299,9 +289,7 @@ function BackupForm({ current, onDone }: { current: PanelBackup; onDone: () => v
   return (
     <form onSubmit={submit} className="space-y-5 p-5">
       <CheckOption checked={enabled} onChange={setEnabled} label={tb.enabled} />
-      <DatabaseSelect label={tb.storageLabel} value={connection} onChange={setConnection}>
-        {storage.data?.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.bucket}</option>)}
-      </DatabaseSelect>
+      {picker}
       <DatabaseSelect label={tb.scheduleLabel} value={preset} onChange={(v) => setPreset(v as Preset)}>
         <option value="daily">{tb.presetDaily}</option>
         <option value="sixHours">{tb.presetSixHours}</option>
@@ -312,6 +300,7 @@ function BackupForm({ current, onDone }: { current: PanelBackup; onDone: () => v
         <Field name="backup-cron" dir="ltr" required label={tb.cron} hint={tb.cronHint} hintTooltip value={cron}
           onChange={(e) => setCron(e.target.value)} spellCheck={false} autoComplete="off" />
       )}
+      {mine && <p className="-mt-3 text-xs text-muted">= {t.backups.yourTime(mine)}</p>}
       <Field name="backup-keep" type="number" dir="ltr" min={1} max={365} required label={tb.keepLabel} hint={tb.keepHint} hintTooltip
         value={keep} onChange={(e) => setKeep(e.target.value)} />
       <Field name="backup-passphrase" type="password" autoComplete="new-password" minLength={weak ? 1 : 12} required={!current.has_passphrase}

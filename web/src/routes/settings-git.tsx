@@ -11,6 +11,7 @@ import { useCan } from '../lib/roles'
  * the section title where the page already names it. */
 export function GitConnections({ bare = false }: { bare?: boolean }) {
   const sources = useQuery(gitSourcesQuery)
+  const can = useCan()
   const [adding, setAdding] = useState<Kind | null>(null)
   // Kept while the sheet closes, so its title does not change during the animation.
   const [kind, setKind] = useState<Kind>('github')
@@ -23,7 +24,7 @@ export function GitConnections({ bare = false }: { bare?: boolean }) {
   return (
     <Panel
       title={bare ? undefined : <span className="inline-flex items-center gap-2">{t.settingsGit.title}<HelpTip label={t.settingsGit.title}>{t.settingsGit.intro}</HelpTip></span>}
-      actions={
+      actions={can.share &&
         <span className="flex gap-2">
           <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => open('github')}>
             {t.settingsGit.connectGitHub}

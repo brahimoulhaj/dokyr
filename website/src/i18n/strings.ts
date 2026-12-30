@@ -178,7 +178,7 @@ const en: Strings = {
     items: [
       { t: 'What do I need?', d: 'A fresh Ubuntu or Debian server, amd64 or arm64, with ports 80 and 443 open. The installer adds Docker if it is missing.' },
       { t: 'Is it free?', d: 'Yes. Dokyr is open source under the MIT licence. You pay for the server only.' },
-      { t: 'Can my team use it?', d: 'Yes. Invite people as admins or maintainers. They sign in with a password, a passkey or GitHub.' },
+      { t: 'Can my team use it?', d: 'Yes. Invite people as owners, admins, maintainers or viewers, and choose which projects maintainers and viewers see. They sign in with a password, a passkey or GitHub.' },
       { t: 'Does it run on more than one server?', d: 'Not yet. Dokyr runs on a single node by design.' },
       { t: 'What happens if the panel stops?', d: 'Your apps keep serving. They are plain Docker containers behind Caddy, and the panel adopts them again when it starts.' },
       { t: 'Can AI agents manage my server?', d: 'Yes. Dokyr exposes an MCP server at /mcp with OAuth 2.1 sign in and read only or role scoped access. Every action is logged in Activity, and sensitive endpoints stay browser only.' },
@@ -418,7 +418,7 @@ const es: Strings = {
     items: [
       { t: '¿Qué necesito?', d: 'Un servidor Ubuntu o Debian limpio, amd64 o arm64, con los puertos 80 y 443 abiertos. El instalador añade Docker si falta.' },
       { t: '¿Es gratis?', d: 'Sí. Dokyr es de código abierto con licencia MIT. Solo pagas el servidor.' },
-      { t: '¿Puede usarlo mi equipo?', d: 'Sí. Invita a personas como admins o maintainers. Entran con contraseña, passkey o GitHub.' },
+      { t: '¿Puede usarlo mi equipo?', d: 'Sí. Invita a personas como propietarios, admins, maintainers o lectores, y elige qué proyectos ven los maintainers y los lectores. Entran con contraseña, passkey o GitHub.' },
       { t: '¿Funciona en varios servidores?', d: 'Todavía no. Dokyr funciona en un solo nodo, por diseño.' },
       { t: '¿Qué pasa si el panel se detiene?', d: 'Tus aplicaciones siguen sirviendo. Son contenedores Docker detrás de Caddy, y el panel los retoma al arrancar.' },
       { t: '¿Pueden los agentes de IA gestionar mi servidor?', d: 'Sí. Dokyr expone un servidor MCP en /mcp con inicio de sesión OAuth 2.1 y acceso de solo lectura o según tu rol. Cada acción queda en Actividad, y los ajustes sensibles siguen siendo solo para navegador.' },

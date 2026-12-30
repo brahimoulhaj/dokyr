@@ -26,6 +26,16 @@ export function dateTime(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString(locale()) : ''
 }
 
+/** A time of the day in UTC on the reader's clock, with the day when `weekday` is given (0 is
+ * Sunday), since it can be another one there; '' when their clock is on UTC. */
+export function utcOnMyClock(hour: number, minute: number, weekday?: number): string {
+  const at = new Date()
+  at.setUTCHours(hour, minute, 0, 0)
+  if (weekday !== undefined) at.setUTCDate(at.getUTCDate() + ((weekday - at.getUTCDay() + 7) % 7))
+  if (at.getTimezoneOffset() === 0) return ''
+  return at.toLocaleString(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(weekday !== undefined && { weekday: 'long' }) })
+}
+
 /** Elapsed time between two timestamps, e.g. "42 s" or "3 min 5 s". */
 export function duration(from: string | null, to: string | null): string {
   if (!from) return '—'

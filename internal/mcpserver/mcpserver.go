@@ -106,4 +106,4 @@ const instructions = brand.Name + ` is a single-server PaaS panel: projects hold
 
 Start with list_projects or search to find IDs; most tools take an ID, never a name. Deploying, starting, stopping and creating databases run in the background: the answer comes at once and get_deployment or get_database tells how it went. Settings saved with update_app take effect on the next deploy_app.
 
-You act as the user who connected you, with their role: a maintainer cannot delete anything, and some actions (host terminal, cron jobs, users, credentials, backups) need that user's own browser session and are refused here. When a tool answers "forbidden" or "session_required", tell the user instead of trying another way.`
+You act as the user who connected you, with their role: a maintainer cannot delete anything, a viewer changes nothing, either may see only some of the projects, and some actions (host terminal, cron jobs, users, credentials, backups) need that user's own browser session and are refused here. When a tool answers "forbidden" or "session_required", tell the user instead of trying another way.`

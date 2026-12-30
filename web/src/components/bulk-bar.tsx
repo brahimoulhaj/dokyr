@@ -16,7 +16,7 @@ export function BulkBar({ label, count, busy, onClear, children }: { label: stri
       >
         <span className="flex shrink-0 items-center gap-2.5 bg-accent ps-3 pe-3.5 text-accent-fg" aria-live="polite">
           <span className="font-pixel text-base leading-none tabular-nums">{String(count).padStart(2, '0')}</span>
-          <span className="font-pixel text-[10px] uppercase leading-none">{busy ? t.common.working : t.project.selectedLabel}</span>
+          <span className="text-xs leading-none">{busy ? t.common.working : t.project.selectedLabel}</span>
         </span>
         <div className="flex min-w-0 items-stretch divide-x divide-line overflow-x-auto">{children}</div>
         <button

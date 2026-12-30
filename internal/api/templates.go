@@ -94,6 +94,9 @@ func (s *Server) handleCreateFromTemplate(w http.ResponseWriter, r *http.Request
 			invalid(w, app.Name+": "+msg)
 			return
 		}
+		if !s.mayMount(w, r, store.AppInput{}, app.AppInput) {
+			return
+		}
 	}
 	var created []store.App
 	// All the apps or none: a product with a part missing would not work.

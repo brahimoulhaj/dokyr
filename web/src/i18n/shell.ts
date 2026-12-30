@@ -1,6 +1,16 @@
 // The navbar, the sidebar and the account and language menus.
 
 export const en = {
+  menu: 'Menu',
+  skip: 'Skip to content',
+  aiAgents: 'AI Agents',
+  agentsFailing: (n: number) => (n === 1 ? '1 agent needs attention' : `${n} agents need attention`),
+  agentsRunning: (n: number) => (n === 1 ? '1 agent running' : `${n} agents running`),
+  notFound: 'There is no page at this address.',
+  goHome: 'Go to the overview',
+  wentWrong: 'Something went wrong',
+  partFailed: 'This part of the panel could not be loaded. Check the connection, then reload the page.',
+  reload: 'Reload',
   newAppIn: (project: string) => `New app in ${project}`,
   navigation: 'Main navigation',
   groupWorkloads: 'Workloads',
@@ -57,6 +67,16 @@ export const en = {
 }
 
 export const fr: typeof en = {
+  menu: 'Menu',
+  skip: 'Aller au contenu',
+  aiAgents: 'Agents IA',
+  agentsFailing: (n) => (n === 1 ? '1 agent demande votre attention' : `${n} agents demandent votre attention`),
+  agentsRunning: (n) => (n === 1 ? '1 agent en marche' : `${n} agents en marche`),
+  notFound: 'Il n’y a pas de page à cette adresse.',
+  goHome: 'Aller à la vue d’ensemble',
+  wentWrong: 'Une erreur s’est produite',
+  partFailed: 'Cette partie du panneau n’a pas pu être chargée. Vérifiez la connexion, puis rechargez la page.',
+  reload: 'Recharger',
   newAppIn: (project) => `Nouvelle application dans ${project}`,
   navigation: 'Navigation principale',
   groupWorkloads: 'Charges de travail',
@@ -113,6 +133,16 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
+  menu: 'القائمة',
+  skip: 'الانتقال إلى المحتوى',
+  aiAgents: 'وكلاء الذكاء الاصطناعي',
+  agentsFailing: (n) => (n === 1 ? 'وكيل واحد يحتاج إلى انتباه' : `وكلاء يحتاجون إلى انتباه: ${n}`),
+  agentsRunning: (n) => (n === 1 ? 'وكيل واحد يعمل' : `وكلاء يعملون: ${n}`),
+  notFound: 'لا توجد صفحة في هذا العنوان.',
+  goHome: 'الانتقال إلى النظرة العامة',
+  wentWrong: 'حدث خطأ ما',
+  partFailed: 'تعذّر تحميل هذا الجزء من اللوحة. تحقّق من الاتصال ثم أعد تحميل الصفحة.',
+  reload: 'إعادة التحميل',
   newAppIn: (project) => `تطبيق جديد في ${project}`,
   navigation: 'التنقل الرئيسي',
   groupWorkloads: 'أعباء العمل',
@@ -169,6 +199,16 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
+  menu: 'Menú',
+  skip: 'Ir al contenido',
+  aiAgents: 'Agentes de IA',
+  agentsFailing: (n) => (n === 1 ? '1 agente necesita atención' : `${n} agentes necesitan atención`),
+  agentsRunning: (n) => (n === 1 ? '1 agente en marcha' : `${n} agentes en marcha`),
+  notFound: 'No hay ninguna página en esta dirección.',
+  goHome: 'Ir al resumen',
+  wentWrong: 'Algo ha fallado',
+  partFailed: 'No se pudo cargar esta parte del panel. Comprueba la conexión y recarga la página.',
+  reload: 'Recargar',
   newAppIn: (project) => `Nueva aplicación en ${project}`,
   navigation: 'Navegación principal',
   groupWorkloads: 'Cargas de trabajo',

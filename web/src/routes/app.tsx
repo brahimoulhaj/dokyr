@@ -15,6 +15,7 @@ import { HealthCheckPanel } from '../components/health-check'
 import { Failure, FailureFix } from '../components/failure'
 import { LogViewer } from '../components/logviewer'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, HelpTip, PageHeader, Panel, QueryState } from '../components/ui'
+import { SectionSelect, TabNav } from '../components/tabs'
 import {
   addDeployment,
   api,
@@ -38,6 +39,7 @@ import { DatabasePrompt } from '../components/connect-database'
 import { MoveToDatabases } from '../components/database-copy'
 import { AppMailPanel } from '../components/app-mail'
 import { rich, useT } from '../lib/i18n'
+import { load } from '../lib/load'
 import { withToast } from '../lib/toasts'
 import { appSource, appStatus, commitSubject, dateTime, deployFailed, deploymentVersion, duration, repoName, timeAgo, type Tone } from '../lib/format'
 import { ContextBreadcrumb } from '../components/context-breadcrumb'
@@ -45,14 +47,17 @@ import { poll } from '../lib/live'
 import { appTabs, settingsSections, type AppTab, type SettingsSection } from '../lib/app-sections'
 import { useCan } from '../lib/roles'
 import { RoutingBoard } from '../components/routing'
+import { Editable } from '../components/editable'
 
-const ContainerTerminal = lazy(() => import('../components/container-terminal'))
+const ContainerTerminal = lazy(() => load(() => import('../components/container-terminal')))
 
 export function AppPage() {
   const t = useT()
   const { projectId, appId } = useParams({ strict: false }) as { projectId: string; appId: string }
   const raw = (useSearch({ strict: false }) as { tab?: string }).tab
-  const tab: AppTab = appTabs.includes(raw as AppTab) ? (raw as AppTab) : 'overview'
+  const can = useCan()
+  const tabs = appTabs.filter((name) => name !== 'terminal' || can.write)
+  const tab: AppTab = tabs.includes(raw as AppTab) ? (raw as AppTab) : 'overview'
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -125,6 +130,7 @@ export function AppPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={`${tab === 'terminal' ? t.terminal.title : t.app.tabs[tab]} · ${a.name}`}
         crumbs={crumbs}
         title={
           <>
@@ -157,6 +163,7 @@ export function AppPage() {
                 {t.app.pendingChanges}
               </span>
             )}
+            {can.write && <>
             <MoveToDatabases app={a} />
             {deployed && a.desired_state === 'running' && (
               <>
@@ -176,15 +183,16 @@ export function AppPage() {
             <Button disabled={busy} onClick={() => deploy.mutate()}>
               {deploying ? t.app.deploying : deployed ? t.app.redeploy : t.app.deploy}
             </Button>
+            </>}
           </>
         }
       />
 
       {actionError && <ErrorNote>{actionError.message}</ErrorNote>}
-      <DatabasePrompt app={a} />
+      {can.write && <DatabasePrompt app={a} />}
 
-      <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={t.app.sections}>
-        {appTabs.map((name) => (
+      <TabNav label={t.app.sections} current={tab}>
+        {tabs.map((name) => (
           <Link
             key={name}
             to="/projects/$projectId/apps/$appId"
@@ -199,7 +207,7 @@ export function AppPage() {
             {name === 'terminal' ? t.terminal.title : t.app.tabs[name]}
           </Link>
         ))}
-      </nav>
+      </TabNav>
 
       {tab === 'overview' && <Overview app={a} latest={latest} busy={busy} onDeploy={() => deploy.mutate()} onOpenDeployments={() => goto('deployments')} />}
       {tab === 'deployments' && (
@@ -221,10 +229,10 @@ export function AppPage() {
       )}
       {/* Keyed on the variables, so a change made elsewhere (Send mail) loads afresh instead of being saved over. */}
       {tab === 'environment' && (
-        <div className="space-y-6">
+        <Editable className="space-y-6">
           <EnvironmentSettings key={`${a.id}:${JSON.stringify([a.environment, a.environment_meta])}`} app={a} deploy={busy ? undefined : () => deploy.mutate()} />
           <AppMailPanel key={`mail-${a.id}`} app={a} />
-        </div>
+        </Editable>
       )}
       {tab === 'routing' && <RoutingBoard appId={a.id} intro={t.routing.appIntro} />}
       {tab === 'logs' && <RuntimeLogs app={a} />}
@@ -245,6 +253,7 @@ export function AppPage() {
 
 function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App; latest?: Deployment; busy: boolean; onDeploy: () => void; onOpenDeployments: () => void }) {
   const t = useT()
+  const can = useCan()
   const routes = useQuery(appRoutesQuery(app.id))
   const current = useQuery({
     queryKey: ['deployments', app.current_deployment_id] as const,
@@ -263,7 +272,7 @@ function Overview({ app, latest, busy, onDeploy, onOpenDeployments }: { app: App
           <div className="flex flex-wrap gap-2">
             <FailureFix app={app} cause={latest.cause} />
             <Button variant="ghost" onClick={onOpenDeployments}>{t.app.openLog}</Button>
-            <Button variant="ghost" disabled={busy} onClick={onDeploy}>{t.app.tryAgain}</Button>
+            {can.write && <Button variant="ghost" disabled={busy} onClick={onDeploy}>{t.app.tryAgain}</Button>}
           </div>
         </div>
       )}
@@ -464,20 +473,20 @@ function Deployments(props: {
                     onClick={() => props.onOpen(open ? null : d.id)}
                     aria-expanded={open}
                     className={cx(
-                      'flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-start hover:bg-raised',
+                      'flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-start hover:bg-raised sm:gap-x-4',
                       open && 'bg-raised',
                     )}
                   >
-                    <span className="w-24 shrink-0">
+                    <span className="shrink-0 sm:w-24">
                       <Badge tone={deployTone[d.status]}>{t.app.deployStatus[d.status]}</Badge>
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm">
+                    <span className="order-last min-w-0 basis-full truncate text-sm sm:order-none sm:flex-1">
                       <DeploymentLabel d={d} />
                       {d.status === 'running' && d.phase && <span className="ms-2 text-xs text-warn">{t.app.phase[d.phase]}…</span>}
                       {d.rollback_of && <span className="ms-2 text-xs text-muted">↩ {t.app.rollbackOf}</span>}
                       {d.id === props.currentId && <span className="ms-2 text-xs text-accent">{t.app.live}</span>}
                     </span>
-                    <span className="shrink-0 text-xs text-muted" title={dateTime(d.created_at)}>
+                    <span className="ms-auto shrink-0 text-xs text-muted" title={dateTime(d.created_at)}>
                       {t.app.took(timeAgo(d.created_at), duration(d.started_at, isActive(d) ? null : d.finished_at))}
                     </span>
                     <span aria-hidden className={cx('shrink-0 text-xs text-muted transition-transform', open && 'rotate-90')}>
@@ -553,7 +562,8 @@ function DeploymentDetails(props: { deployment: Deployment; busy: boolean; git: 
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: all }),
   })
-  const actions = isActive(deployment) || deployment.can_roll_back
+  const can = useCan()
+  const actions = can.write && (isActive(deployment) || deployment.can_roll_back)
   return (
     <div className="border-t border-line bg-bg">
       {actions && (
@@ -651,6 +661,7 @@ function RuntimeLogs({ app }: { app: App }) {
 /** App settings, grouped by family: a vertical menu (a strip on phones) and one section. */
 function Settings({ app }: { app: App }) {
   const t = useT()
+  const navigate = useNavigate()
   const can = useCan()
   // Deleting the app is not for maintainers, and that is all the danger section holds.
   const sections = settingsSections.filter((name) => name !== 'danger' || can.remove)
@@ -662,9 +673,12 @@ function Settings({ app }: { app: App }) {
   useEffect(() => { if (hash) document.getElementById(hash)?.scrollIntoView() }, [hash, section])
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
+      <SectionSelect label={t.app.settingsSections.label} value={section}
+        options={sections.map((value) => ({ value, label: t.app.settingsSections[value] }))}
+        onChange={(value) => { void navigate({ to: '/projects/$projectId/apps/$appId', params: { projectId: app.project_id, appId: app.id }, search: { tab: 'settings', section: value } }) }} />
       <nav
         aria-label={t.app.settingsSections.label}
-        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line md:sticky md:top-0 md:w-48 md:flex-col md:overflow-visible md:border-b-0"
+        className="sticky top-0 hidden w-48 shrink-0 flex-col gap-1 md:flex"
       >
         {sections.map((name) => (
           <Link
@@ -674,8 +688,8 @@ function Settings({ app }: { app: App }) {
             search={{ tab: 'settings', section: name }}
             aria-current={name === section ? 'page' : undefined}
             className={cx(
-              'border-b-2 px-3 py-1.5 text-start text-sm whitespace-nowrap md:border-b-0 md:border-s-2',
-              name === section ? 'border-accent text-fg md:bg-raised' : 'border-transparent text-muted hover:text-fg',
+              'border-s-2 px-3 py-1.5 text-start text-sm',
+              name === section ? 'border-accent bg-raised text-fg' : 'border-transparent text-muted hover:text-fg',
               name === 'danger' && name !== section && 'hover:text-danger',
             )}
           >
@@ -683,13 +697,13 @@ function Settings({ app }: { app: App }) {
           </Link>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 space-y-6">
+      <Editable className="min-w-0 flex-1 space-y-6">
         {section === 'general' && <GeneralSettings key={app.id} app={app} />}
         {section === 'deploy' && (
           <>
             <PushDeployPanel app={app} />
             <PushDeploy app={app} />
-            <DeployHookPanel app={app} />
+            {can.write && <DeployHookPanel app={app} />}
             <div id="health"><HealthCheckPanel app={app} /></div>
           </>
         )}
@@ -709,7 +723,7 @@ function Settings({ app }: { app: App }) {
           </>
         )}
         {section === 'danger' && <DangerZone app={app} />}
-      </div>
+      </Editable>
     </div>
   )
 }
@@ -875,7 +889,8 @@ function ContainerSettings({ app }: { app: App }) {
 function PushDeploy({ app }: { app: App }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const builtin = useQuery({ ...registrySettingsQuery, retry: false })
+  const can = useCan()
+  const builtin = useQuery({ ...registrySettingsQuery, enabled: !can.limited, retry: false })
   const set = useMutation({
     mutationFn: (on: boolean) => api<App>(`/apps/${app.id}/push-deploy`, { method: 'PUT', body: { on } }),
     onSuccess: (a) => queryClient.setQueryData(appQuery(app.id).queryKey, (old: App | undefined) => (old ? { ...old, push_deploy: a.push_deploy } : old)),

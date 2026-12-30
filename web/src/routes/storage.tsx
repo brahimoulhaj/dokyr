@@ -6,11 +6,13 @@ import { ActionsMenu } from '../components/actions-menu'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, cx, Empty, ErrorNote, Field, HttpOnlyChoice, PageHeader, Panel, QueryState } from '../components/ui'
+import { TabNav } from '../components/tabs'
 import { api, objectStoreQuery, type ObjectStore } from '../lib/api'
 import { dateTime, formatBytes, timeAgo } from '../lib/format'
 import { locale, useT } from '../lib/i18n'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
+import { storageTabs, type StorageTab } from '../lib/tabs'
 
 type Bucket = { name: string; created_at: string; size: number; objects: number; truncated: boolean }
 type AccessKey = { id: string; name: string; bucket: string; access_key: string; permission: 'read' | 'write'; created_at: string }
@@ -20,8 +22,6 @@ const settingsKey = objectStoreQuery.queryKey
 const bucketsKey = ['object-store', 'buckets'] as const
 const keysKey = ['object-store', 'keys'] as const
 
-export const storageTabs = ['overview', 'buckets', 'keys'] as const
-export type StorageTab = (typeof storageTabs)[number]
 const toastId = 'object-store'
 
 export function StoragePage() {
@@ -61,6 +61,7 @@ export function StoragePage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={ts.pageTitle}
         title={<>{ts.pageTitle} <Badge tone="warn">{ts.experimental}</Badge></>}
         subtitle={ts.intro}
         actions={data && can.admin && (data.enabled ? (
@@ -81,7 +82,7 @@ export function StoragePage() {
         <Panel><Empty title={ts.off} /></Panel>
       ) : (
         <>
-          <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={ts.title}>
+          <TabNav label={ts.title} current={tab}>
             {storageTabs.map((name) => (
               <Link
                 key={name}
@@ -93,7 +94,7 @@ export function StoragePage() {
                 {ts.tabs[name]}
               </Link>
             ))}
-          </nav>
+          </TabNav>
           {tab === 'overview' && <Panel>
             <dl className="grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-2">
               <Row label={ts.state}><StateBadge state={data.state} /></Row>
@@ -203,7 +204,7 @@ function Buckets({ onCreate, onNewKey }: { onCreate: () => void; onNewKey: (buck
     return b.truncated ? ts.more(n) : n
   }
   return (
-    <Panel title={ts.buckets} actions={<Button type="button" variant="ghost" onClick={onCreate}>{ts.newBucket}</Button>}>
+    <Panel title={ts.buckets} actions={can.share && <Button type="button" variant="ghost" onClick={onCreate}>{ts.newBucket}</Button>}>
       {!buckets.data ? (
         <div className="p-4"><QueryState loading={buckets.isPending} error={buckets.error} what={ts.bucketsWhat} /></div>
       ) : buckets.data.length === 0 ? (
@@ -228,11 +229,11 @@ function Buckets({ onCreate, onNewKey }: { onCreate: () => void; onNewKey: (buck
                   <td className="px-4 py-2 text-end text-muted">{formatBytes(b.size)}</td>
                   <td className="px-4 py-2 text-muted" title={dateTime(b.created_at)}>{timeAgo(b.created_at)}</td>
                   <td className="px-4 py-2 text-end">
-                    <ActionsMenu label={ts.actions} ariaLabel={`${ts.actions}: ${b.name}`}
+                    {can.share && <ActionsMenu label={ts.actions} ariaLabel={`${ts.actions}: ${b.name}`}
                       items={[
                         { label: ts.newKeyFor, onSelect: () => onNewKey(b.name) },
                         ...(can.remove ? [{ label: ts.delete, danger: true, onSelect: () => setDeleting(b.name) }] : []),
-                      ]} />
+                      ]} />}
                   </td>
                 </tr>
               ))}
@@ -287,7 +288,7 @@ function AccessKeys({ onCreate }: { onCreate: () => void }) {
     onError: (e) => toast.error(ts.failedToast, { id: toastId, description: e.message }),
   })
   return (
-    <Panel title={ts.keys} actions={<Button type="button" variant="ghost" onClick={onCreate}>{ts.newKey}</Button>}>
+    <Panel title={ts.keys} actions={can.share && <Button type="button" variant="ghost" onClick={onCreate}>{ts.newKey}</Button>}>
       {!keys.data ? (
         <div className="p-4"><QueryState loading={keys.isPending} error={keys.error} what={ts.keysWhat} /></div>
       ) : keys.data.length === 0 ? (

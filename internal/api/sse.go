@@ -34,6 +34,15 @@ func startSSE(w http.ResponseWriter) (*sseStream, error) {
 	return s, nil
 }
 
+// resumeAfter is the id of the last event the browser got. Its own reconnects send it as a
+// header; a page that closed the stream and opens it again can only put it in the address.
+func resumeAfter(r *http.Request) string {
+	if id := r.Header.Get("Last-Event-ID"); id != "" {
+		return id
+	}
+	return r.URL.Query().Get("after")
+}
+
 // event sends one event. id may be empty; when set, a reconnecting browser sends it back
 // as Last-Event-ID so the stream can resume where it stopped. data is sent as JSON, which
 // never contains a raw newline, so it always fits the one-line "data:" field.

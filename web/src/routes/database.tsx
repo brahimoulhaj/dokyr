@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Fragment, useState } from 'react'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { Button, CheckOption, ConfirmButton, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
+import { TabNav } from '../components/tabs'
 import { api, projectsQuery } from '../lib/api'
 import { databaseCatalogQuery, databaseOperationsQuery, databaseQuery, databasesQuery, engineLabel, nameClash, versionLabel, type DatabaseAccepted, type DatabaseInstance, type DatabaseOperation, type ManagedDatabase } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
@@ -16,9 +17,9 @@ import { DatabaseBackups } from '../components/database-backups'
 import { DatabaseAccess } from '../components/database-access'
 import { DatabasePublicAccess, PublicConnection } from '../components/database-public'
 import { useCan } from '../lib/roles'
+import { databaseTabs, type DatabaseTab } from '../lib/tabs'
+import { Editable } from '../components/editable'
 
-export const databaseTabs = ['overview', 'access', 'connection', 'backups', 'logs', 'metrics', 'settings'] as const
-export type DatabaseTab = typeof databaseTabs[number]
 
 export function DatabasePage() {
   const can = useCan()
@@ -27,7 +28,8 @@ export function DatabasePage() {
   const db = useQuery(databaseQuery(databaseId))
   // Redis has no databases and users to manage, and no backups, Adminer or public port.
   const sql = db.data?.engine !== 'redis'
-  const tabs = databaseTabs.filter((key) => sql || (key !== 'access' && key !== 'backups'))
+  // The connection is a password: not for viewers.
+  const tabs = databaseTabs.filter((key) => (sql || (key !== 'access' && key !== 'backups')) && (key !== 'connection' || can.write))
   const tab = tabs.find((key) => key === search.tab) ?? 'overview'
   const projects = useQuery(projectsQuery)
   const operations = useQuery(databaseOperationsQuery)
@@ -41,10 +43,11 @@ export function DatabasePage() {
   const busy = action.isPending || d?.status === 'provisioning' || d?.status === 'stopping' || operations.data?.some((op) => op.instance_id === databaseId) === true
   const ready = d?.status === 'running' && d.runtime === 'running' && d.desired_state === 'running'
   const active = d && ['running', 'restarting', 'paused'].includes(d.runtime)
+  const label = (key: DatabaseTab) => key === 'backups' ? t.databases.backupsTab : t.databases[key]
   return <div className="space-y-6">
-    <PageHeader title={<>{d?.name ?? t.databases.title}{d && <DatabaseStatus value={d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status} />}</>} crumbs={<Link to="/databases" className="hover:text-fg">{t.databases.title}</Link>}
+    <PageHeader tab={d && `${label(tab)} · ${d.name}`} title={<>{d?.name ?? t.databases.title}{d && <DatabaseStatus value={d.status === 'running' && d.runtime !== 'running' ? d.runtime : d.status} />}</>} crumbs={<Link to="/databases" className="hover:text-fg">{t.databases.title}</Link>}
       subtitle={d && `${engineLabel(d.engine)} ${versionLabel(d.version)}`}
-      actions={d && <>
+      actions={d && can.write && <>
         <div className="flex items-center gap-2">
           <Button variant="ghost" disabled={busy || ready} onClick={() => action.mutate('start')}>{t.databases.start}</Button>
           <ConfirmButton variant="ghost" label={t.databases.stop} confirm={t.databases.confirmStop} disabled={busy || (!active && d.desired_state === 'stopped')} pending={action.isPending} onConfirm={() => action.mutate('stop')} />
@@ -58,10 +61,10 @@ export function DatabasePage() {
     {action.error && <ErrorNote>{action.error.message}</ErrorNote>}
     {d?.error && <ErrorNote>{d.error}</ErrorNote>}
     {d && <>
-      <nav aria-label={t.databases.title} className="flex gap-4 overflow-x-auto border-b border-line">
+      <TabNav label={t.databases.title} current={tab} className="gap-4">
         {tabs.map((key) => <Link key={key} to="/databases/$databaseId" params={{ databaseId }} search={{ tab: key }} aria-current={tab === key ? 'page' : undefined}
-          className={cx('border-b-2 px-1 py-2 text-sm whitespace-nowrap', tab === key ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-fg')}>{key === 'backups' ? t.databases.backupsTab : t.databases[key]}</Link>)}
-      </nav>
+          className={cx('border-b-2 px-1 py-2 text-sm whitespace-nowrap', tab === key ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-fg')}>{label(key)}</Link>)}
+      </TabNav>
       {tab === 'overview' && <>
         <Panel title={t.databases.overview}><dl className="grid gap-x-6 gap-y-4 p-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
           <Detail label={t.databases.project}><Link to="/projects/$projectId" params={{ projectId: d.project_id }} className="text-accent hover:underline">{projects.data?.find((p) => p.id === d.project_id)?.name ?? d.project_id}</Link></Detail>
@@ -74,16 +77,16 @@ export function DatabasePage() {
       </>}
       {tab === 'backups' && <DatabaseBackups d={d} busy={!!busy} />}
       {tab === 'connection' && <Connection key={d.id} d={d} busy={busy} />}
-      {tab === 'access' && <DatabaseAccess d={d} busy={busy} />}
+      {tab === 'access' && <Editable><DatabaseAccess d={d} busy={busy} /></Editable>}
       {tab === 'logs' && <DatabaseLogs id={d.id} />}
       {tab === 'metrics' && <ResourceMetrics kind="databases" id={d.id} />}
-      {tab === 'settings' && <div className="space-y-5">
+      {tab === 'settings' && <Editable className="space-y-5">
         <RenameDatabase key={`${d.id}:${d.name}`} d={d} busy={busy} />
         <DatabasePlacement d={d} busy={busy} />
         <DatabaseProject key={`${d.id}:${d.project_id}`} d={d} busy={busy} />
         {sql && <DatabasePublicAccess d={d} busy={busy} />}
         {can.remove && <RemoveDatabase d={d} busy={busy} />}
-      </div>}
+      </Editable>}
     </>}
   </div>
 }
@@ -179,7 +182,7 @@ function RenameDatabase({ d, busy }: { d: DatabaseInstance; busy: boolean }) {
   })
   return <Panel title={t.databases.renameTitle}><form className="max-w-xl space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); if (name !== d.name) save.mutate() }}>
     <fieldset disabled={busy || save.isPending} className="space-y-4">
-      <Field name="rename-database" label={t.common.name} hint={t.databases.nameHint} required maxLength={48} pattern="[a-z][a-z0-9-]*" autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); save.reset() }} />
+      <Field name="rename-database" label={t.common.name} hint={t.databases.nameHint} required maxLength={48} pattern="[a-z][a-z0-9\-]*" autoComplete="off" value={name} onChange={(e) => { setName(e.target.value); save.reset() }} />
       <p className="text-xs text-muted">{t.databases.renameHint(d.name)}</p>
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       <Button disabled={!name || name === d.name}>{save.isPending ? t.common.saving : t.databases.rename}</Button>

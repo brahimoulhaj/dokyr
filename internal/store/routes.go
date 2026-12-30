@@ -116,7 +116,7 @@ func (s *Store) DeleteRoute(ctx context.Context, routeID string) error {
 
 // AllRoutes lists every route, by hostname then path.
 func (s *Store) AllRoutes(ctx context.Context) ([]Route, error) {
-	return s.listRoutes(ctx, fmt.Sprintf(appInOrg, "r.app_id"), inOrg(ctx)...)
+	return s.listRoutes(ctx, fmt.Sprintf(appInScope, "r.app_id"), inScope(ctx)...)
 }
 
 // AppRoutes lists the routes that send traffic to an app.
@@ -211,7 +211,8 @@ func (s *Store) ProxySites(ctx context.Context) ([]ProxySite, error) {
 	for i := range out {
 		SortPaths(out[i].Paths)
 	}
-	redirects, err := s.ListRedirects(ctx)
+	// Of every organisation, whoever's request rebuilds the configuration.
+	redirects, err := s.ListRedirects(WithOrg(ctx, ""))
 	if err != nil {
 		return nil, err
 	}

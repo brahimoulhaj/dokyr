@@ -75,15 +75,15 @@ export function DeploymentTimeline({ deployment }: { deployment: Deployment }) {
           const left = ((s.from - start) / total) * 100
           const width = Math.max(0.75, ((s.to - s.from) / total) * 100)
           return (
-            <li key={s.phase + i} className="grid grid-cols-[minmax(8rem,12rem)_1fr_4.5rem] items-center gap-3 text-xs">
-              <span className={cx('truncate', failedHere ? (failedTone === 'danger' ? 'text-danger' : 'text-muted') : 'text-fg')}>
+            <li key={s.phase + i} className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_3.5rem] sm:grid-cols-[minmax(8rem,12rem)_1fr_4.5rem] items-center gap-3 text-xs">
+              <span className={cx('min-w-0', failedHere ? (failedTone === 'danger' ? 'text-danger' : 'text-muted') : 'text-fg')}>
                 {t.app.phase[s.phase]}
                 {failedHere && (
-                  <span className="ms-1.5 text-[0.7rem]">
+                  <span className="ms-1.5 text-xs">
                     · {deployment.status === 'cancelled' ? t.app.timelineCancelledHere : t.app.timelineFailedHere}
                   </span>
                 )}
-                {rolledBack && <span className="ms-1.5 text-[0.7rem] text-muted">· {t.app.timelineRolledBackHere}</span>}
+                {rolledBack && <span className="ms-1.5 text-xs text-muted">· {t.app.timelineRolledBackHere}</span>}
               </span>
               <span className="relative h-2 overflow-hidden rounded-full bg-raised" aria-hidden>
                 <span

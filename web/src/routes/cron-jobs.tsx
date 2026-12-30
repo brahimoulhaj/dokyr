@@ -82,6 +82,7 @@ export function CronJobsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={tc.title}
         title={<>{tc.title}<HelpTip label={tc.title}>{tc.intro}</HelpTip></>}
         actions={data && data.jobs.length > 0 && on && <Button onClick={() => setEditing('new')}>{tc.add}</Button>}
       />
@@ -304,7 +305,7 @@ function JobForm({ job, list, guard, onDone }: { job: CronJob | null; list: Cron
         </div>
         <textarea id="cron-command" name="cron-command" required dir="ltr" rows={12} maxLength={32768} spellCheck={false} autoComplete="off" autoCapitalize="none" wrap="off"
           value={form.command} onChange={set('command')} placeholder={'#!/bin/bash\nset -euo pipefail\n\ndocker system prune -f'}
-          className="block w-full resize-y border border-line bg-bg px-3 py-2 font-mono text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none" />
+          className="block w-full resize-y border border-line bg-bg px-3 py-2 font-mono text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none" />
       </div>
       <Field label={tc.user} hint={tc.userHint} hintTooltip name="cron-user" required dir="ltr" maxLength={32}
         value={form.user} onChange={set('user')} autoComplete="off" spellCheck={false} autoCapitalize="none" />

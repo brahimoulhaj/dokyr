@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { Badge, Button, CheckOption, ConfirmButton, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
+import { TabNav } from '../components/tabs'
 import { api, appQuery, appsQuery, isWildcard, projectQuery, projectsQuery, routesQuery, type App, type Project, type Route } from '../lib/api'
 import { appSource, appStatus, deployFailed } from '../lib/format'
 import { useT } from '../lib/i18n'
@@ -18,13 +19,13 @@ import { ContextBreadcrumb } from '../components/context-breadcrumb'
 import { poll } from '../lib/live'
 import { useCan } from '../lib/roles'
 import { confirmWithPasskey, ownPasskeyQuery } from '../lib/passkeys'
+import { projectTabs, type ProjectTab } from '../lib/tabs'
 import { toast } from '@yusufceng1z/ding-react'
 import { BulkBar, BulkButton, BulkNames, SelectAll } from '../components/bulk-bar'
 import { ConfirmModal } from '../components/confirm-dialog'
 import { PasswordConfirmDialog } from '../components/password-confirm-dialog'
+import { Editable } from '../components/editable'
 
-export const projectTabs = ['apps', 'databases', 'routing', 'environment', 'settings'] as const
-export type ProjectTab = (typeof projectTabs)[number]
 
 export function ProjectPage() {
   const { projectId } = useParams({ strict: false }) as { projectId: string }
@@ -37,7 +38,10 @@ export function ProjectPage() {
   const [addingDatabase, setAddingDatabase] = useState(false)
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { tab?: string }
-  const tab: ProjectTab = projectTabs.includes(search.tab as ProjectTab) ? (search.tab as ProjectTab) : 'apps'
+  const can = useCan()
+  // The shared variables show their values, which are not for viewers.
+  const tabs = projectTabs.filter((name) => name !== 'environment' || can.write)
+  const tab: ProjectTab = tabs.includes(search.tab as ProjectTab) ? (search.tab as ProjectTab) : 'apps'
   const t = useT()
 
   if (!project.data) {
@@ -50,9 +54,11 @@ export function ProjectPage() {
   }
   const p = project.data
 
+  const label = { apps: t.project.apps, databases: t.databases.title, routing: t.routing.title, environment: t.project.envTab, settings: t.common.settings }
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={`${label[tab]} · ${p.name}`}
         crumbs={<ContextBreadcrumb projectId={p.id} projectName={p.name} projectTab={tab} />}
         title={<>{p.name}<FavoriteButton projectId={p.id} className="-my-2 -ms-2" /></>}
         subtitle={
@@ -63,12 +69,12 @@ export function ProjectPage() {
             </>
           )
         }
-        actions={tab === 'apps' ? <Button onClick={() => navigate({ to: '/projects/$projectId/new', params: { projectId: p.id } })}>{t.project.newApp}</Button>
+        actions={!can.write ? undefined : tab === 'apps' ? <Button onClick={() => navigate({ to: '/projects/$projectId/new', params: { projectId: p.id } })}>{t.project.newApp}</Button>
           : tab === 'databases' ? <Button onClick={() => setAddingDatabase(true)}>{t.databases.add}</Button> : undefined}
       />
 
-      <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={p.name}>
-        {projectTabs.map((name) => (
+      <TabNav label={p.name} current={tab}>
+        {tabs.map((name) => (
           <Link
             key={name}
             to="/projects/$projectId"
@@ -77,12 +83,12 @@ export function ProjectPage() {
             className={cx('border-b-2 px-3 py-1.5 text-sm whitespace-nowrap', name === tab ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
             aria-current={name === tab ? 'page' : undefined}
           >
-            {{ apps: t.project.apps, databases: t.databases.title, routing: t.routing.title, environment: t.project.envTab, settings: t.common.settings }[name]}
+            {label[name]}
             {name === 'apps' && apps.data && <span className="ms-1.5 text-xs text-muted">{apps.data.length}</span>}
             {name === 'databases' && databases.data && <span className="ms-1.5 text-xs text-muted">{databases.data.length}</span>}
           </Link>
         ))}
-      </nav>
+      </TabNav>
 
       {tab === 'apps' && (
         <Panel>
@@ -218,13 +224,13 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
 
   return (
     <>
-      <div className="border-b border-line px-4 py-2.5">
+      {can.write && <div className="border-b border-line px-4 py-2.5">
         <SelectAll checked={all} some={chosen.length > 0} label={chosen.length > 0 ? t.project.selected(chosen.length) : t.project.selectAll}
           onChange={(on) => setPicked(new Set(on ? apps.map((a) => a.id) : []))} />
-      </div>
+      </div>}
       <ul className="divide-y divide-line">
         {apps.map((a) => (
-          <AppRow servers={servers.error ? undefined : servers.data} key={a.id} app={a} routes={routes.filter((r) => r.app_id === a.id)} picked={picked.has(a.id)} onPick={(on) => toggle(a.id, on)} />
+          <AppRow servers={servers.error ? undefined : servers.data} key={a.id} app={a} routes={routes.filter((r) => r.app_id === a.id)} picked={picked.has(a.id)} onPick={can.write ? (on) => toggle(a.id, on) : undefined} />
         ))}
       </ul>
 
@@ -269,17 +275,18 @@ function AppList({ projectId, apps, routes }: { projectId: string; apps: App[]; 
   )
 }
 
-/** One app in the list. It asks for the app on its own to learn what the container is doing. */
-function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<typeof useServers>['data']; app: App; routes: Route[]; picked: boolean; onPick: (on: boolean) => void }) {
+/** One app in the list. It asks for the app on its own to learn what the container is doing.
+ * Without onPick, for viewers, it has no checkbox and no way into the container. */
+function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<typeof useServers>['data']; app: App; routes: Route[]; picked: boolean; onPick?: (on: boolean) => void }) {
   const live = useQuery({ ...appQuery(app.id), refetchInterval: poll(10_000) })
   const t = useT()
   const now = live.data ?? app
   const status = appStatus(now, false)
   return (
     <li className={cx('flex items-center gap-2 pe-4', picked && 'bg-raised')}>
-      <label className="flex cursor-pointer items-center self-stretch ps-4">
+      {onPick && <label className="flex cursor-pointer items-center self-stretch ps-4">
         <input type="checkbox" className="accent-[var(--color-accent)]" checked={picked} onChange={(e) => onPick(e.target.checked)} aria-label={t.project.selectApp(app.name)} />
-      </label>
+      </label>}
       <Link
         to="/projects/$projectId/apps/$appId"
         params={{ projectId: app.project_id, appId: app.id }}
@@ -308,9 +315,9 @@ function AppRow({ app, routes, picked, onPick, servers }: { servers: ReturnType<
       </Link>
       {/* On a phone there is no room beside the name; the app's own page has it too. */}
       <span className="hidden shrink-0 sm:block"><MoveToDatabases app={app} className="text-xs" /></span>
-      <Link to="/projects/$projectId/apps/$appId" params={{ projectId: app.project_id, appId: app.id }} search={{ tab: 'terminal' }} className="shrink-0 border border-line px-2 py-1.5 text-xs text-muted hover:border-accent hover:text-accent" aria-label={`${t.terminal.title}: ${app.name}`}>
+      {onPick && <Link to="/projects/$projectId/apps/$appId" params={{ projectId: app.project_id, appId: app.id }} search={{ tab: 'terminal' }} className="shrink-0 border border-line px-2 py-1.5 text-xs text-muted hover:border-accent hover:text-accent" aria-label={`${t.terminal.title}: ${app.name}`}>
         <span aria-hidden className="me-1 font-mono">&gt;_</span>{t.terminal.title}
-      </Link>
+      </Link>}
     </li>
   )
 }
@@ -417,16 +424,16 @@ function ProjectSettings({ project }: { project: Project }) {
 
   return (
     <>
-      <form onSubmit={submit} className="space-y-5 p-5">
+      <Editable><form onSubmit={submit} className="space-y-5 p-5">
         <Field label={t.common.name} name="project-name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
         <Field label={t.common.description} name="project-description" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
         {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
         <Button type="submit" disabled={!dirty || save.isPending}>
           {save.isPending ? t.common.saving : t.common.save}
         </Button>
-      </form>
+      </form></Editable>
       {can.remove && <section className="space-y-3 border-t border-danger/30 p-5">
-        <h3 className="font-pixel text-xs text-danger uppercase">{t.project.deleteProject}</h3>
+        <h3 className="text-sm font-medium text-danger">{t.project.deleteProject}</h3>
         <p className="text-xs text-muted">{project.app_count > 0 ? t.project.deleteBlocked : t.project.deleteWarning}</p>
         <ConfirmButton
           label={t.project.deleteProject}

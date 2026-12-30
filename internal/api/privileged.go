@@ -85,6 +85,9 @@ func (s *Server) mayChangeApp(w http.ResponseWriter, r *http.Request, prev, next
 	if isAdmin(userFrom(r.Context())) {
 		return true
 	}
+	if !s.mayMount(w, r, prev, next) {
+		return false
+	}
 	if msg := hostAccessProblem(prev, next); msg != "" {
 		writeError(w, http.StatusForbidden, "forbidden", msg)
 		return false

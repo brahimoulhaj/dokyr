@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { TerminalWindow } from '@phosphor-icons/react'
+import { Dialog } from '@base-ui/react/dialog'
+import { List, TerminalWindow } from '@phosphor-icons/react'
 import { passkeysSupported, unlockHostWithPasskey } from '../lib/passkeys'
 import { api, hostTerminalQuery, meQuery, metaQuery, updatesQuery, type Me } from '../lib/api'
 import { switchOrg } from '../lib/org'
 import { PasswordConfirmDialog } from './password-confirm-dialog'
 import { useLogout } from '../lib/logout'
 import { useT } from '../lib/i18n'
+import { load } from '../lib/load'
 import { useTheme } from '../lib/theme'
 import { LanguagePicker } from './langpicker'
 import { ThemePicker } from './themepicker'
@@ -24,7 +26,7 @@ import { CommandPalette } from './command-palette'
 import { useLiveChanges } from '../lib/live'
 import { Sidebar } from './sidebar'
 
-const HostTerminalDock = lazy(() => import('./host-terminal'))
+const HostTerminalDock = lazy(() => load(() => import('./host-terminal')))
 
 // The page itself never scrolls: the navbar and the sidebar stay put and only <main> scrolls.
 export function Shell() {
@@ -37,12 +39,14 @@ export function Shell() {
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const [picking, setPicking] = useState(false)
+  const [menu, setMenu] = useState(false) // the main menu, on a phone
   // 'hidden' keeps the shells running under a collapsed dock.
   const [terminal, setTerminal] = useState<'closed' | 'open' | 'hidden'>('closed')
   const t = useT()
   const qc = useQueryClient()
-  const mayOpen = !!me && me.role !== 'maintainer'
-  const mailOperation = useMailOperation(useCan().mailOperations)
+  const can = useCan()
+  const mayOpen = can.admin
+  const mailOperation = useMailOperation(can.mailOperations)
   const hostTerminal = useQuery({ ...hostTerminalQuery, enabled: mayOpen })
   const canTerminal = mayOpen && hostTerminal.data?.enabled !== false
   // What waits for the password: the host terminal asks for it again before a shell opens.
@@ -65,24 +69,60 @@ export function Shell() {
     main.current?.scrollTo(0, 0)
   }, [pathname])
 
+  const brand = (
+    <>
+      <Link to="/" className="font-pixel text-lg text-accent">
+        {meta.name}
+      </Link>
+      <div className="flex items-center gap-1">
+        {updates.data?.available ? (
+          <Link to="/settings" title={t.shell.updateAvailable(updates.data.latest ?? '')}>
+            <Badge tone="warn">{t.shell.update}</Badge>
+          </Link>
+        ) : (
+          <span className="text-xs text-muted">{meta.version}</span>
+        )}
+        <UpdateCheck updates={updates.data} />
+      </div>
+    </>
+  )
+
   return (
     <div className="flex h-full flex-col">
+      <a href="#content" onClick={(e) => { e.preventDefault(); main.current?.focus() }}
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:border focus:border-accent focus:bg-surface focus:px-4 focus:py-2 focus:text-sm">
+        {t.shell.skip}
+      </a>
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface">
-        <div className="flex h-full items-center gap-3 px-4 md:w-56 md:justify-between md:border-e md:border-line">
-          <Link to="/" className="font-pixel text-lg text-accent">
-            {meta.name}
-          </Link>
-          <div className="flex items-center gap-1">
-            {updates.data?.available ? (
-              <Link to="/settings" title={t.shell.updateAvailable(updates.data.latest ?? '')}>
-                <Badge tone="warn">{t.shell.update}</Badge>
-              </Link>
-            ) : (
-              <span className="text-[10px] text-muted">{meta.version}</span>
-            )}
-            <UpdateCheck updates={updates.data} />
-          </div>
+        <div className="flex items-center gap-1 ps-2 md:hidden">
+          <Dialog.Root open={menu} onOpenChange={setMenu}>
+            <Dialog.Trigger aria-label={t.shell.menu} className="flex size-9 items-center justify-center text-fg">
+              <List size={20} aria-hidden />
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Backdrop className="fixed inset-0 z-40 bg-bg/70 transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none" />
+              <Dialog.Popup
+                // Following any link of the menu closes it, to the open page too.
+                onClick={(e) => { if ((e.target as Element).closest('a')) setMenu(false) }}
+                className={cx(
+                  'fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col border-e border-line bg-surface shadow-2xl outline-none',
+                  'transition-transform duration-200 ease-out motion-reduce:transition-none',
+                  'data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full',
+                  'rtl:data-[starting-style]:translate-x-full rtl:data-[ending-style]:translate-x-full',
+                )}
+              >
+                <Dialog.Title className="sr-only">{t.shell.menu}</Dialog.Title>
+                <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line ps-4 pe-2">
+                  <div className="flex min-w-0 items-center gap-3">{brand}</div>
+                  <Dialog.Close aria-label={t.common.close} className="flex size-9 shrink-0 items-center justify-center text-muted hover:text-fg">×</Dialog.Close>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6"><Sidebar /></div>
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <Link to="/" className="font-pixel text-lg text-accent">{meta.name}</Link>
         </div>
+        <div className="hidden h-full w-64 shrink-0 items-center justify-between gap-3 border-e border-line px-4 md:flex">{brand}</div>
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2 px-2 sm:justify-between sm:px-4">
           <CommandPalette onOpenTerminal={canTerminal ? openTerminal : undefined} />
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -91,7 +131,7 @@ export function Shell() {
               onClick={() => setPicking(true)}
               aria-label={t.shell.chooseTheme}
               title={t.shell.theme}
-              className="flex size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg"
+              className="hidden size-8 items-center justify-center border border-transparent text-muted hover:border-line hover:text-fg sm:flex"
             >
               <PaletteIcon />
             </button>
@@ -119,12 +159,12 @@ export function Shell() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="shrink-0 border-b border-line bg-surface md:w-56 md:overflow-y-auto md:border-e md:border-b-0">
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-64 shrink-0 overflow-y-auto border-e border-line bg-surface md:block">
           <Sidebar />
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+          <main ref={main} id="content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 outline-none md:p-6">
             <Outlet />
           </main>
           {terminal !== 'closed' && (

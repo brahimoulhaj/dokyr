@@ -16,7 +16,7 @@ export function SearchBox({ value, onChange, label }: { value: string; onChange:
   return <label className="relative flex min-w-48 flex-1 items-center">
     <MagnifyingGlass aria-hidden size={14} className="pointer-events-none absolute start-2.5 text-muted" />
     <input type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)}
-      className="h-8 w-full border border-line bg-bg ps-8 pe-2 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none" />
+      className="h-8 w-full border border-line bg-bg ps-8 pe-2 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none" />
   </label>
 }
 

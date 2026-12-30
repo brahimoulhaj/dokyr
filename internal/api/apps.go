@@ -756,7 +756,7 @@ func (s *Server) handleListApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, mapSlice(list, func(a store.App) appJSON {
-		out := toAppJSON(a)
+		out := appFor(userFrom(r.Context()), a)
 		out.LastDeployStatus, out.LastDeployError = last[a.ID].Status, last[a.ID].Error
 		out.LastDeployCause = causeOf(i18n.FromRequest(r), last[a.ID].Error)
 		if s.deployer != nil {
@@ -811,7 +811,7 @@ func (s *Server) handleGetApp(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "last deployment", err)
 		return
 	}
-	out := toAppJSON(a)
+	out := appFor(userFrom(r.Context()), a)
 	out.LastDeployStatus, out.LastDeployError = last.Status, last.Error
 	out.LastDeployCause = causeOf(i18n.FromRequest(r), last.Error)
 	if s.deployer != nil {

@@ -121,7 +121,7 @@ function RegistrarDetails({ name, sets }: { name: string; sets: RRSet[] }) {
     {!servers.length ? <ErrorNote>{tr.noNS}</ErrorNote> : <>
       <div className="grid gap-3 lg:grid-cols-2">
         {servers.map(({ host, addresses }, i) => <div key={host} className="space-y-1 border border-line bg-bg p-3">
-          <p className="font-pixel text-xs text-muted">NS {i + 1}</p>
+          <p className="text-xs text-muted tabular-nums">NS {i + 1}</p>
           <CopyDNSValue value={host} />
           {addresses.map(ip => <CopyDNSValue key={ip} value={ip} />)}
           {!addresses.length && (host === name || host.endsWith('.' + name)) && <p className="text-xs text-danger">{tr.missingGlue}</p>}

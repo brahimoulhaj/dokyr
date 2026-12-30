@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Icon } from '@phosphor-icons/react'
 import { MagnifyingGlass } from '@phosphor-icons/react/dist/csr/MagnifyingGlass'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
@@ -27,15 +27,17 @@ import { Gift } from '@phosphor-icons/react/dist/csr/Gift'
 import { api, projectsQuery } from '../lib/api'
 import { useCan } from '../lib/roles'
 import { languages, setLang, useLang, useT } from '../lib/i18n'
+import { load } from '../lib/load'
 import { setTheme, themes, useTheme } from '../lib/theme'
 import { useLogout } from '../lib/logout'
-import { NewProject } from '../routes/projects'
-import { NewDatabase } from '../routes/databases'
-import { AddExternal } from '../routes/registries'
+import { NewProject } from './new-project'
 import { fold, useDebounced } from './list-controls'
 import { Sheet } from './sheet'
 import { openWhatsNew } from './whats-new'
-import { cx } from './ui'
+import { cx, QueryState } from './ui'
+
+const NewDatabase = lazy(() => load(async () => ({ default: (await import('../routes/databases')).NewDatabase })))
+const AddExternal = lazy(() => load(async () => ({ default: (await import('../routes/registries')).AddExternal })))
 
 type ResourceKind = 'project' | 'app' | 'database' | 'domain' | 'registry' | 'git' | 'storage'
 type Resource = { kind: ResourceKind; id: string; name: string; detail: string; project_id: string; project_name: string }
@@ -135,10 +137,14 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
     domain: t.routing.domains, registry: t.shell.registry, git: t.settingsGit.title, storage: t.settingsStorage.title,
   }
   const local: Entry[] = [
-    { id: 'new-app', label: c.newApp, icon: Plus, group: c.actions, keywords: 'create new app application', run: chooseProject },
-    { id: 'new-project', label: c.newProject, icon: Plus, group: c.actions, keywords: 'create new project', run: () => create({ kind: 'project' }) },
-    { id: 'new-database', label: c.newDatabase, icon: Plus, group: c.actions, keywords: 'create new database postgres pgvector mysql mariadb redis', run: () => create({ kind: 'database' }) },
-    { id: 'new-registry', label: c.registry, icon: Plus, group: c.actions, keywords: 'add connect registry', run: () => create({ kind: 'registry' }) },
+    ...(can.write ? [
+      { id: 'new-app', label: c.newApp, icon: Plus, group: c.actions, keywords: 'create new app application', run: chooseProject },
+      { id: 'new-database', label: c.newDatabase, icon: Plus, group: c.actions, keywords: 'create new database postgres pgvector mysql mariadb redis', run: () => create({ kind: 'database' }) },
+    ] : []),
+    ...(can.share ? [
+      { id: 'new-project', label: c.newProject, icon: Plus, group: c.actions, keywords: 'create new project', run: () => create({ kind: 'project' }) },
+      { id: 'new-registry', label: c.registry, icon: Plus, group: c.actions, keywords: 'add connect registry', run: () => create({ kind: 'registry' }) },
+    ] : []),
     ...(onOpenTerminal ? [{ id: 'host-terminal', label: t.shell.hostTerminal, icon: TerminalWindow, group: c.actions, keywords: 'open terminal shell console ssh host server root command line', run: () => { setOpen(false); onOpenTerminal() } }] : []),
     { id: 'choose-theme', label: t.shell.chooseTheme, detail: theme.name, icon: Palette, group: c.preferences, keywords: 'theme switch appearance dark light', run: () => chooseMode('theme') },
     { id: 'choose-language', label: t.shell.chooseLanguage, detail: languages.find((l) => l.code === lang)?.name, icon: Translate, group: c.preferences, keywords: 'language switch locale translate', run: () => chooseMode('language') },
@@ -151,11 +157,12 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
       ['activity', t.shell.activity, ClockCounterClockwise, '/activity'],
       ['routing', t.routing.domains, Globe, '/domains'],
       ['registry', t.shell.registry, Package, '/registry'],
-      ['storage', t.storage.title, HardDrives, '/storage'],
+      ...(can.limited ? [] : [['storage', t.storage.title, HardDrives, '/storage'] as const]),
       ['settings', t.common.settings, GearSix, '/settings'],
       ['git', t.settingsGit.title, GitBranch, '/git'],
       ['tokens', t.settingsTokens.title, GearSix, '/tokens'],
-      ...(!can.admin ? [] : [['backup', t.settingsBackup.title, ClockCounterClockwise, '/backups'] as const, ['cron', t.cronJobs.title, Timer, '/cron'] as const, ['migrations dokploy import', t.migrations.title, ArrowsLeftRight, '/migrations'] as const]),
+      ['backup', t.settingsBackup.title, ClockCounterClockwise, '/backups'],
+      ...(!can.admin ? [] : [['cron', t.cronJobs.title, Timer, '/cron'] as const, ['migrations dokploy import', t.migrations.title, ArrowsLeftRight, '/migrations'] as const]),
     ] as const).map(([id, label, icon, to]) => ({ id, label, icon, group: c.pages, keywords: id, run: () => { setOpen(false); void navigate({ to }) } })),
     ...([
       ['storage', t.settingsStorage.title, HardDrives],
@@ -216,7 +223,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
         className="flex h-8 min-w-8 items-center gap-2 border border-line px-2 text-xs text-muted hover:border-line-strong hover:text-fg sm:w-56 md:w-72">
         <MagnifyingGlass size={15} aria-hidden className="shrink-0" />
         <span className="hidden min-w-0 flex-1 truncate text-start sm:block">{c.search}</span>
-        <kbd dir="ltr" className="hidden border border-line bg-bg px-1 text-[10px] sm:block">{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+        <kbd dir="ltr" className="hidden border border-line bg-bg px-1 text-xs sm:block">{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-bg/70 backdrop-blur-[2px]" />
@@ -249,12 +256,12 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
                   if (!entry?.disabled) entry?.run()
                 }
               }} />
-            <Dialog.Close aria-label={t.common.close} className="shrink-0 border border-line px-1.5 py-0.5 text-[10px] text-muted hover:text-fg">Esc</Dialog.Close>
+            <Dialog.Close aria-label={t.common.close} className="shrink-0 border border-line px-1.5 py-0.5 text-xs text-muted hover:text-fg">Esc</Dialog.Close>
           </div>
           <div className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
             <div role="listbox" id={listId} aria-label={c.resources} aria-busy={loading || (mode === null && searching)}>
               {groups.map((group) => <div role="group" aria-label={group} key={group} className="mb-1">
-                <p aria-hidden className="px-2.5 pb-1 pt-2 text-[10px] font-medium tracking-wide text-muted uppercase">{group}</p>
+                <p aria-hidden className="px-2.5 pb-1 pt-2 text-xs font-medium tracking-wide text-muted uppercase">{group}</p>
                 {ordered.filter((entry) => entry.group === group).map((entry) => {
                   const id = `${listId}-${entry.id}`
                   const active = id === activeId
@@ -264,8 +271,8 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
                     className={cx('flex cursor-pointer items-center gap-3 border px-2.5 py-2', active ? 'border-line bg-raised' : 'border-transparent hover:bg-raised', entry.disabled && 'cursor-wait opacity-50')}>
                     <entry.icon size={17} aria-hidden className={cx('shrink-0', active ? 'text-accent' : 'text-muted')} />
                     <span className="min-w-0 flex-1"><span className="block truncate text-sm">{entry.label}</span>
-                      {entry.detail && <span className="block truncate text-[11px] text-muted">{entry.detail}</span>}</span>
-                    {entry.current ? <><span className="text-[10px] text-accent">{t.theme.current}</span><Check size={14} aria-hidden className="shrink-0 text-accent" /></> : active && <ArrowRight size={14} aria-hidden className="shrink-0 text-muted rtl:rotate-180" />}
+                      {entry.detail && <span className="block truncate text-xs text-muted">{entry.detail}</span>}</span>
+                    {entry.current ? <><span className="text-xs text-accent">{t.theme.current}</span><Check size={14} aria-hidden className="shrink-0 text-accent" /></> : active && <ArrowRight size={14} aria-hidden className="shrink-0 text-muted rtl:rotate-180" />}
                   </div>
                 })}
               </div>)}
@@ -278,7 +285,7 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
               {logout.error && <p role="alert" className="px-3 py-3 text-danger">{logout.error.message}</p>}
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-[10px] text-muted">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-xs text-muted">
             <span><kbd>↑ ↓</kbd> {c.navigate}</span><span><kbd>↵</kbd> {c.select}</span><span><kbd>Esc</kbd> {c.close}</span>
             {mode === null && !searching && hasMore && <span className="basis-full">{c.more}</span>}
           </div>
@@ -286,9 +293,11 @@ export function CommandPalette({ onOpenTerminal }: { onOpenTerminal?: () => void
       </Dialog.Portal>
     </Dialog.Root>
     <Sheet open={creation !== null} onOpenChange={(value) => !value && done()} title={title}>
-      {creation?.kind === 'project' && <NewProject onDone={done} />}
-      {creation?.kind === 'database' && <NewDatabase projectId={projectId} onDone={done} />}
-      {creation?.kind === 'registry' && <AddExternal onDone={done} />}
+      <Suspense fallback={<div className="p-5"><QueryState loading error={null} what="" /></div>}>
+        {creation?.kind === 'project' && <NewProject onDone={done} />}
+        {creation?.kind === 'database' && <NewDatabase projectId={projectId} onDone={done} />}
+        {creation?.kind === 'registry' && <AddExternal onDone={done} />}
+      </Suspense>
     </Sheet>
   </>
 }

@@ -79,7 +79,7 @@ func TestChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quiet()
+	wait("org_members")
 	if err := s.CreateSession(ctx, user.ID, "test-session", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}

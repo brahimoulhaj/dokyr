@@ -162,8 +162,8 @@ func (s *Store) ListProjectDBInstances(ctx context.Context, projectID string) ([
 }
 
 func (s *Store) listDBInstances(ctx context.Context, projectID string) ([]DBInstance, error) {
-	query := `SELECT ` + dbInstanceCols + ` FROM db_instances WHERE ` + fmt.Sprintf(projectInOrg, "project_id")
-	args := inOrg(ctx)
+	query := `SELECT ` + dbInstanceCols + ` FROM db_instances WHERE ` + fmt.Sprintf(projectInScope, "project_id")
+	args := inScope(ctx)
 	if projectID != "" {
 		query += ` AND project_id = ?`
 		args = append(args, projectID)

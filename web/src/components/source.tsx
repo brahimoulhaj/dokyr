@@ -6,7 +6,7 @@ import { rich, useT } from '../lib/i18n'
 import { useCan } from '../lib/roles'
 import { ComboField, type ComboOption } from './combobox'
 import { Fold } from './fold'
-import { CheckOption, cx, Field } from './ui'
+import { CheckOption, cx, Field, RadioGroup } from './ui'
 
 /** The source part of an app form, kept as strings while editing. */
 export type SourceForm = {
@@ -126,7 +126,7 @@ export function SourceToggle({ value, onChange, withOthers }: { value: SourceFor
     ...(withOthers ? [{ value: 'compose' as const, label: t.compose.compose }, { value: 'template' as const, label: t.templates.template }] : []),
   ]
   return (
-    <div role="radiogroup" aria-label={t.source.source} className="inline-flex max-w-full overflow-x-auto border border-line">
+    <RadioGroup label={t.source.source} className="inline-flex max-w-full overflow-x-auto border border-line">
       {choices.map((c) => (
         <button
           key={c.value}
@@ -142,7 +142,7 @@ export function SourceToggle({ value, onChange, withOthers }: { value: SourceFor
           {c.label}
         </button>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -176,7 +176,8 @@ function ImageFields({ form, onChange }: { form: SourceForm; onChange: (f: Sourc
   const registries = useQuery(registriesQuery)
   const chosen = registries.data?.find((r) => r.id === form.registry_id)
   // The built-in registry, when on: pulled with the panel's own account, no registry_id.
-  const builtin = useQuery({ ...registrySettingsQuery, retry: false })
+  const { limited } = useCan()
+  const builtin = useQuery({ ...registrySettingsQuery, enabled: !limited, retry: false })
   const domain = builtin.data?.enabled ? builtin.data.domain : ''
   const onBuiltin = domain !== '' && form.registry_id === '' && form.image.startsWith(domain + '/')
   const repos = useQuery({ ...repositoriesQuery, enabled: onBuiltin })
@@ -430,7 +431,8 @@ export function BuildFields({ form, onChange }: { form: SourceForm; onChange: (f
 /** Repository and branch pickers for a Git connection. */
 function ConnectedRepo({ form, onChange }: { form: SourceForm; onChange: (f: SourceForm) => void }) {
   const t = useT()
-  const repos = useQuery(gitReposQuery(form.git_source_id))
+  const can = useCan()
+  const repos = useQuery({ ...gitReposQuery(form.git_source_id), enabled: can.write })
   const selected = repos.data?.find((r) => r.clone_url === form.git_repository)
   const branches = useQuery({ ...gitBranchesQuery(form.git_source_id, selected?.full_name ?? ''), enabled: !!selected })
   // The saved values stay selectable when the lists do not (or no longer) hold them.

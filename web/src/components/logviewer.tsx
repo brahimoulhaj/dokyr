@@ -56,7 +56,7 @@ export function LogViewer({ url, refused }: { url: string | null; refused?: stri
           placeholder={t.logviewer.searchPlaceholder}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-8 min-w-0 flex-1 basis-40 border border-line bg-bg px-2 text-xs text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+          className="h-8 min-w-0 flex-1 basis-40 border border-line bg-bg px-2 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
         />
         <select aria-label={t.logviewer.lineLimit} value={limit} onChange={(e) => setLimit(Number(e.target.value))}
           className="h-8 border border-line bg-bg px-2 text-xs text-fg">
@@ -99,7 +99,7 @@ export function LogViewer({ url, refused }: { url: string | null; refused?: stri
           visible.map((l) => (
             <div key={l.n} className={cx('flex gap-3', !wrap && 'w-max')}>
               {l.time && (
-                <time className="shrink-0 text-muted/50 select-none" dateTime={l.time} title={new Date(l.time).toLocaleString()}>
+                <time className="shrink-0 text-muted select-none" dateTime={l.time} title={new Date(l.time).toLocaleString()}>
                   {time.format(new Date(l.time))}
                 </time>
               )}

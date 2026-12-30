@@ -219,10 +219,14 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, u store.User, tok
 		writeError(w, http.StatusInternalServerError, "internal", "internal server error")
 		return
 	}
-	if !allowed(w, r, u) {
+	if !allowed(w, r, u) || !reachable(w, r, u) {
 		return
 	}
-	ctx = context.WithValue(store.WithOrg(ctx, org), userKey, u)
+	ctx = store.WithOrg(ctx, org)
+	if limited(u) {
+		ctx = store.WithProjects(ctx, u.ProjectIDs)
+	}
+	ctx = context.WithValue(ctx, userKey, u)
 	if token != nil {
 		ctx = context.WithValue(ctx, tokenKey, token)
 	}
@@ -254,14 +258,15 @@ func (s *Server) actAs(ctx context.Context, u store.User, org string) (store.Use
 	if err != nil {
 		return u, "", err
 	}
-	role, err := s.store.MemberRole(ctx, org, u.ID)
-	if errors.Is(err, store.ErrNotFound) && u.PlatformAdmin {
-		role, err = account.RoleOwner, nil
-	}
-	if err != nil {
+	member, err := s.store.Membership(ctx, org, u)
+	switch {
+	case errors.Is(err, store.ErrNotFound) && u.PlatformAdmin:
+		u.Role, u.OriginalOwner, u.AllProjects, u.ProjectIDs = account.RoleOwner, false, true, nil
+	case err != nil:
 		return u, "", err
+	default:
+		u = member
 	}
-	u.Role = role
 	if o.Status == store.OrgSuspended && !u.PlatformAdmin {
 		u.Suspended = true
 	}
@@ -293,11 +298,13 @@ func (s *Server) tokenAuth(w http.ResponseWriter, r *http.Request, header string
 // ownDeletes are the DELETE endpoints a maintainer keeps: their own sessions, login
 // methods, API tokens and connected applications, and the reset of the build limits
 // (which deletes nothing).
-// Turning an app's deploy hook off is a switch, not a deletion, and stays open too.
+// Turning an app's deploy hook off is a switch, not a deletion, and so is taking a project
+// off one's favorites: both stay open too.
 var ownDeletes = []string{"/api/auth/", "/api/tokens/", "/api/oauth/grants/", "/api/settings/builds"}
 
 // allowed applies the one rule that covers a whole class of endpoints: a maintainer
-// cannot delete. It is checked for every authenticated request, so a DELETE endpoint
+// cannot delete. (What a viewer may do, and a member limited to some projects, is in
+// access.go.) It is checked for every authenticated request, so a DELETE endpoint
 // added later is closed to maintainers without anyone remembering to say so.
 func allowed(w http.ResponseWriter, r *http.Request, u store.User) bool {
 	if u.Suspended && r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.HasPrefix(r.URL.Path, "/api/auth/") {
@@ -307,7 +314,7 @@ func allowed(w http.ResponseWriter, r *http.Request, u store.User) bool {
 	if u.Role == account.RoleOwner || u.Role == account.RoleAdmin || r.Method != http.MethodDelete {
 		return true
 	}
-	if strings.HasSuffix(r.URL.Path, "/deploy-hook") {
+	if strings.HasSuffix(r.URL.Path, "/deploy-hook") || strings.HasSuffix(r.URL.Path, "/favorite") {
 		return true
 	}
 	for _, p := range ownDeletes {
@@ -323,7 +330,7 @@ func allowed(w http.ResponseWriter, r *http.Request, u store.User) bool {
 func ownerOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if userFrom(r.Context()).Role != account.RoleOwner {
-			writeError(w, http.StatusForbidden, "forbidden", "only the owner can manage users")
+			writeError(w, http.StatusForbidden, "forbidden", "only an owner can manage users")
 			return
 		}
 		next(w, r)

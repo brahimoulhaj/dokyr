@@ -1,6 +1,7 @@
 import { Tooltip } from '@base-ui/react/tooltip'
-import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
+import { usePageTitle } from '../lib/title'
 import { LanguagePicker } from './langpicker'
 
 /** Supplemental help is available on hover, keyboard focus, and tap. */
@@ -8,7 +9,7 @@ export function HelpTip({ children, label }: { children: ReactNode; label: strin
   const [open, setOpen] = useState(false)
   return <Tooltip.Provider delay={150}>
     <Tooltip.Root open={open} onOpenChange={setOpen}>
-      <Tooltip.Trigger type="button" aria-label={label} onClick={() => setOpen(!open)} className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-[10px] leading-none text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">?</Tooltip.Trigger>
+      <Tooltip.Trigger type="button" aria-label={label} onClick={() => setOpen(!open)} className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-xs leading-none text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">?</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner sideOffset={6} className="z-50">
           <Tooltip.Popup className="max-w-[min(20rem,calc(100vw-2rem))] border border-line bg-raised px-3 py-2 text-xs leading-relaxed text-fg shadow-sm">{children}</Tooltip.Popup>
@@ -54,7 +55,7 @@ export function Field({ label, hint, hintTooltip, id, className, ...props }: Fie
         id={inputId}
         {...props}
         className={cx(
-          'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60',
+          'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted',
           'focus:border-accent focus:outline-none',
           className,
         )}
@@ -68,7 +69,7 @@ export function Badge({ children, tone = 'accent' }: { children: ReactNode; tone
   return (
     <span
       className={cx(
-        'inline-block border px-1.5 py-0.5 font-pixel text-[10px] uppercase leading-none',
+        'inline-block border px-1.5 py-1 font-mono text-xs leading-none normal-case first-letter:uppercase',
         tone === 'accent' && 'border-accent text-accent',
         tone === 'muted' && 'border-line-strong text-muted',
         tone === 'warn' && 'border-warn text-warn',
@@ -90,6 +91,7 @@ export function ErrorNote({ children }: { children: ReactNode }) {
 
 /** Centered card used by the setup and login screens. */
 export function AuthCard(props: { product: string; title: string; subtitle: string; children: ReactNode }) {
+  usePageTitle(props.title)
   return (
     <main className="flex min-h-full items-center justify-center p-4">
       <div className="w-full max-w-sm">
@@ -107,8 +109,10 @@ export function AuthCard(props: { product: string; title: string; subtitle: stri
   )
 }
 
-/** Page title with an optional breadcrumb trail above it and actions on the right. */
-export function PageHeader(props: { title: ReactNode; crumbs?: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+/** Page title with an optional breadcrumb trail above it and actions on the right. tab names
+ * the browser tab: needed when the title is more than text, or a section of the page is open. */
+export function PageHeader(props: { title: ReactNode; tab?: string; crumbs?: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  usePageTitle(props.tab ?? (typeof props.title === 'string' && props.title))
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="min-w-0">
@@ -121,13 +125,47 @@ export function PageHeader(props: { title: ReactNode; crumbs?: ReactNode; subtit
   )
 }
 
+// The label of the group whose choice an arrow key is changing. Choosing can replace the
+// form the group is in, and the group with it: the new one then takes the focus over.
+let moving = ''
+
+/** Choices drawn as buttons (role="radio"), with the keyboard of radio buttons: Tab reaches
+ * the chosen one, the arrow keys, Home and End choose another. */
+export function RadioGroup({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  const group = useRef<HTMLDivElement>(null)
+  const radios = () => [...(group.current?.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)') ?? [])]
+  // Not a layout effect: a field of the new form may take the focus itself (autoFocus), first.
+  useEffect(() => {
+    const all = radios()
+    const chosen = all.find((r) => r.getAttribute('aria-checked') === 'true') ?? all[0]
+    for (const r of all) r.tabIndex = r === chosen ? 0 : -1
+    if (moving === label) { moving = ''; chosen?.focus() }
+  })
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const all = radios()
+    const at = all.indexOf((e.target as HTMLElement).closest<HTMLElement>('[role="radio"]')!)
+    if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return
+    const forward = getComputedStyle(e.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1
+      : e.key === 'ArrowDown' || e.key === forward ? (at + 1) % all.length
+        : e.key.startsWith('Arrow') ? (at - 1 + all.length) % all.length : -1
+    if (to < 0) return
+    e.preventDefault()
+    moving = label
+    setTimeout(() => { moving = '' }, 200)
+    all[to].focus()
+    all[to].click()
+  }
+  return <div ref={group} role="radiogroup" aria-label={label} className={className} onKeyDown={onKeyDown}>{children}</div>
+}
+
 /** Bordered section. */
 export function Panel(props: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx('border border-line bg-surface', props.className)}>
       {(props.title || props.actions) && (
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-          <h2 className="font-pixel text-xs text-muted uppercase">{props.title}</h2>
+          <h2 className="text-sm font-medium">{props.title}</h2>
           {props.actions}
         </div>
       )}

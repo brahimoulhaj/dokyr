@@ -3,7 +3,7 @@ import { useCan } from '../lib/roles'
 import { useZones, usePowerDNS } from '../lib/powerdns'
 import { PowerDNSPanel, ZonePanel, DomainSetup } from '../components/powerdns'
 import { SearchBox } from '../components/list-controls'
-import { mailServerQuery } from './mail'
+import { mailServerQuery } from '../lib/mail'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@yusufceng1z/ding-react'
 import { useState, type FormEvent } from 'react'
@@ -17,6 +17,7 @@ import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
 import { ArrowsLeftRight } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight'
 import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, CheckOption, cx, ErrorNote, Field, PageHeader, Panel } from '../components/ui'
+import { TabNav } from '../components/tabs'
 import { api, routesQuery, routesByHost, hostHref, objectStoreQuery, panelSettingsQuery, registrySettingsQuery } from '../lib/api'
 import { useT } from '../lib/i18n'
 
@@ -26,15 +27,15 @@ function useMailDomains() {
 
 function useDomainInventory() {
   const t = useT()
+  const { serverOwner: owner, limited } = useCan()
   const routes = useQuery(routesQuery)
   const redirects = useQuery({ queryKey: redirectsKey, queryFn: () => api<Redirect[]>('/redirects') })
   const mail = useMailDomains()
   const server = useQuery(mailServerQuery).data
   const panel = useQuery({ ...panelSettingsQuery, retry: false }).data
-  const registry = useQuery({ ...registrySettingsQuery, retry: false }).data
-  const storage = useQuery({ ...objectStoreQuery, retry: false }).data
+  const registry = useQuery({ ...registrySettingsQuery, enabled: !limited, retry: false }).data
+  const storage = useQuery({ ...objectStoreQuery, enabled: !limited, retry: false }).data
   const zones = useZones()
-  const owner = useCan().serverOwner
   const enabled = usePowerDNS().data?.enabled
   const hosts = new Map<string, Set<string>>()
   const counts = new Map<string, number>()
@@ -62,6 +63,7 @@ function useDomainInventory() {
 export function DomainsPage() {
   const t = useT()
   const navigate = useNavigate()
+  const can = useCan()
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('')
   const { groups, error, loading, owner, dnsEnabled, zoneNames } = useDomainInventory()
@@ -69,7 +71,7 @@ export function DomainsPage() {
   const shown = [...groups.keys()].filter(h => h.includes(query) || groups.get(h)!.children.some(child => child.includes(query))).sort()
   return <div className="space-y-6">
     <PageHeader title={t.routing.domains} subtitle={t.routing.domainsIntro}
-      actions={<Button onClick={() => setAdding(true)}><Plus weight="bold" aria-hidden />{t.routing.addDomain}</Button>} />
+      actions={can.write && <Button onClick={() => setAdding(true)}><Plus weight="bold" aria-hidden />{t.routing.addDomain}</Button>} />
     <Sheet open={adding} onOpenChange={setAdding} title={t.routing.addDomain}>
       {adding && <DomainSetup onOpen={(hostname, dns) => {
         setAdding(false)
@@ -77,13 +79,13 @@ export function DomainsPage() {
       }} />}
     </Sheet>
     {error && <ErrorNote>{error.message}</ErrorNote>}
-    <Panel title={t.routing.domains + ' (' + groups.size + ')'} actions={(groups.size > 6 || !!filter) && <SearchBox label="Filter domains" value={filter} onChange={setFilter} />}>
+    <Panel title={t.routing.domains + ' (' + groups.size + ')'} actions={(groups.size > 6 || !!filter) && <SearchBox label={t.routing.filterDomains} value={filter} onChange={setFilter} />}>
       <div className="divide-y divide-line">
         {shown.map(host => <div key={host} className="flex flex-wrap items-center gap-x-4 px-4 hover:bg-raised">
           <Link to="/domains/$hostname" params={{ hostname: host }} className="flex min-w-0 flex-1 flex-wrap items-center gap-3 py-4 text-sm">
             <span dir="ltr" className="grow break-all">{host}</span>
             <span className="flex flex-wrap justify-end gap-2">
-              {!!groups.get(host)!.children.length && <Badge tone="muted">{groups.get(host)!.children.length} subdomains</Badge>}
+              {!!groups.get(host)!.children.length && <Badge tone="muted">{t.routing.subdomainCount(groups.get(host)!.children.length)}</Badge>}
               {!!groups.get(host)!.routes && <Badge tone="muted">{t.routing.pathCount(groups.get(host)!.routes)}</Badge>}
               {[...groups.get(host)!.labels].filter(label => label === 'Mail' || label === 'PowerDNS').map(label => <Badge tone="muted" key={label}>{label}</Badge>)}
             </span>
@@ -94,7 +96,7 @@ export function DomainsPage() {
             <Stack size={15} aria-hidden />{t.routing.dnsRecords}
           </Link>}
         </div>)}
-        {!shown.length && <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : filter ? 'No matching domains.' : 'Choose Add domain to create a DNS zone or connect an app.'}</p>}
+        {!shown.length && <p className="p-5 text-sm text-muted">{loading ? t.common.loading(t.routing.domains) : filter ? t.routing.noMatch : t.routing.noDomainsYet}</p>}
       </div>
     </Panel>
     {owner && <PowerDNSPanel />}
@@ -114,6 +116,7 @@ function DomainDetail({ hostname }: { hostname: string }) {
   const t = useT()
   const tr = t.routing
   const { hosts, routes, redirects, owner, server, mail: mailDomains, error } = useDomainInventory()
+  const { limited } = useCan()
   const root = rootDomain(hostname)
   const search = useSearch({ from: '/app/domains/$hostname' })
   const canDNS = owner && !hostname.startsWith('*.') && hostname.includes('.')
@@ -139,17 +142,17 @@ function DomainDetail({ hostname }: { hostname: string }) {
   const mail = mailDomains?.find(d => d.name === hostname)
   return (
     <div className="space-y-5">
-      <PageHeader title={<span className="flex min-w-0 items-center gap-3 font-mono text-xl font-semibold normal-case">
+      <PageHeader tab={`${hostname} · ${tr.domains}`} title={<span className="flex min-w-0 items-center gap-3 font-mono text-xl font-semibold normal-case">
         <GlobeHemisphereWest size={24} className="shrink-0 text-accent" aria-hidden />
         <span dir="ltr" className="break-all">{hostname}</span>
       </span>} crumbs={<div className="mb-3 flex flex-wrap items-center gap-2">
         <Link to="/domains" className="hover:text-accent">← {tr.domains}</Link>
         {root !== hostname && <><span>/</span><Link to="/domains/$hostname" params={{ hostname: root }} className="hover:text-accent">{root}</Link></>}
       </div>}
-        actions={mail ? <Link to="/mail" search={{ domain: mail.id }} className="text-sm text-accent">Mail →</Link>
+        actions={mail ? !limited && <Link to="/mail" search={{ domain: mail.id }} className="text-sm text-accent">Mail →</Link>
           : canDNS && server?.enabled && server.hostname !== hostname &&
             <ConfirmDialog tone="primary" label={tr.enableMail} title={tr.mailConfirm} message={tr.mailHint} confirm={tr.enableMail} pending={addMail.isPending} onConfirm={() => addMail.mutate()} />} />
-      <nav aria-label={hostname} className="flex gap-2 overflow-x-auto border-b border-line sm:gap-5">
+      <TabNav label={hostname} current={tab} className="gap-2 sm:gap-5">
         {tabs.map(({ id, label, icon: Icon, count }) => <Link key={label} to="/domains/$hostname" params={{ hostname }} search={id ? { tab: id } : {}}
           aria-current={tab === id ? 'page' : undefined}
           className={cx('flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-sm', tab === id ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg')}>
@@ -157,7 +160,7 @@ function DomainDetail({ hostname }: { hostname: string }) {
           {label}
           {!!count && <span className="text-xs text-muted">{count}</span>}
         </Link>)}
-      </nav>
+      </TabNav>
       {tab === 'dns' ? <ZonePanel name={hostname} mail={!!mail && !mail.pending} />
         : tab === 'redirects' ? <Redirects domain={hostname} />
           : <>
@@ -175,8 +178,9 @@ function BuiltInHosts({ domain }: { domain: string }) {
   const t = useT()
   const tr = t.routing
   const panel = useQuery({ ...panelSettingsQuery, retry: false }).data
-  const registry = useQuery({ ...registrySettingsQuery, retry: false }).data
-  const storage = useQuery({ ...objectStoreQuery, retry: false }).data
+  const { limited } = useCan()
+  const registry = useQuery({ ...registrySettingsQuery, enabled: !limited, retry: false }).data
+  const storage = useQuery({ ...objectStoreQuery, enabled: !limited, retry: false }).data
   const rows = [
     panel?.domain ? { host: panel.domain, httpOnly: panel.tls_mode === 'http_only', label: tr.panel, to: '/settings' as const } : null,
     registry?.enabled && registry.domain ? { host: registry.domain, httpOnly: registry.tls_mode === 'http_only', label: tr.registry, to: '/registry/builtin' as const } : null,
@@ -212,6 +216,7 @@ function Redirects({ domain }: { domain: string }) {
   const t = useT()
   const tr = t.routing
   const qc = useQueryClient()
+  const can = useCan()
   const [adding, setAdding] = useState(false)
   const redirects = useQuery({ queryKey: redirectsKey, queryFn: () => api<Redirect[]>('/redirects') })
   const scoped = redirects.data?.filter(r => belongsTo(r.hostname, domain))
@@ -223,7 +228,7 @@ function Redirects({ domain }: { domain: string }) {
   })
   return (
     <>
-      <Panel title={tr.redirects} actions={<Button type="button" variant="ghost" onClick={() => setAdding(true)}>{tr.redirectAdd}</Button>}>
+      <Panel title={tr.redirects} actions={can.write && <Button type="button" variant="ghost" onClick={() => setAdding(true)}>{tr.redirectAdd}</Button>}>
         <p className="border-b border-line px-4 py-3 text-xs text-muted">{tr.redirectsHint}</p>
         {redirects.error ? (
           <div className="p-4"><ErrorNote>{redirects.error.message}</ErrorNote></div>
@@ -239,8 +244,8 @@ function Redirects({ domain }: { domain: string }) {
                   <span dir="ltr" className="text-muted [overflow-wrap:anywhere]">{r.target}</span>
                   {r.tls_mode === 'http_only' && <Badge tone="muted">{t.common.httpOnly}</Badge>}
                 </span>
-                <ConfirmDialog label={tr.redirectRemove} title={tr.redirectRemoveTitle} message={tr.redirectRemoveMessage(r.hostname)} confirm={tr.redirectRemove}
-                  pending={remove.isPending && remove.variables === r.id} disabled={remove.isPending} onConfirm={() => remove.mutate(r.id)} />
+                {can.remove && <ConfirmDialog label={tr.redirectRemove} title={tr.redirectRemoveTitle} message={tr.redirectRemoveMessage(r.hostname)} confirm={tr.redirectRemove}
+                  pending={remove.isPending && remove.variables === r.id} disabled={remove.isPending} onConfirm={() => remove.mutate(r.id)} />}
               </li>
             ))}
           </ul>

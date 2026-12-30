@@ -69,7 +69,7 @@ export function DnsBadge({ state }: { state: DnsState }) {
       role="status"
       aria-label={`${t.status}: ${label}`}
       className={cx(
-        'inline-flex h-5 shrink-0 items-center gap-1.5 border px-1.5 font-pixel text-[10px] uppercase leading-none',
+        'inline-flex h-5 shrink-0 items-center gap-1.5 border px-1.5 font-mono text-xs leading-none normal-case',
         state === 'verified' && 'border-accent bg-accent text-accent-fg',
         state === 'cloudflare' && 'border-accent text-accent',
         state === 'elsewhere' && 'border-warn text-warn',
@@ -91,11 +91,11 @@ function Addresses({ list, expected }: { list: string[]; expected?: boolean }) {
   return (
     <>
       {shown.map((address) => (
-        <span key={address} dir="ltr" className={cx('border px-1.5 py-0.5 font-mono text-[11px] leading-none', expected ? 'border-dashed border-line-strong text-fg' : 'border-line bg-bg text-muted')}>
+        <span key={address} dir="ltr" className={cx('border px-1.5 py-0.5 font-mono text-xs leading-none', expected ? 'border-dashed border-line-strong text-fg' : 'border-line bg-bg text-muted')}>
           {address}
         </span>
       ))}
-      {rest.length > 0 && <span dir="ltr" title={rest.join(', ')} className="cursor-help text-[11px] text-muted">+{rest.length}</span>}
+      {rest.length > 0 && <span dir="ltr" title={rest.join(', ')} className="cursor-help text-xs text-muted">+{rest.length}</span>}
     </>
   )
 }

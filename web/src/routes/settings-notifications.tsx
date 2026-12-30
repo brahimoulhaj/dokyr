@@ -11,14 +11,11 @@ import { useT } from '../lib/i18n'
 import { withToast } from '../lib/toasts'
 import { DatabaseSelect } from './databases'
 import { useCan } from '../lib/roles'
+import { channelsQuery, rulesQuery, type Channel, type Rule } from '../lib/notifications'
 
 type Kind = { id: string; fields: string[]; secret: string[]; required: string[] }
-type Channel = { id: string; name: string; kind: string; config: Record<string, string | boolean>; last_sent_at: string | null; last_error: string; created_at: string }
-type Rule = { id: string; event: string; target_id: string; channel_id: string; enabled: boolean; threshold: number; duration_s: number }
 
 const kindsQuery = { queryKey: ['notifications', 'kinds'], queryFn: () => api<{ kinds: Kind[]; events: string[] }>('/notifications/kinds'), staleTime: Infinity }
-export const channelsQuery = { queryKey: ['notifications', 'channels'], queryFn: () => api<Channel[]>('/notification-channels') }
-export const rulesQuery = { queryKey: ['notifications', 'rules'], queryFn: () => api<Rule[]>('/alert-rules') }
 
 /** Settings → Notifications: channels (with a test send) and the rules that route events to them. */
 export function NotificationSettings() {
@@ -133,17 +130,17 @@ function Rules() {
   return <>
     <QueryState loading={rules.isPending} error={rules.error ?? toggle.error ?? remove.error} what={t.rules} />
     {rules.data && <Panel title={<span className="inline-flex items-center gap-2">{t.rules}<HelpTip label={t.rules}>{t.ruleHint}</HelpTip></span>}
-      actions={<Button variant="ghost" disabled={!channels.data?.length} onClick={() => setAdding(true)}>{t.addRule}</Button>}>
+      actions={can.write && <Button variant="ghost" disabled={!channels.data?.length} onClick={() => setAdding(true)}>{t.addRule}</Button>}>
       {rules.data.length === 0 ? <Empty title={t.noRules}>{t.noRulesHint}</Empty> :
         <ul className="divide-y divide-line">{rules.data.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm"><span>{t.events[r.event] ?? r.event}</span>{!r.enabled && <Badge tone="warn">{t.paused}</Badge>}</div>
             <p className="text-xs text-muted">{targetName(r)}{usage(r)} → {channels.data?.find((c) => c.id === r.channel_id)?.name ?? r.channel_id}</p>
           </div>
-          <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${t.events[r.event] ?? r.event}`} items={[
+          {can.write && <ActionsMenu label={t.actions} ariaLabel={`${t.actions} · ${t.events[r.event] ?? r.event}`} items={[
             { label: r.enabled ? t.disable : t.enable, disabled: toggle.isPending, onSelect: () => toggle.mutate(r) },
             ...(can.remove ? [{ label: t.deleteRule, danger: true, disabled: remove.isPending, onSelect: () => remove.mutate(r) }] : []),
-          ]} />
+          ]} />}
         </li>)}</ul>}
     </Panel>}
     <Sheet open={adding} onOpenChange={setAdding} title={t.addRule} description={`${t.ruleHint} ${t.usageHint}`}>

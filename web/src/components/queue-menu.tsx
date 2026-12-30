@@ -71,7 +71,7 @@ export function QueueMenu({ databaseOperations, agentOperations = [] }: {
           <span
             aria-hidden
             className={cx(
-              'absolute -top-0.5 -end-0.5 flex h-3.5 min-w-3.5 items-center justify-center px-0.5 font-pixel text-[9px] leading-none text-bg',
+              'absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center px-0.5 text-xs font-medium leading-none text-bg',
               running ? 'bg-warn' : 'bg-muted',
             )}
           >
@@ -83,7 +83,7 @@ export function QueueMenu({ databaseOperations, agentOperations = [] }: {
         <Popover.Positioner side="bottom" align="end" sideOffset={8} className="isolate z-50">
           <Popover.Popup className="w-96 max-w-(--available-width) origin-(--transform-origin) border border-line-strong bg-surface text-fg shadow-lg shadow-black/30 transition-[opacity,scale] duration-100 outline-none data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
             <div className="flex items-center justify-between border-b border-line px-4 py-2">
-              <Popover.Title className="font-pixel text-xs text-muted uppercase">{t.shell.queue}</Popover.Title>
+              <Popover.Title className="text-xs font-medium text-muted">{t.shell.queue}</Popover.Title>
               <span className="text-xs text-muted">{count ? t.shell.queueCount(count) : ''}</span>
             </div>
             {dns && <Link to="/domains" onClick={() => setOpen(false)} className="block border-b border-line px-4 py-3 text-sm hover:bg-raised">
@@ -143,7 +143,7 @@ function QueueItem({ d, position, onOpen }: { d: ActiveDeployment; position: num
           {isRunning ? (
             <span className="size-2 animate-pulse rounded-full bg-warn motion-reduce:animate-none" />
           ) : (
-            <span className="font-pixel text-xs text-muted">{position}</span>
+            <span className="text-xs text-muted tabular-nums">{position}</span>
           )}
         </span>
         <span className="min-w-0 flex-1">
@@ -163,7 +163,7 @@ function QueueItem({ d, position, onOpen }: { d: ActiveDeployment; position: num
 function DatabaseQueueItem({ op, position, onOpen }: { op: DatabaseOperation; position: number; onOpen: () => void }) {
   const t = useT()
   const content = <>
-    <span className="flex w-5 shrink-0 justify-center" aria-hidden>{op.status === 'running' ? <span className="size-2 animate-pulse rounded-full bg-warn motion-reduce:animate-none" /> : <span className="font-pixel text-xs text-muted">{position}</span>}</span>
+    <span className="flex w-5 shrink-0 justify-center" aria-hidden>{op.status === 'running' ? <span className="size-2 animate-pulse rounded-full bg-warn motion-reduce:animate-none" /> : <span className="text-xs text-muted tabular-nums">{position}</span>}</span>
     <span className="min-w-0 flex-1"><span className="block truncate text-sm">{t.databases.operationRunning[op.action](op.instance_name)}</span>
       <span className="block truncate text-xs text-muted">{engineLabel(op.engine)} {versionLabel(op.version)} · {duration(op.started_at ?? op.created_at, null)}</span>
     </span><span aria-hidden className="text-xs text-muted rtl:-scale-x-100">›</span>

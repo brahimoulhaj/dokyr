@@ -15,33 +15,12 @@ import { ServersSettings } from './settings-servers'
 import { OrgsSettings } from './settings-orgs'
 import { useCan } from '../lib/roles'
 import { Button, CheckOption, ConfirmButton, cx, ErrorNote, Field, HttpOnlyChoice, PageHeader, Panel, QueryState } from '../components/ui'
+import { SectionSelect } from '../components/tabs'
 import { rich, useT } from '../lib/i18n'
 import { api, ApiError, panelDnsQuery, panelSettingsQuery, type PanelSettings } from '../lib/api'
+import { useSettingsTabLabels, useSettingsTabs } from '../lib/settings-tabs'
+import type { SettingsTab } from '../lib/tabs'
 
-// Git connections, the panel backup and API tokens are pages of the main menu, not sections here.
-export const settingsTabs = ['general', 'security', 'users', 'teams', 'servers', 'builds', 'storage', 'notifications'] as const
-export type SettingsTab = (typeof settingsTabs)[number]
-
-/** The settings sections the signed-in user's role may open: users are the owner's. */
-export function useSettingsTabs(): SettingsTab[] {
-  const can = useCan()
-  return settingsTabs.filter((tab) => tab === 'servers' ? can.serverOwner : tab !== 'users' || can.manageUsers)
-}
-
-/** The name of each settings section, for the page's tabs and the sidebar. */
-export function useSettingsTabLabels(): Record<SettingsTab, string> {
-  const t = useT()
-  return {
-    general: t.settings.general,
-    security: t.security.title,
-    users: t.users.title,
-    teams: t.orgs.title,
-    servers: t.servers.title,
-    builds: t.settingsBuilds.title,
-    storage: t.settingsStorage.title,
-    notifications: t.settingsNotifications.title,
-  }
-}
 
 export function SettingsPage() {
   const t = useT()
@@ -56,6 +35,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title={t.common.settings}
+        tab={`${label[tab]} · ${t.common.settings}`}
         actions={can.platformAdmin && (
           <button type="button" className="text-xs text-muted hover:text-fg" disabled={checklist.isPending}
             onClick={() => checklist.mutate(true, { onSuccess: () => navigate({ to: '/' }) })}>
@@ -63,7 +43,9 @@ export function SettingsPage() {
           </button>
         )}
       />
-      <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={t.settings.sections}>
+      <SectionSelect label={t.settings.sections} value={tab} options={tabs.map((value) => ({ value, label: label[value] }))}
+        onChange={(value) => { void navigate({ to: '/settings', search: { tab: value } }) }} />
+      <nav className="hidden flex-wrap gap-x-1 border-b border-line md:flex" aria-label={t.settings.sections}>
         {tabs.map((name) => (
           <Link
             key={name}
@@ -246,7 +228,8 @@ function PanelDomainForm({ current, onDone }: { current: PanelSettings; onDone: 
 
 /** Where the panel is served, and whether its DNS points here. */
 export function CurrentDomain({ domain, httpOnly }: { domain: string; httpOnly: boolean }) {
-  const dns = useQuery(panelDnsQuery(domain))
+  const { limited } = useCan()
+  const dns = useQuery({ ...panelDnsQuery(domain), enabled: !limited })
   const t = useT()
   const url = `${httpOnly ? 'http' : 'https'}://${domain}`
   return (
@@ -261,9 +244,9 @@ export function CurrentDomain({ domain, httpOnly }: { domain: string; httpOnly: 
         })}
         {httpOnly && <span className="text-xs text-muted"> {t.settings.httpOnlyNote}</span>}
       </p>
-      <p className="text-xs text-muted">
+      {!limited && <p className="text-xs text-muted">
         <DnsHintText dns={dns} />
-      </p>
+      </p>}
     </>
   )
 }

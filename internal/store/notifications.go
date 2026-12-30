@@ -122,10 +122,14 @@ func (s *Store) EnabledAlertRules(ctx context.Context, event string) ([]AlertRul
 	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules WHERE enabled=1 AND event=?`, event)
 }
 
+// ListAlertRules lists the rules of the organisation. Limited to some projects, those on
+// an app or a database of these: a rule for all of them is left out.
 func (s *Store) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 	return s.alertRules(ctx, `SELECT `+ruleCols+` FROM alert_rules
 		WHERE (? = '' OR channel_id IN (SELECT id FROM notification_channels WHERE org_id = ?))
-		ORDER BY event,target_id,channel_id`, inOrg(ctx)...)
+		AND (? = '' OR target_id IN (SELECT id FROM apps WHERE project_id IN `+limitIDs+`
+			UNION SELECT id FROM db_instances WHERE project_id IN `+limitIDs+`))
+		ORDER BY event,target_id,channel_id`, append(inScope(ctx), limitFrom(ctx))...)
 }
 
 // MatchingAlertRules returns the enabled rules for an event on a target, of the

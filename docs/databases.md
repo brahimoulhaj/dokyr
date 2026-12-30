@@ -75,6 +75,9 @@ internal gateway key. API tokens cannot open Adminer.
 
 ## Backups and restore
 
+The [Backup page](backups.md#the-backup-page) shows the last backup of every database
+server, with its schedule. The rest is on the server's own page.
+
 The database server **Backups** tab creates manual, per-database gzip SQL dumps in an
 existing S3 connection and lists status, compressed size and failures. Restore
 creates a **new database on the same database server** and grants its initial application

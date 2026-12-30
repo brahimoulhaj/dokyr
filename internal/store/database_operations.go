@@ -115,7 +115,7 @@ func (s *Store) GetDBOperation(ctx context.Context, oid string) (DBOperation, er
 
 func (s *Store) ActiveDBOperations(ctx context.Context) ([]DBOperation, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+dbOperationCols+` FROM db_operations WHERE status IN ('queued', 'running')
-		AND `+fmt.Sprintf(projectInOrg, "project_id")+` ORDER BY id`, inOrg(ctx)...)
+		AND `+fmt.Sprintf(projectInScope, "project_id")+` ORDER BY id`, inScope(ctx)...)
 	if err != nil {
 		return nil, err
 	}

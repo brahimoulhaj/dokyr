@@ -20,7 +20,7 @@ Detailed guides behind the [main README](../README.md). Progress is tracked in
 - [Server commands](cli.md): the `dokyr` command on the server, setup links, owner password recovery.
 - [HTTP API](api.md): API tokens, the API version and what counts as a breaking change, errors.
 - [AI access (MCP)](mcp.md): connect Claude, ChatGPT, Cursor or VS Code with OAuth or a token; tools and permissions.
-- [Users and roles](users-and-roles.md): invites, the roles table, host terminal confirmation.
+- [Users and roles](users-and-roles.md): invites, the roles table, several owners, access to some projects, host terminal confirmation.
 - [Sign-in methods](sign-in.md): passkeys, GitHub sign-in, active sessions.
 - [Cron jobs](cron-jobs.md): scheduled commands on the host.
 - [Deploy on push](deploy-on-push.md): following the branch, the deploy webhook, the GitHub App's and GitLab webhooks, watch paths.

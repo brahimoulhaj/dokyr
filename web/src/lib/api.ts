@@ -98,14 +98,17 @@ export const dockerMetricsQuery = {
   staleTime: 10_000,
   retry: 1,
 }
-export type Role = 'owner' | 'admin' | 'maintainer'
-export type User = { id: string; email: string; role: Role; created_at: string }
+export type Role = 'owner' | 'admin' | 'maintainer' | 'viewer'
+/** The projects a member sees: all of them, or only `project_ids`. Owners and admins see all. */
+export type ProjectAccess = { all_projects: boolean; project_ids: string[] }
+/** `original_owner`: the owner no other owner can change or remove. */
+export type User = ProjectAccess & { id: string; email: string; role: Role; original_owner: boolean; created_at: string }
 /** An organisation: one customer of the panel. `role` is the signed-in user's in it. */
 export type Org = { id: string; name: string; slug: string; status: 'active' | 'suspended'; role?: Role; created_at: string }
 /** Who is signed in: their role in `org`, where the panel acts, and their other organisations. */
 export type Me = User & { platform_admin: boolean; org: Org; orgs: Org[] }
 /** A pending invitation; `token` (the secret of its link) only in the response that creates it. */
-export type Invite = { id: string; email: string; role: Role; expires_at: string; created_at: string; expired: boolean; token?: string; emailed?: boolean; email_error?: string }
+export type Invite = ProjectAccess & { id: string; email: string; role: Role; expires_at: string; created_at: string; expired: boolean; token?: string; emailed?: boolean; email_error?: string }
 export const inviteMailQuery = { queryKey: ['invites', 'mail'] as const, queryFn: () => api<{ available: boolean; channel: string }>('/invites/mail') }
 export const usersQuery = { queryKey: ['users'] as const, queryFn: () => api<User[]>('/users') }
 export const invitesQuery = { queryKey: ['invites'] as const, queryFn: () => api<Invite[]>('/invites') }

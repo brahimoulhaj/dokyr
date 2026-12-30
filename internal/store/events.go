@@ -47,11 +47,26 @@ func (s *Store) AddEvent(ctx context.Context, e Event) error {
 	return err
 }
 
+// eventScope filters events by organisation and, for a member limited to some projects, by
+// what happened to these projects, their apps, databases and deployments. Everything else
+// (settings, users, what is deleted) is left out for them. It takes inEventScope(ctx).
+const eventScope = `(? = '' OR org_id = ?) AND (? = '' OR CASE target_type
+	WHEN 'project' THEN target_id IN ` + limitIDs + `
+	WHEN 'app' THEN target_id IN (SELECT id FROM apps WHERE project_id IN ` + limitIDs + `)
+	WHEN 'database' THEN target_id IN (SELECT id FROM db_instances WHERE project_id IN ` + limitIDs + `)
+	WHEN 'deployment' THEN target_id IN (SELECT d.id FROM deployments d JOIN apps a ON a.id = d.app_id WHERE a.project_id IN ` + limitIDs + `)
+	ELSE 0 END)`
+
+func inEventScope(ctx context.Context) []any {
+	l := limitFrom(ctx)
+	return append(inScope(ctx), l, l, l)
+}
+
 // ListEvents returns the newest first: the organisation's, for a context scoped to one.
 func (s *Store) ListEvents(ctx context.Context, limit int) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, COALESCE(user_id, ''), actor, action, target_type, target_id, target_name, detail, created_at
-		FROM events WHERE (? = '' OR org_id = ?) ORDER BY id DESC LIMIT ?`, OrgFrom(ctx), OrgFrom(ctx), limit)
+		FROM events WHERE `+eventScope+` ORDER BY id DESC LIMIT ?`, append(inEventScope(ctx), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +110,7 @@ type EventQuery struct {
 
 // SearchEvents returns one page of matching events, newest first, and how many match.
 func (s *Store) SearchEvents(ctx context.Context, q EventQuery) ([]Event, int, error) {
-	where, args := []string{"(? = '' OR org_id = ?)"}, inOrg(ctx)
+	where, args := []string{eventScope}, inEventScope(ctx)
 	if t := strings.TrimSpace(q.Text); t != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(t)) + "%"
 		where = append(where, `(lower(actor) LIKE ? ESCAPE '\' OR lower(action) LIKE ? ESCAPE '\' OR lower(target_name) LIKE ? ESCAPE '\' OR lower(detail) LIKE ? ESCAPE '\')`)

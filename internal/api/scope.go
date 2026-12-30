@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,8 @@ import (
 //
 //   - the IDs in its path, by the rules below, and
 //   - the IDs in its JSON body, by their field name (bodyKinds).
+//
+// For a member limited to some projects, it has to be in one of these too (access.go).
 //
 // A resource of another organisation answers 404, as one that does not exist: a
 // customer cannot learn that another's ID is real. Handlers then look resources up by ID
@@ -228,6 +231,9 @@ func (s *Server) scopeBody(w http.ResponseWriter, r *http.Request) bool {
 	// that does not exist: one of another organisation answers the same.
 	for _, ref := range bodyRefs(body, nil) {
 		err := s.inOrgAny(r, ref.kinds, ref.id)
+		if errors.Is(err, store.ErrNotFound) && r.Pattern == connectDatabaseRoute && strings.EqualFold(ref.key, "instance_id") {
+			err = s.sharedWithAll(r.Context(), ref.id)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusUnprocessableEntity, "not_found", ref.key+" names nothing this team has")
 			return false
@@ -237,15 +243,16 @@ func (s *Server) scopeBody(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	for _, host := range hostRefs(body, nil) {
-		org, err := s.store.OrgOf(r.Context(), store.KindHost, bareHost(host))
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
+		problem, err := s.hostProblem(r.Context(), bareHost(host))
 		if err != nil {
 			return s.outOfScope(w, err)
 		}
-		if org != store.OrgFrom(r.Context()) {
+		switch problem {
+		case hostOfTeam:
 			writeError(w, http.StatusConflict, "host_taken", "another team uses this domain")
+			return false
+		case hostOfProject:
+			writeError(w, http.StatusConflict, "host_taken", "a project you cannot see uses this domain")
 			return false
 		}
 	}
@@ -338,6 +345,23 @@ func ids(v any) []string {
 		return out
 	}
 	return nil
+}
+
+// connectDatabaseRoute connects an app to a database, which one of another project may be
+// when it is accessible from all of them.
+const connectDatabaseRoute = "POST /api/apps/{id}/database"
+
+// sharedWithAll is nil when the database is one of the organisation that every project may
+// use, also for a member who does not see the project it is in; ErrNotFound otherwise.
+func (s *Server) sharedWithAll(ctx context.Context, id string) error {
+	if err := s.store.InOrg(store.WithOrg(ctx, store.OrgFrom(ctx)), store.KindDatabase, id); err != nil {
+		return err
+	}
+	d, err := s.store.GetDBInstance(ctx, id)
+	if err == nil && !d.Shared {
+		err = store.ErrNotFound
+	}
+	return err
 }
 
 func (s *Server) inOrgAny(r *http.Request, kinds []string, id string) error {

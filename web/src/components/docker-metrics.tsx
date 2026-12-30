@@ -91,7 +91,7 @@ export function DockerMetrics() {
           <Fact label={t.rootDir}>{engine.root_dir}</Fact>
         </dl>
       </details>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-xs text-muted">
         <span>{t.storageRefresh}</span><span>{m.storage_at ? timeAgo(m.storage_at) : '—'}</span>
       </div>
       {m.online && m.unavailable.length > 0 && <p className="border-t border-line px-4 py-2 text-xs text-warn">{m.unavailable.includes('storage') ? t.storageUnavailable : t.partial}</p>}

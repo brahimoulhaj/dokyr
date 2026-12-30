@@ -10,7 +10,7 @@ import { useT } from '../lib/i18n'
 import { connectNext, deployNew, wantsDeploy } from '../lib/new-app'
 import { CreateActions, NameList, NewAppLayout, SummaryRows } from './new-app-layout'
 import { SourceToggle, type OtherSource, type SourceForm } from './source'
-import { cx, Empty, ErrorNote, Field, QueryState } from './ui'
+import { cx, Empty, ErrorNote, Field, QueryState, RadioGroup } from './ui'
 import { fold } from './list-controls'
 import { TemplateIcon } from './template-icon'
 
@@ -110,20 +110,20 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
             placeholder={t.templates.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+            className="block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none"
           />
-          <div role="radiogroup" aria-label={t.templates.category} className="flex flex-wrap gap-1.5">
+          <RadioGroup label={t.templates.category} className="flex flex-wrap gap-1.5">
             {['', ...categories].map((c) => (
               <button key={c} type="button" role="radio" aria-checked={category === c} onClick={() => setCategory(c)}
                 className={cx('h-7 border px-2.5 text-xs transition-colors', category === c ? 'border-accent bg-accent text-accent-fg' : 'border-line text-muted hover:border-line-strong hover:text-fg')}>
                 {c === '' ? t.templates.all(templates.data.length) : categoryLabel(c)}
               </button>
             ))}
-          </div>
+          </RadioGroup>
           {shown.length === 0 ? (
             <Empty title={t.templates.noMatch} />
           ) : (
-            <div role="radiogroup" aria-label={t.templates.pick} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <RadioGroup label={t.templates.pick} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((x) => {
                 const on = x.id === template?.id
                 return (
@@ -148,7 +148,7 @@ export function NewFromTemplate({ projectId, onDone, onSource }: { projectId: st
                   </button>
                 )
               })}
-            </div>
+            </RadioGroup>
           )}
         </div>
       )}

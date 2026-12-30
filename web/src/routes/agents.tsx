@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
 import { Sheet, SheetActions } from '../components/sheet'
 import { Badge, Button, Empty, ErrorNote, Field, PageHeader, Panel, QueryState, cx } from '../components/ui'
+import { useT } from '../lib/i18n'
 import {
   agentEngineLabel,
   agentEnginesQuery,
@@ -16,6 +17,7 @@ import {
 import { api } from '../lib/api'
 import { timeAgo } from '../lib/format'
 import { withToast } from '../lib/toasts'
+import { useCan } from '../lib/roles'
 
 export function AgentStatus({ value }: { value: string }) {
   const tone =
@@ -27,15 +29,17 @@ export function AgentStatus({ value }: { value: string }) {
 }
 
 export function AgentsPage() {
+  const t = useT()
   const agents = useQuery(agentsQuery)
+  const can = useCan()
   const [creating, setCreating] = useState(false)
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="AI Agents"
+        title={t.shell.aiAgents}
         subtitle="Isolated, always-on AI agents with their own persistent workspace, channels, logs, metrics and shell."
-        actions={<Button onClick={() => setCreating(true)}>New agent</Button>}
+        actions={can.share && <Button onClick={() => setCreating(true)}>New agent</Button>}
       />
       <Sheet open={creating} onOpenChange={setCreating} title="New AI agent">
         {creating && <NewAgent onDone={() => setCreating(false)} />}
@@ -122,6 +126,7 @@ function AgentList({ list }: { list: AgentInstance[] }) {
 }
 
 function AgentRow({ a }: { a: AgentInstance }) {
+  const can = useCan()
   const qc = useQueryClient()
   const shown = agentShownStatus(a)
   const channels = activeChannels(a.config)
@@ -169,7 +174,7 @@ function AgentRow({ a }: { a: AgentInstance }) {
           <span className="block">Updated {timeAgo(a.updated_at)}</span>
         </span>
       </Link>
-      <div className="flex shrink-0 items-center gap-2">
+      {can.share && <div className="flex shrink-0 items-center gap-2">
         <Button
           variant="ghost"
           disabled={busy || toggle.isPending}
@@ -177,7 +182,7 @@ function AgentRow({ a }: { a: AgentInstance }) {
         >
           {running ? 'Stop' : 'Start'}
         </Button>
-      </div>
+      </div>}
     </li>
   )
 }
@@ -309,7 +314,7 @@ function NewAgent({ onDone }: { onDone: () => void }) {
           label="Agent name"
           hint="Lowercase letters, digits and hyphens (e.g. hermes-studio)."
           required
-          pattern="[a-z][a-z0-9-]{0,47}"
+          pattern="[a-z][a-z0-9\-]{0,47}"
           placeholder="hermes-main"
           value={name}
           onChange={(e) => setName(e.target.value)}

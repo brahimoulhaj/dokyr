@@ -14,7 +14,7 @@ export function ActionsMenu(props: { label: string; items: MenuAction[]; disable
         disabled={props.disabled}
         className="inline-flex h-8 items-center gap-2 border border-line px-3 text-xs text-muted transition-colors hover:border-line-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50 data-popup-open:border-line-strong data-popup-open:text-fg"
       >
-        {props.label}<span aria-hidden="true" className="text-[10px]">▾</span>
+        {props.label}<span aria-hidden="true" className="text-xs">▾</span>
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="end" sideOffset={6} className="isolate z-50 outline-none">

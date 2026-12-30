@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api, appQuery, type App } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { useCan } from '../lib/roles'
-import { mailServerQuery } from '../routes/mail'
+import { mailServerQuery } from '../lib/mail'
 import { Button, ConfirmButton, ErrorNote, Field, Panel } from './ui'
 
 type AppMail = { connected: boolean; account?: { address: string; domain_id: string; local_part: string }; variables: string[] }

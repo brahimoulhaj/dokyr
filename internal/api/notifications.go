@@ -166,6 +166,10 @@ func (s *Server) handleCreateRule(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "unknown event")
 		return
 	}
+	if in.TargetID == "" && store.ProjectLimited(r.Context()) {
+		invalid(w, "choose an app or a database: a rule for all of them covers projects you do not have access to")
+		return
+	}
 	if _, err := s.store.GetNotificationChannel(r.Context(), in.ChannelID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			invalid(w, "choose a notification channel")

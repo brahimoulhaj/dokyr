@@ -47,7 +47,7 @@ export function PasswordConfirmDialog({ action, onClose, onComplete }: {
       <AlertDialog.Popup initialFocus={input} className="fixed start-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 border border-line-strong bg-surface text-fg shadow-lg outline-none transition-[opacity,scale] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 motion-reduce:transition-none rtl:translate-x-1/2">
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <LockKey size={18} className="shrink-0 text-muted" aria-hidden />
-          <AlertDialog.Title className="font-pixel text-xs uppercase">{action.title}</AlertDialog.Title>
+          <AlertDialog.Title className="font-pixel text-sm uppercase">{action.title}</AlertDialog.Title>
         </div>
         <form onSubmit={(event) => { event.preventDefault(); if (password && !busy) confirmation.mutate(password) }}>
           <div className="space-y-4 p-4">

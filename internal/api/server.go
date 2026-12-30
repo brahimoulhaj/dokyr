@@ -156,7 +156,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/invites", s.requireAuth(sessionOnly(ownerOnly(s.handleCreateInvite))))
 	mux.HandleFunc("DELETE /api/invites/{id}", s.requireAuth(sessionOnly(ownerOnly(s.handleDeleteInvite))))
 	mux.HandleFunc("GET /api/invites/mail", s.requireAuth(sessionOnly(ownerOnly(s.handleInviteMail))))
-	mux.HandleFunc("POST /api/users/{id}/make-owner", s.requireAuth(sessionOnly(ownerOnly(s.limit(s.authRate, s.handleTransferOwnership)))))
+	mux.HandleFunc("POST /api/users/{id}/make-owner", s.requireAuth(sessionOnly(ownerOnly(s.limit(s.authRate, s.handleMakeOwner)))))
+	mux.HandleFunc("POST /api/users/{id}/transfer", s.requireAuth(sessionOnly(ownerOnly(s.limit(s.authRate, s.handleTransferOwnership)))))
 	mux.HandleFunc("POST /api/invites/lookup", s.limit(s.authRate, s.handleLookupInvite))
 	mux.HandleFunc("POST /api/invites/accept", s.limit(s.authRate, s.handleAcceptInvite))
 
@@ -180,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/onboarding/complete", s.requireAuth(s.handleCompleteOnboarding))
 	mux.HandleFunc("PUT /api/onboarding/checklist", s.requireAuth(sessionOnly(platformOnly(adminOnly(s.handlePutChecklist)))))
 
+	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleBackupOverview))
 	mux.HandleFunc("GET /api/apps/{id}/volume-backups", s.requireAuth(s.handleAppVolumeBackups))
 	mux.HandleFunc("POST /api/apps/{id}/volume-backups", s.requireAuth(s.handleStartVolumeBackup))
 	mux.HandleFunc("POST /api/volume-backups/{id}/restore", s.requireAuth(sessionOnly(adminOnly(s.handleRestoreVolumeBackup))))
@@ -288,7 +290,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleListProjects))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearch))
 	mux.HandleFunc("GET /api/changes", s.requireAuth(s.handleChanges))
-	mux.HandleFunc("GET /api/metrics/stream", s.requireAuth(s.handleMetricsStream))
 	mux.HandleFunc("GET /api/metrics/host/history", s.requireAuth(s.handleResourceMetrics(store.MetricHost)))
 	mux.HandleFunc("GET /api/database-engines", s.requireAuth(s.handleDatabaseEngines))
 	mux.HandleFunc("GET /api/database-operations/active", s.requireAuth(s.handleActiveDatabaseOperations))

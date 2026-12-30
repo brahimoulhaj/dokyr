@@ -217,7 +217,7 @@ export default function ContainerTerminal(props: TerminalProps) {
         {available && <Button onClick={connect}>{t.connect}</Button>}
       </div>}
     </div>
-    <footer className="flex items-center justify-between gap-3 border-t border-line px-3 py-2 text-[11px] text-muted">
+    <footer className="flex items-center justify-between gap-3 border-t border-line px-3 py-2 text-xs text-muted">
       <span>{state === 'disconnected' ? t.ended : t.shortcut}</span>
       <span dir="ltr" className="font-mono tabular-nums">{size.cols} × {size.rows} · UTF-8</span>
     </footer>

@@ -6,6 +6,9 @@
 const ltr = (s: string) => `⁦${s}⁩`
 
 export const en = {
+  subdomainCount: (n: number) => (n === 1 ? '1 subdomain' : `${n} subdomains`),
+  filterDomains: 'Filter domains',
+  noDomainsYet: 'Choose Add domain to create a DNS zone or connect an app.',
   domains: 'Domains',
   domainsIntro: 'Apps, redirects and DNS records of your domains.',
   addDomain: 'Add domain',
@@ -116,6 +119,9 @@ export const en = {
 }
 
 export const fr: typeof en = {
+  subdomainCount: (n) => (n === 1 ? '1 sous-domaine' : `${n} sous-domaines`),
+  filterDomains: 'Filtrer les domaines',
+  noDomainsYet: 'Choisissez Ajouter un domaine pour créer une zone DNS ou connecter une application.',
   domains: 'Domaines',
   domainsIntro: 'Les apps, redirections et enregistrements DNS de vos domaines.',
   addDomain: 'Ajouter un domaine',
@@ -226,6 +232,9 @@ export const fr: typeof en = {
 }
 
 export const ar: typeof en = {
+  subdomainCount: (n) => (n === 1 ? 'نطاق فرعي واحد' : n === 2 ? 'نطاقان فرعيان' : n <= 10 ? `${n} نطاقات فرعية` : `${n} نطاقًا فرعيًا`),
+  filterDomains: 'تصفية النطاقات',
+  noDomainsYet: 'اختر إضافة نطاق لإنشاء منطقة DNS أو ربط تطبيق.',
   domains: 'النطاقات',
   domainsIntro: 'التطبيقات وإعادات التوجيه وسجلات DNS لنطاقاتك.',
   addDomain: 'إضافة نطاق',
@@ -336,6 +345,9 @@ export const ar: typeof en = {
 }
 
 export const es: typeof en = {
+  subdomainCount: (n) => (n === 1 ? '1 subdominio' : `${n} subdominios`),
+  filterDomains: 'Filtrar dominios',
+  noDomainsYet: 'Elige Añadir dominio para crear una zona DNS o conectar una app.',
   domains: 'Dominios',
   domainsIntro: 'Apps, redirecciones y registros DNS de tus dominios.',
   addDomain: 'Añadir dominio',

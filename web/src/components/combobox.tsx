@@ -86,7 +86,7 @@ export function CompactCombo(props: CompactComboProps) {
           <Primitive.Popup className="flex max-h-[min(22rem,var(--available-height))] min-w-44 w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) flex-col border border-line-strong bg-surface text-fg shadow-lg shadow-black/30 outline-none transition-[opacity,scale] duration-100 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
             <Primitive.Input
               placeholder={props.searchPlaceholder ?? t.common.search}
-              className="h-8 w-full shrink-0 border-b border-line bg-bg px-2.5 text-xs text-fg placeholder:text-muted/60 focus:outline-none"
+              className="h-8 w-full shrink-0 border-b border-line bg-bg px-2.5 text-xs text-fg placeholder:text-muted focus:outline-none"
             />
             <Primitive.Empty className="px-2.5 py-2 text-xs text-muted empty:hidden">{props.empty ?? t.common.nothingMatches}</Primitive.Empty>
             <Primitive.List className="min-h-0 flex-1 scroll-py-1 overflow-y-auto overscroll-contain py-1 data-[empty]:hidden">
@@ -99,7 +99,7 @@ export function CompactCombo(props: CompactComboProps) {
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   {option.note && (
                     <span className={cx(
-                      'shrink-0 text-[11px]',
+                      'shrink-0 text-xs',
                       (!option.noteTone || option.noteTone === 'muted') && 'text-muted',
                       option.noteTone === 'accent' && 'text-accent',
                       option.noteTone === 'warn' && 'text-warn',
@@ -148,7 +148,7 @@ export function ComboField(props: ComboFieldProps) {
             'disabled:cursor-not-allowed disabled:opacity-60',
           )}
         >
-          <span className={cx('min-w-0 truncate', !selected && 'text-muted/60')}>
+          <span className={cx('min-w-0 truncate', !selected && 'text-muted')}>
             {selected ? selected.label : (props.placeholder ?? t.common.choose)}
           </span>
           <ChevronIcon />
@@ -165,7 +165,7 @@ export function ComboField(props: ComboFieldProps) {
             >
               <Primitive.Input
                 placeholder={props.searchPlaceholder ?? t.common.search}
-                className="h-9 w-full shrink-0 border-b border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:outline-none"
+                className="h-9 w-full shrink-0 border-b border-line bg-bg px-3 text-sm text-fg placeholder:text-muted focus:outline-none"
               />
               <Primitive.Empty className="px-3 py-2 text-xs text-muted empty:hidden">{props.empty ?? t.common.nothingMatches}</Primitive.Empty>
               <Primitive.List className="min-h-0 flex-1 scroll-py-1 overflow-y-auto overscroll-contain py-1 data-[empty]:hidden">

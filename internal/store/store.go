@@ -38,7 +38,7 @@ func Open(path, backupDir string) (*Store, error) {
 	}
 	dsn := "file:" + path +
 		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
-	changes := &Changes{subs: map[*Subscription]struct{}{}}
+	changes := newChanges()
 	changeHubs.Store(dsn, changes) // before the first connection opens
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

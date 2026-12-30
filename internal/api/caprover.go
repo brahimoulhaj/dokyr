@@ -183,6 +183,10 @@ func (s *Server) handleImportCapRover(w http.ResponseWriter, r *http.Request) {
 // capRoverRoute routes host to the app, as POST /api/routes would, and says how it went.
 func (s *Server) capRoverRoute(r *http.Request, appID, host string) (status, msg string) {
 	ctx := r.Context()
+	// First: what follows names the app the hostname has now.
+	if msg := s.otherTeamsHost(ctx, host); msg != "" {
+		return "skipped", msg
+	}
 	routes, err := s.store.HostRoutes(ctx, host)
 	if err != nil {
 		return "skipped", "could not read its routes"
@@ -194,9 +198,6 @@ func (s *Server) capRoverRoute(r *http.Request, appID, host string) (status, msg
 			}
 			return "skipped", "already routed to " + rt.AppName
 		}
-	}
-	if org, err := s.store.OrgOf(ctx, store.KindHost, host); err == nil && org != store.OrgFrom(ctx) {
-		return "skipped", "another team uses this domain"
 	}
 	in := routeInput{Hostname: host, Path: "/", AppID: appID}
 	p := &problemWriter{header: http.Header{}}

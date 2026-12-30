@@ -6,6 +6,7 @@ import { useMetricsStream } from '../lib/live'
 import { DockerMetrics } from './docker-metrics'
 import { HostHistory, HostMetrics } from './host-metrics'
 import { cx } from './ui'
+import { useCan } from '../lib/roles'
 
 const OPEN_KEY = 'server-details-open'
 
@@ -19,9 +20,11 @@ const level = (n: number | null | undefined) => (n == null ? '' : n >= 90 ? 'tex
 export function ServerLine() {
   const t = useT()
   const host = useQuery(hostMetricsQuery)
-  const docker = useQuery(dockerMetricsQuery)
+  // Docker's readings name every container: not for a member limited to some projects.
+  const { limited } = useCan()
+  const docker = useQuery({ ...dockerMetricsQuery, enabled: !limited })
   useMetricsStream('host')
-  useMetricsStream('docker')
+  useMetricsStream('docker', !limited)
   const [open, setOpen] = useState(() => {
     try { return localStorage.getItem(OPEN_KEY) === '1' } catch { return false }
   })
@@ -38,14 +41,14 @@ export function ServerLine() {
     <section className="space-y-4">
       <button type="button" aria-expanded={open} onClick={toggle}
         className="flex w-full flex-wrap items-center gap-x-5 gap-y-1 border border-line bg-surface px-4 py-3 text-start text-sm text-muted hover:bg-raised">
-        <span className="font-pixel text-xs uppercase">{t.overview.server}</span>
+        <span className="font-medium text-fg">{t.overview.server}</span>
         {host.isError
           ? <span className="text-warn">{t.metrics.failed}</span>
           : readings.map(([label, value]) => <span key={label}>{label} <span dir="ltr" className={cx('tabular-nums', level(value))}>{percent(value)}</span></span>)}
-        <span>Docker <span className={down ? 'text-danger' : 'text-fg'}>{down ? t.dockerMetrics.offline : d ? t.overview.containers(d.containers?.running ?? 0) : '—'}</span></span>
+        {!limited && <span>Docker <span className={down ? 'text-danger' : 'text-fg'}>{down ? t.dockerMetrics.offline : d ? t.overview.containers(d.containers?.running ?? 0) : '—'}</span></span>}
         <span className="ms-auto text-xs">{open ? t.overview.hideDetails : t.overview.details}</span>
       </button>
-      {open && <><HostMetrics /><HostHistory /><DockerMetrics /></>}
+      {open && <><HostMetrics /><HostHistory />{!limited && <DockerMetrics />}</>}
     </section>
   )
 }

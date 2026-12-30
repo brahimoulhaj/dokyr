@@ -44,6 +44,7 @@ export function RoutingBoard({ appId, projectId, intro }: { appId?: string; proj
   const t = useT()
   const tr = t.routing
   const routes = useQuery(routesQuery)
+  const can = useCan()
   const [draft, setDraft] = useState<Draft | null>(null)
   const [query, setQuery] = useState('')
   const all = routesByHost(routes.data ?? [])
@@ -61,14 +62,14 @@ export function RoutingBoard({ appId, projectId, intro }: { appId?: string; proj
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <p className="max-w-2xl text-sm text-muted">{intro}</p>
-        <Button onClick={() => setDraft({})}>{tr.add}</Button>
+        {can.write && <Button onClick={() => setDraft({})}>{tr.add}</Button>}
       </div>
       <QueryState loading={routes.isPending} error={routes.error} what={tr.what} />
       {routes.data && hosts.length === 0 && (
         <Panel>
           <Empty title={scoped ? tr.appNone : tr.none}>
             <p>{appId ? tr.appNoneHint : tr.noneHint}</p>
-            <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>
+            {can.write && <Button className="mt-5" onClick={() => setDraft({})}>{tr.add}</Button>}
           </Empty>
         </Panel>
       )}
@@ -144,7 +145,7 @@ export function HostSection({ hostname, routes, total, hidden, target, onRoute, 
           {httpOnly && <Badge tone="muted">{t.common.httpOnly}</Badge>}
           <DnsRecords dns={dns} />
         </div>
-        <ActionsMenu
+        {can.write && <ActionsMenu
           label={tr.actions}
           ariaLabel={tr.actionsFor(hostname)}
           disabled={remove.isPending || setMode.isPending}
@@ -153,7 +154,7 @@ export function HostSection({ hostname, routes, total, hidden, target, onRoute, 
             { label: httpOnly ? t.app.useHttps : t.common.httpOnly, onSelect: () => setMode.mutate(httpOnly ? 'auto' : 'http_only') },
             ...(can.remove ? [{ label: tr.removeHost, danger: true, onSelect: () => setConfirming(true) }] : []),
           ]}
-        />
+        />}
       </div>
       <ul>
         {routes.map((r) => <RouteRow key={r.id} route={r} target={target} onEdit={() => onRoute(r)} />)}
@@ -214,7 +215,7 @@ function RouteRow({ route, target, onEdit }: { route: Route; target: Target; onE
           </>
         ) : (
           <>
-            <button type="button" onClick={onEdit} aria-label={`${t.common.edit}: ${address}`} className={rowAction}>{t.common.edit}</button>
+            {can.write && <button type="button" onClick={onEdit} aria-label={`${t.common.edit}: ${address}`} className={rowAction}>{t.common.edit}</button>}
             {can.remove && (
               <button type="button" onClick={() => setArmed(true)} aria-label={`${tr.removeRoute}: ${address}`}
                 className={cx(rowAction, 'hover:border-danger/60 hover:text-danger')}>{tr.removeRoute}</button>

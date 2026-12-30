@@ -1,17 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useMemo, useState, type ReactNode } from 'react'
 import { FavoriteButton } from '../components/favorite-button'
+import { NewProject } from '../components/new-project'
 import { ListToolbar, Pager, SearchBox, ToolbarSelect, fold, usePages } from '../components/list-controls'
-import { Button, cx, Empty, ErrorNote, Field, PageHeader, Panel, QueryState } from '../components/ui'
-import { api, appProblemsQuery, projectsQuery, type Project } from '../lib/api'
+import { Button, cx, Empty, PageHeader, Panel, QueryState } from '../components/ui'
+import { appProblemsQuery, projectsQuery, type Project } from '../lib/api'
 import { deployFailed, timeAgo } from '../lib/format'
 import { useT } from '../lib/i18n'
-import { Sheet, SheetActions } from '../components/sheet'
+import { Sheet } from '../components/sheet'
+import { useCan } from '../lib/roles'
 
 export function ProjectsPage() {
   const t = useT()
   const projects = useQuery(projectsQuery)
+  const can = useCan()
   const [creating, setCreating] = useState(false)
 
   return (
@@ -19,14 +22,14 @@ export function ProjectsPage() {
       <PageHeader
         title={t.projects.title}
         subtitle={t.projects.subtitle}
-        actions={<Button onClick={() => setCreating(true)}>{t.projects.newProject}</Button>}
+        actions={can.share && <Button onClick={() => setCreating(true)}>{t.projects.newProject}</Button>}
       />
       <Sheet open={creating} onOpenChange={setCreating} title={t.projects.newProject}>
         {creating && <NewProject onDone={() => setCreating(false)} />}
       </Sheet>
       <QueryState loading={projects.isPending} error={projects.error} what={t.projects.what} />
       {projects.data && (projects.data.length === 0
-        ? <Panel><Empty title={t.projects.emptyTitle}>{t.projects.emptyHint}</Empty></Panel>
+        ? <Panel>{can.share ? <Empty title={t.projects.emptyTitle}>{t.projects.emptyHint}</Empty> : <Empty title={t.users.noAccess}>{can.limited && t.users.noAccessHint}</Empty>}</Panel>
         : <ProjectList projects={projects.data} />)}
     </div>
   )
@@ -116,41 +119,4 @@ function Status({ tone, children }: { tone: 'accent' | 'danger' | 'muted'; child
     <span className={cx('size-1.5 rounded-full', tone === 'accent' ? 'bg-accent' : tone === 'danger' ? 'bg-danger' : 'bg-muted')} />
     <span className={tone === 'danger' ? 'text-danger' : undefined}>{children}</span>
   </span>
-}
-
-export function NewProject({ onDone }: { onDone: () => void }) {
-  const t = useT()
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-
-  const create = useMutation({
-    mutationFn: () => api<Project>('/projects', { method: 'POST', body: { name, description } }),
-    onSuccess: (p) => {
-      queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey })
-      navigate({ to: '/projects/$projectId', params: { projectId: p.id } })
-    },
-  })
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    create.mutate()
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-5 p-5">
-      <Field label={t.common.name} name="name" required autoFocus maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-      <Field label={`${t.common.description} (${t.common.optional})`} name="description" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
-      {create.error && <ErrorNote>{create.error.message}</ErrorNote>}
-      <SheetActions>
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? t.common.creating : t.projects.createProject}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          {t.common.cancel}
-        </Button>
-      </SheetActions>
-    </form>
-  )
 }

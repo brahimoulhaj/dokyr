@@ -25,7 +25,7 @@ export function ProcessSettings({ app }: { app: App }) {
         {processes.length === 0 && <p className="text-xs text-muted">{t.processesEmpty}</p>}
         {processes.map((p, i) => <div key={i} className="space-y-3 border border-line p-3">
           <div className="grid items-end gap-3 grid-cols-[minmax(0,14rem)_auto] justify-between">
-            <Field label={t.processName} name={`process-name-${i}`} value={p.name} onChange={(e) => update(i, { name: e.target.value.toLowerCase() })} placeholder="queue" pattern="[a-z]([a-z0-9-]{0,18}[a-z0-9])?" maxLength={20} dir="ltr" required />
+            <Field label={t.processName} name={`process-name-${i}`} value={p.name} onChange={(e) => update(i, { name: e.target.value.toLowerCase() })} placeholder="queue" pattern="[a-z]([a-z0-9\-]{0,18}[a-z0-9])?" maxLength={20} dir="ltr" required />
             <Button type="button" variant="ghost" onClick={() => { setProcesses(processes.filter((_, index) => index !== i)); setDirty(true) }}>{t.environmentRemove}</Button>
           </div>
           <Field label={t.processCommand} name={`process-command-${i}`} value={p.command} onChange={(e) => update(i, { command: e.target.value })} placeholder="php artisan queue:work" maxLength={4096} dir="ltr" spellCheck={false} className="font-mono" required />

@@ -8,6 +8,7 @@ import { useT } from '../lib/i18n'
 import { ConfirmModal } from './confirm-dialog'
 import { AppDatabases } from './connect-database'
 import { Button, ErrorNote, HelpTip, Panel, cx } from './ui'
+import { useCan } from '../lib/roles'
 
 /** A variable being edited. stored: a secret the server holds, whose value the panel never gets;
  * left empty it keeps that value, typed over it is replaced. */
@@ -52,15 +53,17 @@ function payload({ rows, tail }: Draft): { environment: Record<string, string>; 
 /** The build-time variables, to tell whether a save changes what the next image is built with. */
 const buildPart = (rows: Row[]) => JSON.stringify(rows.filter((r) => r.scope !== 'runtime').map((r) => [r.key, r.scope, r.secret, r.value, r.stored]).sort())
 
-const inputClass = 'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none'
+const inputClass = 'block h-9 w-full border border-line bg-bg px-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none'
 
 /** deploy starts a deployment with the saved variables; it is left out while one cannot start. */
 export function EnvironmentSettings({ app, deploy }: { app: App; deploy?: () => void }) {
   const t = useT().app
+  const can = useCan()
   const client = useQueryClient()
   const [unsaved, setUnsaved] = useState(false)
   return <>
-    <AppDatabases app={app} unsaved={unsaved} />
+    {/* It reads the databases from the values, which a viewer does not get. */}
+    {can.write && <AppDatabases app={app} unsaved={unsaved} />}
     <EnvironmentEditor
       onUnsaved={setUnsaved}
       title={t.environment}

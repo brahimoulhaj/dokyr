@@ -15,10 +15,16 @@ type userJSON struct {
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
+	// OriginalOwner: the owner nobody else can change or remove.
+	OriginalOwner bool `json:"original_owner"`
+	// AllProjects is false for a member who sees only ProjectIDs.
+	AllProjects bool     `json:"all_projects"`
+	ProjectIDs  []string `json:"project_ids"`
 }
 
 func toUserJSON(u store.User) userJSON {
-	return userJSON{ID: u.ID, Email: u.Email, Role: u.Role, CreatedAt: u.CreatedAt}
+	return userJSON{ID: u.ID, Email: u.Email, Role: u.Role, CreatedAt: u.CreatedAt,
+		OriginalOwner: u.OriginalOwner, AllProjects: u.AllProjects, ProjectIDs: nonNil(u.ProjectIDs)}
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {

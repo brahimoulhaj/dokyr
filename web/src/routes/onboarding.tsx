@@ -5,6 +5,7 @@ import { FirstApp } from '../components/first-app'
 import { Button, ErrorNote, Field, HttpOnlyChoice } from '../components/ui'
 import { api, ApiError, metaQuery, onboardingQuery, panelSettingsQuery, type PanelSettings } from '../lib/api'
 import { useT } from '../lib/i18n'
+import { usePageTitle } from '../lib/title'
 import { CurrentDomain } from './settings'
 
 const route = getRouteApi('/onboarding')
@@ -27,6 +28,7 @@ export function OnboardingPage() {
 }
 
 function Heading({ title, intro }: { title: string; intro: string }) {
+  usePageTitle(title)
   return (
     <div>
       <h1 className="font-pixel text-base uppercase">{title}</h1>

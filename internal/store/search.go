@@ -34,17 +34,19 @@ func searchFold(s string) string {
 // SearchResources returns up to searchLimit matches per kind, and whether any kind
 // had more matches than that.
 func (s *Store) SearchResources(ctx context.Context, query string) ([]SearchResult, bool, error) {
+	// Limited to some projects: what is in them, and nothing the whole team shares.
+	const limited = `(lim = '' OR p.id IN (SELECT value FROM json_each(NULLIF(lim, ''))))`
 	rows, err := s.db.QueryContext(ctx, `
-		WITH o(org) AS (SELECT ?)
-		SELECT 'project', id, name, description, id, name FROM projects, o WHERE (org = '' OR org_id = org)
-		UNION ALL SELECT 'app', a.id, a.name, '', p.id, p.name FROM apps a JOIN projects p ON p.id = a.project_id, o WHERE (org = '' OR p.org_id = org)
+		WITH o(org, lim) AS (SELECT ?, ?)
+		SELECT 'project', p.id, p.name, p.description, p.id, p.name FROM projects p, o WHERE (org = '' OR p.org_id = org) AND `+limited+`
+		UNION ALL SELECT 'app', a.id, a.name, '', p.id, p.name FROM apps a JOIN projects p ON p.id = a.project_id, o WHERE (org = '' OR p.org_id = org) AND `+limited+`
 		UNION ALL SELECT 'database', d.id, d.name, d.engine || ' ' || d.version, p.id, p.name FROM db_instances d JOIN projects p ON p.id = d.project_id, o
-			WHERE (org = '' OR p.org_id = org)
+			WHERE (org = '' OR p.org_id = org) AND `+limited+`
 		UNION ALL SELECT 'domain', MIN(r.id), r.hostname, '', MIN(p.id), MIN(p.name) FROM routes r JOIN apps a ON a.id = r.app_id JOIN projects p ON p.id = a.project_id, o
-			WHERE (org = '' OR p.org_id = org) GROUP BY r.hostname
-		UNION ALL SELECT 'registry', id, name, server, '', '' FROM registries, o WHERE (org = '' OR org_id = org)
-		UNION ALL SELECT 'git', id, name, base_url, '', '' FROM git_sources, o WHERE (org = '' OR org_id = org)
-		UNION ALL SELECT 'storage', id, name, endpoint || ' / ' || bucket, '', '' FROM s3_connections, o WHERE (org = '' OR org_id = org)`, OrgFrom(ctx))
+			WHERE (org = '' OR p.org_id = org) AND `+limited+` GROUP BY r.hostname
+		UNION ALL SELECT 'registry', id, name, server, '', '' FROM registries, o WHERE (org = '' OR org_id = org) AND lim = ''
+		UNION ALL SELECT 'git', id, name, base_url, '', '' FROM git_sources, o WHERE (org = '' OR org_id = org) AND lim = ''
+		UNION ALL SELECT 'storage', id, name, endpoint || ' / ' || bucket, '', '' FROM s3_connections, o WHERE (org = '' OR org_id = org) AND lim = ''`, OrgFrom(ctx), limitFrom(ctx))
 	if err != nil {
 		return nil, false, err
 	}

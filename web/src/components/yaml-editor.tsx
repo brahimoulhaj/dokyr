@@ -53,7 +53,7 @@ export function YamlEditor({ id, value, onChange, placeholder, errorLine, autoFo
           <div key={i} className={cx('min-h-5', value !== '' && errorLine === i + 1 && 'bg-danger/15')}>{line(l)}</div>
         ))}
       </pre>
-      <div ref={gutter} aria-hidden className="pointer-events-none absolute inset-y-0 start-0 w-9 overflow-hidden border-e border-line bg-bg py-3 text-end text-muted/70">
+      <div ref={gutter} aria-hidden className="pointer-events-none absolute inset-y-0 start-0 w-9 overflow-hidden border-e border-line bg-bg py-3 text-end text-muted">
         {lines.map((_, i) => (
           <div key={i} className={cx('pe-1.5', value !== '' && errorLine === i + 1 && 'bg-danger/15 text-danger')}>{i + 1}</div>
         ))}

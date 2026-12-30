@@ -313,6 +313,14 @@ CREATE TABLE mail_forwards (
     UNIQUE (domain_id, local_part)
 );
 
+CREATE TABLE member_projects (
+    org_id     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    PRIMARY KEY (org_id, user_id, project_id),
+    FOREIGN KEY (org_id, user_id) REFERENCES org_members(org_id, user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE "metrics_samples" (
  kind TEXT NOT NULL CHECK(kind IN ('app','database','host')),
  resource_id TEXT NOT NULL,
@@ -366,12 +374,16 @@ CREATE TABLE oauth_grants (
     updated_at          TEXT NOT NULL
 , org_id TEXT NOT NULL DEFAULT '');
 
-CREATE TABLE org_members (
-    org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role       TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'maintainer')),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
+CREATE TABLE "org_members" (
+    org_id         TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role           TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'maintainer', 'viewer')),
+    -- The owner nobody else can change or remove: one per organisation.
+    original_owner INTEGER NOT NULL DEFAULT 0 CHECK (original_owner IN (0, 1) AND (original_owner = 0 OR role = 'owner')),
+    -- 0: only the projects in member_projects. Owners and admins always see everything.
+    all_projects   INTEGER NOT NULL DEFAULT 1 CHECK (all_projects IN (0, 1) AND (all_projects = 1 OR role IN ('maintainer', 'viewer'))),
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
     PRIMARY KEY (org_id, user_id)
 );
 
@@ -503,7 +515,7 @@ CREATE TABLE "user_invites" (
     invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL, all_projects INTEGER NOT NULL DEFAULT 1 CHECK (all_projects IN (0, 1)), project_ids TEXT NOT NULL DEFAULT '[]',
     UNIQUE (org_id, email)
 );
 
@@ -586,6 +598,8 @@ CREATE INDEX mail_domains_org ON mail_domains(org_id);
 
 CREATE INDEX mail_forwards_org ON mail_forwards(org_id);
 
+CREATE INDEX member_projects_project ON member_projects(project_id);
+
 CREATE INDEX metrics_samples_age ON metrics_samples(resolution,ts);
 
 CREATE INDEX notification_channels_org ON notification_channels(org_id);
@@ -597,6 +611,8 @@ CREATE INDEX oauth_grants_org ON oauth_grants(org_id);
 CREATE INDEX oauth_grants_prev_refresh ON oauth_grants(prev_refresh_hash);
 
 CREATE INDEX oauth_grants_user ON oauth_grants(user_id);
+
+CREATE UNIQUE INDEX org_members_original_owner ON org_members(org_id) WHERE original_owner = 1;
 
 CREATE INDEX org_members_user ON org_members(user_id);
 

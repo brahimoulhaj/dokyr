@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { chime } from '@yusufceng1z/ding'
 import { api } from './api'
 import { poll } from './live'
+import { useCan } from './roles'
 
 export type AgentEngine = {
   id: string
@@ -170,7 +171,7 @@ const recentMs = 15_000
 /** Mounted once by the shell; feeds both QueueMenu and DeployToasts with live pull/start progress. */
 export function useAgentOperations() {
   const qc = useQueryClient()
-  const q = useQuery(agentOperationsQuery)
+  const q = useQuery({ ...agentOperationsQuery, enabled: !useCan().limited })
   const seen = useRef(new Set<string>())
   const ended = useRef(new Set<string>())
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())

@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"panel/internal/hostmetrics"
 	"panel/internal/store"
 )
 
@@ -231,6 +233,17 @@ func TestOrganizationsAreIsolated(t *testing.T) {
 			t.Errorf("B GET %s = %d %v, want 403", path, code, m)
 		}
 	}
+	// The live stream is for everyone, the server's metrics in it are not.
+	e.srv.SetHostMetrics(fakeHostMetrics{hostmetrics.Snapshot{CollectedAt: time.Now(), Hostname: "test-host"}})
+	_, live, stopLive := b.stream("/api/changes?host=1", "")
+	wantEvent(t, live, "ready", nil)
+	b.must(200, "PATCH", "/api/projects/"+pB, map[string]any{"name": "Renamed"})
+	wantEvent(t, live, "change", nil)
+	stopLive()
+	_, live, stopLive = e.stream("/api/changes?host=1", "")
+	wantEvent(t, live, "ready", nil)
+	wantEvent(t, live, "host", nil)
+	stopLive()
 	if code, m := b.call("PUT", "/api/settings/panel", map[string]any{}); code != 403 {
 		t.Errorf("B PUT /api/settings/panel = %d %v, want 403", code, m)
 	}

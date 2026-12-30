@@ -9,12 +9,14 @@ import { FirstApp } from '../components/first-app'
 import { ServerLine } from '../components/server-line'
 import { SetupChecklist } from '../components/setup-checklist'
 import { poll } from '../lib/live'
+import { useCan } from '../lib/roles'
 
 export function OverviewPage() {
   const t = useT()
   const { data: meta } = useSuspenseQuery(metaQuery)
   const { data: me } = useSuspenseQuery(meQuery)
   const projects = useQuery(projectsQuery)
+  const can = useCan()
   const events = useQuery({ ...eventsQuery(8), refetchInterval: poll(15_000) })
   // Projects whose last deployment failed come first.
   const shown = [...(projects.data ?? [])].sort((a, b) => Number(!!b.apps_failed) - Number(!!a.apps_failed))
@@ -30,10 +32,10 @@ export function OverviewPage() {
       <QueryState loading={projects.isPending} error={projects.error} what={t.projects.what} />
       {projects.data?.length === 0 && (
         <Panel>
-          <Empty title={t.overview.ready(meta.name)}>
+          {can.share ? <Empty title={t.overview.ready(meta.name)}>
             <p className="mb-5">{t.onboarding.deployIntro}</p>
             <FirstApp />
-          </Empty>
+          </Empty> : <Empty title={t.users.noAccess}>{can.limited && t.users.noAccessHint}</Empty>}
         </Panel>
       )}
       <SetupChecklist />
@@ -50,8 +52,8 @@ export function OverviewPage() {
             {shown.map((p) => (
               <li key={p.id}>
                 <Link to="/projects/$projectId" params={{ projectId: p.id }} className="flex items-center justify-between gap-4 px-4 py-2.5 hover:bg-raised">
-                  <span className="truncate text-sm">{p.name}</span>
-                  <span className="flex shrink-0 gap-2">
+                  <span className="min-w-16 truncate text-sm">{p.name}</span>
+                  <span className="flex min-w-0 flex-wrap justify-end gap-2">
                     {!!p.apps_failed && <Badge tone="danger">{t.overview.failedDeploys(p.apps_failed)}</Badge>}
                     <Badge tone="muted">{t.projects.apps(p.app_count)}</Badge>
                   </span>

@@ -70,6 +70,11 @@ func TestVolumeBackupsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The Backup page lists the volume for a maintainer too, as the app's page does.
+	if all := maintainer.must(200, "GET", "/api/backups", nil); len(all["volumes"].([]any)) != 1 || len(all["databases"].([]any)) != 0 ||
+		all["volumes"].([]any)[0].(map[string]any)["last"].(map[string]any)["status"] != "running" {
+		t.Fatalf("backups = %v", all)
+	}
 	maintainer.must(403, "POST", "/api/volume-backups/"+vb.ID+"/restore", nil)
 	maintainer.must(403, "DELETE", "/api/volume-backups/"+vb.ID, nil)
 	if stub.restored+stub.deleted != 0 {

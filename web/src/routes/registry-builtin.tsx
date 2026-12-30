@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useSearch } from '@tanstack/react-router'
 import { BuiltinForm, PushHelp, Repositories, StateBadge, Tokens, TurnOff } from '../components/builtin-registry'
 import { cx, PageHeader, Panel, QueryState } from '../components/ui'
+import { TabNav } from '../components/tabs'
 import { registrySettingsQuery } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { useCan } from '../lib/roles'
+import { builtinTabs, type BuiltinTab } from '../lib/tabs'
 
-export const builtinTabs = ['images', 'settings'] as const
-export type BuiltinTab = (typeof builtinTabs)[number]
 
 /** The built-in registry on its own page: its images (with how to push and pull), and settings (with tokens). */
 export function BuiltinRegistryPage() {
@@ -35,10 +35,11 @@ export function BuiltinRegistryPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        tab={`${tb.tabs[tab]} · ${address}`}
         crumbs={crumbs}
         title={<><span dir="ltr" className="normal-case">{address}</span><StateBadge state={rs.state} /></>}
       />
-      <nav className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line" aria-label={tb.title}>
+      <TabNav label={tb.title} current={tab}>
         {builtinTabs.map((name) => (
           <Link
             key={name}
@@ -50,7 +51,7 @@ export function BuiltinRegistryPage() {
             {tb.tabs[name]}
           </Link>
         ))}
-      </nav>
+      </TabNav>
       {tab === 'images' && (
         <>
           <PushHelp domain={address} />

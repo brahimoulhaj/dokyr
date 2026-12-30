@@ -51,7 +51,7 @@ function PublicForm({ d, busy, access }: { d: DatabaseInstance; busy: boolean; a
       <div className="space-y-1.5">
         <label htmlFor="public-allow" className="text-xs text-muted">{t.publicAllow}</label>
         <textarea id="public-allow" dir="ltr" rows={3} spellCheck={false} placeholder={t.publicAllowPlaceholder} value={allow} onChange={(e) => setAllow(e.target.value)}
-          className="w-full border border-line bg-bg px-3 py-2 font-mono text-sm outline-none placeholder:text-muted/70 focus:border-accent" />
+          className="w-full border border-line bg-bg px-3 py-2 font-mono text-sm outline-none placeholder:text-muted focus:border-accent" />
       </div>
       {save.error && <ErrorNote>{save.error.message}</ErrorNote>}
       {!ready && <p className="text-xs text-muted">{t.requiresRunning}</p>}

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { hostMetricsQuery, type HostMetrics as Metrics } from '../lib/api'
 import { locale, useT } from '../lib/i18n'
+import { load } from '../lib/load'
 import { formatBytes as bytes } from '../lib/format'
 import { cx, HelpTip, Panel } from './ui'
 import { useMetricsStream } from '../lib/live'
@@ -15,7 +16,7 @@ function Meter({ value, label }: { value: number | null | undefined; label: stri
   </div>
 }
 
-const SparklineChart = lazy(() => import('./sparkline-chart'))
+const SparklineChart = lazy(() => load(() => import('./sparkline-chart')))
 
 function Sparkline({ history, field, label, second, format, max }: { history: Metrics['history']; field: 'cpu' | 'memory' | 'receive_rate'; label: string; second?: { key: 'send_rate'; label: string }; format: (n: number) => string; max?: number }) {
   const lines = [{ key: field, label }, ...(second ? [second] : [])]
@@ -94,7 +95,7 @@ export function HostMetrics() {
           </tr>)}</tbody>
         </table></div>
       </details>}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-xs text-muted">
         <span className="min-w-0 truncate" dir="ltr">{[m.hostname,m.os,m.arch].filter(Boolean).join(' · ')}</span>
         <span>{t.history}</span>
       </div>

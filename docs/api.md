@@ -4,9 +4,9 @@ Back to the [docs index](README.md).
 
 Everything the web app does goes through the panel's HTTP API under `/api`, and the same
 API is open to scripts with an API token (made on the API tokens page, sent as
-`Authorization: Bearer <token>`). A token carries the role of its user. Some endpoints
+`Authorization: Bearer <token>`). A token carries the role and the projects of its user. Some endpoints
 answer a browser session only, because they ask for a password, a passkey or a
-passphrase: restoring the panel, handing over ownership, the host terminal.
+passphrase: restoring the panel, adding an owner, handing over the panel, the host terminal.
 
 AI agents reach the same API through the MCP endpoint `/mcp`, with the same permissions:
 see [AI access (MCP)](mcp.md).

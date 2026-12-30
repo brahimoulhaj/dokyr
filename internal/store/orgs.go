@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -26,11 +27,18 @@ const DefaultOrgID = "00000000000000000000000000"
 // create in the default one. Lookups by ID are not filtered here: the API checks that
 // an ID named in a request belongs to the caller's organisation before any handler runs
 // (internal/api/scope.go), using OrgOf.
+//
+// A member who may see only some projects narrows it further (WithProjects): lists of
+// what lives in projects then hold those projects' rows only.
 
 type orgKey struct{}
 
-// WithOrg scopes the store calls made with ctx to one organisation.
+// WithOrg scopes the store calls made with ctx to one organisation, and lifts a limit to
+// some of its projects set earlier (WithProjects).
 func WithOrg(ctx context.Context, orgID string) context.Context {
+	if limitFrom(ctx) != "" {
+		ctx = context.WithValue(ctx, projectsKey{}, "")
+	}
 	return context.WithValue(ctx, orgKey{}, orgID)
 }
 
@@ -55,10 +63,47 @@ func inOrg(ctx context.Context) []any {
 	return []any{o, o}
 }
 
-// Filters on a column holding a project or an app ID, taking inOrg(ctx) as arguments.
+type projectsKey struct{}
+
+// WithProjects limits the store calls made with ctx, after WithOrg, to these projects of
+// the organisation and what is in them: for a member who may see only some. No IDs means
+// no project at all.
+func WithProjects(ctx context.Context, ids []string) context.Context {
+	return context.WithValue(ctx, projectsKey{}, jsonIDs(ids))
+}
+
+// ProjectLimited reports whether ctx is limited to some projects.
+func ProjectLimited(ctx context.Context) bool { return limitFrom(ctx) != "" }
+
+// limitFrom is the JSON array of the projects ctx is limited to; "" when it is not.
+func limitFrom(ctx context.Context) string {
+	l, _ := ctx.Value(projectsKey{}).(string)
+	return l
+}
+
+func jsonIDs(ids []string) string {
+	if len(ids) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(ids) // strings always marshal
+	return string(b)
+}
+
+// inScope is inOrg(ctx), then the projects ctx is limited to, twice in the same way: the
+// arguments of the filters below.
+func inScope(ctx context.Context) []any {
+	l := limitFrom(ctx)
+	return append(inOrg(ctx), l, l)
+}
+
+// Filters taking inScope(ctx) as arguments: on a project p of the query, or on a column
+// holding a project or an app ID.
 const (
-	projectInOrg = `(? = '' OR %s IN (SELECT id FROM projects WHERE org_id = ?))`
-	appInOrg     = `(? = '' OR %s IN (SELECT a.id FROM apps a JOIN projects p ON p.id = a.project_id WHERE p.org_id = ?))`
+	limitIDs       = `(SELECT value FROM json_each(NULLIF(?, '')))`
+	projectScope   = `(? = '' OR p.org_id = ?) AND (? = '' OR p.id IN ` + limitIDs + `)`
+	projectInScope = `(? = '' OR %[1]s IN (SELECT id FROM projects WHERE org_id = ?)) AND (? = '' OR %[1]s IN ` + limitIDs + `)`
+	appInScope     = `(? = '' OR %[1]s IN (SELECT a.id FROM apps a JOIN projects p ON p.id = a.project_id WHERE p.org_id = ?))
+		AND (? = '' OR %[1]s IN (SELECT id FROM apps WHERE project_id IN ` + limitIDs + `))`
 )
 
 // Organisation statuses.
@@ -103,7 +148,7 @@ func (s *Store) CreateOrganization(ctx context.Context, name, slug, ownerID stri
 		oid, name, slug, ts, ts); err != nil {
 		return Organization{}, conflict(err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO org_members (org_id, user_id, role, created_at, updated_at) VALUES (?, ?, 'owner', ?, ?)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO org_members (org_id, user_id, role, original_owner, created_at, updated_at) VALUES (?, ?, 'owner', 1, ?, ?)`,
 		oid, ownerID, ts, ts); err != nil {
 		return Organization{}, err
 	}
@@ -161,6 +206,22 @@ func (s *Store) MemberRole(ctx context.Context, orgID, userID string) (string, e
 		return "", ErrNotFound
 	}
 	return role, err
+}
+
+// Membership gives u their role in orgID and the projects they see there; ErrNotFound when
+// they are not a member.
+func (s *Store) Membership(ctx context.Context, orgID string, u User) (User, error) {
+	var projects string
+	err := s.db.QueryRowContext(ctx, `SELECT `+memberCols+` FROM org_members m WHERE m.org_id = ? AND m.user_id = ?`, orgID, u.ID).
+		Scan(&u.Role, &u.OriginalOwner, &u.AllProjects, &projects)
+	if errors.Is(err, sql.ErrNoRows) {
+		return u, ErrNotFound
+	}
+	if err != nil {
+		return u, err
+	}
+	u.ProjectIDs = nil
+	return u, json.Unmarshal([]byte(projects), &u.ProjectIDs)
 }
 
 // AddMember makes userID a member of orgID with role, or changes their role.
@@ -229,6 +290,35 @@ var orgOf = map[string]string{
 	KindAgent:               `SELECT org_id FROM agent_instances WHERE id = ?`,
 }
 
+// inProjects is how each kind that lives in projects says whether a member limited to some
+// may see it: a query taking the ID (?1) and the JSON array of those projects (?2). A kind
+// that is not here belongs to the whole organisation.
+var inProjects = map[string]string{
+	KindProject:           `SELECT ?1 IN (SELECT value FROM json_each(?2))`,
+	KindApp:               `SELECT EXISTS (SELECT 1 FROM apps WHERE id = ?1 AND project_id IN (SELECT value FROM json_each(?2)))`,
+	KindDatabase:          `SELECT EXISTS (SELECT 1 FROM db_instances WHERE id = ?1 AND project_id IN (SELECT value FROM json_each(?2)))`,
+	KindDeployment:        `SELECT EXISTS (SELECT 1 FROM deployments d JOIN apps a ON a.id = d.app_id WHERE d.id = ?1 AND a.project_id IN (SELECT value FROM json_each(?2)))`,
+	KindDatabaseOperation: `SELECT EXISTS (SELECT 1 FROM db_operations WHERE id = ?1 AND project_id IN (SELECT value FROM json_each(?2)))`,
+	KindRoute:             `SELECT EXISTS (SELECT 1 FROM routes r JOIN apps a ON a.id = r.app_id WHERE r.id = ?1 AND a.project_id IN (SELECT value FROM json_each(?2)))`,
+	KindVolumeBackup:      `SELECT EXISTS (SELECT 1 FROM volume_backups b JOIN apps a ON a.id = b.app_id WHERE b.id = ?1 AND a.project_id IN (SELECT value FROM json_each(?2)))`,
+	// A redirect goes with the hostname it leads to.
+	KindRedirect: `SELECT EXISTS (SELECT 1 FROM redirects WHERE id = ?1 AND target IN (` + limitedHosts + `))`,
+	// A hostname answers for all its routes: every one of them has to be visible.
+	KindHost: `SELECT ?1 IN (` + limitedHosts + `) OR EXISTS (SELECT 1 FROM redirects WHERE hostname = ?1 AND target IN (` + limitedHosts + `))`,
+	// A rule for every app or database concerns projects they do not see.
+	KindAlertRule: `SELECT EXISTS (SELECT 1 FROM alert_rules WHERE id = ?1 AND target_id IN (
+		SELECT id FROM apps WHERE project_id IN (SELECT value FROM json_each(?2)) UNION
+		SELECT id FROM db_instances WHERE project_id IN (SELECT value FROM json_each(?2))))`,
+}
+
+// limitedHosts are the hostnames whose routes are all in the projects of ?2.
+const limitedHosts = `SELECT r.hostname FROM routes r JOIN apps a ON a.id = r.app_id GROUP BY r.hostname
+	HAVING MIN(a.project_id IN (SELECT value FROM json_each(?2))) = 1`
+
+// InProjects reports whether resources of this kind belong to a project, so that InOrg
+// answers for a member limited to some.
+func InProjects(kind string) bool { return inProjects[kind] != "" }
+
 // OrgOf is the organisation the resource of this kind and ID belongs to; ErrNotFound
 // when there is no such resource.
 func (s *Store) OrgOf(ctx context.Context, kind, resourceID string) (string, error) {
@@ -245,14 +335,25 @@ func (s *Store) OrgOf(ctx context.Context, kind, resourceID string) (string, err
 }
 
 // InOrg is nil when the resource exists in the organisation ctx is scoped to (or ctx is
-// the system's), ErrNotFound otherwise: for IDs a request names in its body, such as the
-// registry of a new app.
+// the system's) and, for a kind that lives in projects, in one ctx is limited to.
+// ErrNotFound otherwise: for IDs a request names, such as the registry of a new app.
 func (s *Store) InOrg(ctx context.Context, kind, resourceID string) error {
 	org, err := s.OrgOf(ctx, kind, resourceID)
 	if err != nil {
 		return err
 	}
 	if want := OrgFrom(ctx); want != "" && org != want {
+		return ErrNotFound
+	}
+	q, limit := inProjects[kind], limitFrom(ctx)
+	if q == "" || limit == "" {
+		return nil
+	}
+	var visible bool
+	if err := s.db.QueryRowContext(ctx, q, resourceID, limit).Scan(&visible); err != nil {
+		return err
+	}
+	if !visible {
 		return ErrNotFound
 	}
 	return nil

@@ -91,7 +91,8 @@ dokyr projects create                      # in a terminal: asks for the name an
 ```
 
 A project's name is unique on the panel; the panel's refusal (a taken name, a name too
-long) is printed as it comes. Every role can create a project.
+long) is printed as it comes. Every role but viewer can create a project, unless the
+user is limited to [some projects](users-and-roles.md#access-to-some-projects-only).
 
 ## Apps
 
@@ -140,7 +141,7 @@ dokyr apps delete web --yes        # no prompt, for scripts
 Deleting removes the app's containers, makes its addresses stop answering, and drops its
 settings, variables and deployment history. It cannot be undone. In a terminal the
 command shows what will go and asks you to type the app's name. In a script it refuses
-without `--yes`. A maintainer is refused by the panel: deleting takes an admin or the owner.
+without `--yes`. A maintainer is refused by the panel: deleting takes an admin or an owner.
 
 ## Deploy
 

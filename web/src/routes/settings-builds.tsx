@@ -5,6 +5,7 @@ import { Sheet, SheetActions } from '../components/sheet'
 import { Button, ErrorNote, Field, Panel, QueryState } from '../components/ui'
 import { api, buildSettingsQuery, type BuildLimits, type BuildSettings } from '../lib/api'
 import { useT } from '../lib/i18n'
+import { useCan } from '../lib/roles'
 
 function useDescribe() {
   const tb = useT().settingsBuilds
@@ -19,6 +20,7 @@ function useDescribe() {
 /** CPU and memory caps shared by Git builds, and how many run at once: the values in force, edited in a sheet. */
 export function BuildSettingsSection() {
   const settings = useQuery(buildSettingsQuery)
+  const can = useCan()
   const t = useT()
   const tb = t.settingsBuilds
   const describe = useDescribe()
@@ -26,7 +28,7 @@ export function BuildSettingsSection() {
   return (
     <Panel
       title={tb.title}
-      actions={settings.data && <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>{t.common.edit}</Button>}
+      actions={settings.data && can.share && <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>{t.common.edit}</Button>}
     >
       {!settings.data ? (
         <div className="p-4">

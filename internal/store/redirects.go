@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"panel/internal/id"
@@ -32,9 +33,11 @@ func scanRedirect(row scanner) (Redirect, error) {
 	return r, err
 }
 
-// ListRedirects lists every redirect, by hostname.
+// ListRedirects lists every redirect, by hostname. Limited to some projects, those that
+// lead to a hostname of these.
 func (s *Store) ListRedirects(ctx context.Context) ([]Redirect, error) {
-	rows, err := s.db.QueryContext(ctx, redirectSelect+` WHERE (? = '' OR org_id = ?) ORDER BY hostname`, inOrg(ctx)...)
+	rows, err := s.db.QueryContext(ctx, redirectSelect+` WHERE (? = '' OR org_id = ?)
+		AND (? = '' OR target IN (`+strings.ReplaceAll(limitedHosts, "?2", "NULLIF(?, '')")+`)) ORDER BY hostname`, inScope(ctx)...)
 	if err != nil {
 		return nil, err
 	}

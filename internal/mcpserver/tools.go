@@ -166,7 +166,7 @@ type apiRequest struct {
 // tools is the catalog, in the order a client lists them.
 var tools = []toolDef{
 	tool[noInput]{name: "whoami", title: "Who am I", kind: kindRead,
-		description: "The account this connection acts as, with its role (owner, admin or maintainer).",
+		description: "The account this connection acts as, with its role (owner, admin, maintainer or viewer) and whether it sees every project.",
 		build:       func(noInput) (Request, error) { return get("/api/auth/me") }},
 	tool[searchInput]{name: "search", title: "Search", kind: kindRead,
 		description: "Find projects, apps, databases and domains by name. Answers their IDs.",

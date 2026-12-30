@@ -49,7 +49,7 @@ func (s *Server) mcpHandler(api http.Handler) http.Handler {
 		if p == nil {
 			return mcpserver.Access{ReadOnly: true}
 		}
-		return mcpserver.Access{Admin: isAdmin(p.user), ReadOnly: p.readOnly}
+		return mcpserver.Access{Admin: isAdmin(p.user), ReadOnly: p.readOnly || isViewer(p.user)}
 	})
 	// The SDK's middleware puts the token info where the transport reads it; the token
 	// itself was already checked, so its verifier only hands the principal over.

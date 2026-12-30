@@ -354,16 +354,13 @@ func (s *Server) sendsKeyInClear(ctx context.Context, rawURL string) bool {
 	return false
 }
 
-// otherTeamsHost says why host is not this team's to route, "" when it is.
+// otherTeamsHost says why host is not the caller's to route, "" when it is.
 func (s *Server) otherTeamsHost(ctx context.Context, host string) string {
-	org, err := s.store.OrgOf(ctx, store.KindHost, host)
-	switch {
-	case errors.Is(err, store.ErrNotFound), err == nil && org == store.OrgFrom(ctx):
-		return ""
-	case err != nil:
+	problem, err := s.hostProblem(ctx, host)
+	if err != nil {
 		return "could not check who uses this hostname"
 	}
-	return "another team uses this domain"
+	return problem
 }
 
 func (s *Server) dokployRoute(r *http.Request, appID string, rt dokploy.Route) (status, msg string) {
@@ -424,6 +421,9 @@ func (s *Server) dokployRedirect(r *http.Request, rd dokploy.HostRedirect) (stat
 	}
 	if msg := s.otherTeamsHost(ctx, host); msg != "" {
 		return "skipped", msg
+	}
+	if store.ProjectLimited(ctx) && s.store.InOrg(ctx, store.KindHost, target) != nil {
+		return "skipped", "the target is not a domain of your projects"
 	}
 	if existing, err := s.store.HostRedirect(ctx, host); err == nil {
 		if existing.Target == target {

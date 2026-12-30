@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { gitSourcesQuery, registriesQuery, type App, type Cause } from '../lib/api'
 import { useT } from '../lib/i18n'
 import type { SettingsSection } from '../lib/app-sections'
+import { useCan } from '../lib/roles'
 
 /** Why something failed: in plain words when the server knows the cause, with the raw text
  *  under Details; else the raw text, as it came. */
@@ -26,7 +27,8 @@ const button = 'inline-flex h-9 items-center justify-center border border-line p
 /** The way to the place where a known cause is fixed; nothing when no page of the panel can. */
 export function FailureFix({ app, cause }: { app: App; cause?: Cause }) {
   const t = useT()
-  const code = cause?.code
+  const can = useCan()
+  const code = can.write ? cause?.code : undefined
   // A connection that exists is chosen in the app's settings; the first one is made on its own page.
   const git = useQuery({ ...gitSourcesQuery, enabled: code === 'git_private' })
   const registries = useQuery({ ...registriesQuery, enabled: code === 'image_access' || code === 'image_limit' })

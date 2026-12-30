@@ -64,6 +64,16 @@ func (s *Server) handleCreateRedirect(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "a domain cannot redirect to itself")
 		return
 	}
+	// Limited to some projects, a member would not see a redirect to anywhere else.
+	if store.ProjectLimited(r.Context()) {
+		if err := s.store.InOrg(r.Context(), store.KindHost, target); errors.Is(err, store.ErrNotFound) {
+			invalid(w, "the target must be a domain of the projects you have access to")
+			return
+		} else if err != nil {
+			s.internal(w, "check target", err)
+			return
+		}
+	}
 	if s.hostReserved(w, r, host) {
 		return
 	}

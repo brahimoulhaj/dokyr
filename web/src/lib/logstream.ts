@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { whileShown } from './shown'
 
 export type LogLine = {
   /** Position in this stream; a stable key that survives trimming. */
@@ -17,7 +18,7 @@ export const MAX_LINES = 5000
 /**
  * Follows a server-sent log stream. The browser reconnects by itself after a network
  * blip and the server resumes after the last line it delivered, so lines are neither
- * lost nor repeated. Lines are appended once per animation frame, not once per line.
+ * lost nor repeated. A hidden tab lets the stream go and picks it up the same way. Lines are appended once per animation frame, not once per line.
  */
 export function useLogStream(url: string | null) {
   const [lines, setLines] = useState<LogLine[]>([])
@@ -34,7 +35,9 @@ export function useLogStream(url: string | null) {
     }
     setState('connecting')
 
-    const source = new EventSource(url)
+    let source: EventSource | null = null
+    let last = '' // the id of the last line received
+    let done = false
     let pending: LogLine[] = []
     let frame = 0
     let n = 0
@@ -48,24 +51,32 @@ export function useLogStream(url: string | null) {
       })
     }
 
-    source.onopen = () => setState('live')
-    source.addEventListener('log', (e) => {
-      const data = JSON.parse((e as MessageEvent<string>).data) as Omit<LogLine, 'n'>
-      pending.push({ ...data, n: n++ })
-      // A hidden tab gets no animation frames; keep the backlog bounded until it is shown again.
-      if (pending.length > MAX_LINES) pending = pending.slice(pending.length - MAX_LINES)
-      if (!frame) frame = requestAnimationFrame(flush)
-    })
-    source.addEventListener('end', (e) => {
-      setEnd(JSON.parse((e as MessageEvent<string>).data) as Record<string, string>)
-      setState('ended')
-      source.close() // otherwise the browser would reconnect and replay the stream
-    })
-    // CLOSED means the server refused (signed out, no container); otherwise it is retrying.
-    source.onerror = () => setState(source.readyState === EventSource.CLOSED ? 'error' : 'connecting')
+    const open = () => {
+      if (done) return
+      const stream = new EventSource(last ? `${url}${url.includes('?') ? '&' : '?'}after=${encodeURIComponent(last)}` : url)
+      source = stream
+      stream.onopen = () => setState('live')
+      stream.addEventListener('log', (e) => {
+        const { data, lastEventId } = e as MessageEvent<string>
+        last = lastEventId
+        pending.push({ ...(JSON.parse(data) as Omit<LogLine, 'n'>), n: n++ })
+        // A hidden tab gets no animation frames; keep the backlog bounded until it is shown again.
+        if (pending.length > MAX_LINES) pending = pending.slice(pending.length - MAX_LINES)
+        if (!frame) frame = requestAnimationFrame(flush)
+      })
+      stream.addEventListener('end', (e) => {
+        done = true
+        setEnd(JSON.parse((e as MessageEvent<string>).data) as Record<string, string>)
+        setState('ended')
+        stream.close() // otherwise the browser would reconnect and replay the stream
+      })
+      // CLOSED means the server refused (signed out, no container); otherwise it is retrying.
+      stream.onerror = () => setState(stream.readyState === EventSource.CLOSED ? 'error' : 'connecting')
+    }
+    const stop = whileShown(open, () => source?.close())
 
     return () => {
-      source.close()
+      stop()
       if (frame) cancelAnimationFrame(frame)
     }
   }, [url, attempt])

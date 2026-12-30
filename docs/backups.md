@@ -14,12 +14,29 @@ Three things hold state on a Dokyr server, and each is backed up differently:
 The database file is useless without `secret.key`: every stored secret (tokens,
 passwords, environment values) is encrypted with it. A panel backup always carries both.
 
+## The Backup page
+
+**Backup** in the menu lists everything the panel can back up, with its last result: the
+panel itself, every database server and every named volume of your apps. "Not backed up"
+marks what has no backup to restore from, and a failed backup shows why it failed. From
+there, back up anything now, or give a database server a schedule. Older backups, and
+restoring one, are on the page of the database server or app: click its name.
+
+Backups go to an S3 bucket: AWS S3, Cloudflare R2, Backblaze B2 or any S3-compatible
+service. When none is connected, the form that needs one asks for it: endpoint, bucket,
+access key and secret key are enough for most services. Settings → Storage lists the
+connections. Prefer a bucket outside the server; the object storage runs on the same disk
+as the panel and does not survive losing it.
+
+Schedules are in UTC. The panel shows the time on your own clock next to it.
+
+Maintainers can open the page too, from the search (⌘K) or from "All backups" on a
+database server or an app. They see its databases and volumes, not the panel's own backup.
+Viewers see the same and cannot start one.
+
 ## Panel backup
 
-On the **Backup** page (owner and admins). It needs an S3 connection first
-(Settings → Storage): AWS S3, Cloudflare R2, Backblaze B2 or any S3-compatible service.
-Prefer a bucket outside the server; the object storage runs on the same disk as the
-panel and does not survive losing it.
+On the **Backup** page, for owners and admins.
 
 - **Passphrase**: at least 12 characters. Every backup is encrypted with it before it
   leaves the server, so the bucket holds nothing readable. Keep it somewhere safe outside
@@ -29,8 +46,8 @@ panel and does not survive losing it.
   five-field cron expression. Times are UTC. A slot missed while the panel was stopped
   runs once at the next start.
 - **Backups to keep**: older ones are deleted from storage after each successful backup.
-- **Back up now** runs one at once. The list shows what is in storage, with a download
-  for each file.
+- **Back up now** runs one at once. **Backups in storage** opens the list of files, each
+  with a download.
 
 Files are named `dokyr-<UTC time>.tar.gz.age` and sit in the `panel-backups` folder of the
 storage connection. A failed backup raises the `backup.failed` alert when a notification

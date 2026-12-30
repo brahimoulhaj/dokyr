@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"slices"
 )
 
 var vpcName = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
@@ -55,10 +56,14 @@ func vpcKey(org, vpc string) string {
 	return fmt.Sprintf("V%X", hash[:16])
 }
 
+// VPCs lists the named networks of the organisation's apps and databases, by name.
 func (s *Store) VPCs(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND vpc<>''
- UNION SELECT pending_vpc AS vpc FROM apps JOIN projects ON projects.id=apps.project_id WHERE org_id=? AND pending_vpc NOT IN ('','@project')
- UNION SELECT vpc FROM db_instances JOIN projects ON projects.id=db_instances.project_id WHERE org_id=? AND vpc<>'' ORDER BY vpc`, ownerOrg(ctx), ownerOrg(ctx), ownerOrg(ctx))
+	org, limit := ownerOrg(ctx), limitFrom(ctx)
+	args := []any{org, org, limit, limit}
+	rows, err := s.db.QueryContext(ctx, `SELECT vpc FROM apps JOIN projects p ON p.id=apps.project_id WHERE `+projectScope+` AND vpc<>''
+ UNION SELECT pending_vpc AS vpc FROM apps JOIN projects p ON p.id=apps.project_id WHERE `+projectScope+` AND pending_vpc NOT IN ('','@project')
+ UNION SELECT vpc FROM db_instances JOIN projects p ON p.id=db_instances.project_id WHERE `+projectScope+` AND vpc<>'' ORDER BY vpc`,
+		slices.Concat(args, args, args)...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +90,34 @@ func (s *Store) PeerScope(ctx context.Context, project string) (context.Context,
 		return nil, ErrNotFound
 	}
 	return WithOrg(ctx, org), nil
+}
+
+// VPCHidden reports whether apps or databases are on the named network and none of them is
+// in a project ctx is limited to: joining it would reach what the member cannot see.
+func (s *Store) VPCHidden(ctx context.Context, name string) (bool, error) {
+	if !ProjectLimited(ctx) {
+		return false, nil
+	}
+	visible, err := s.VPCs(ctx)
+	if err != nil || slices.Contains(visible, name) {
+		return false, err
+	}
+	all, err := s.VPCs(WithOrg(ctx, ownerOrg(ctx)))
+	return slices.Contains(all, name), err
+}
+
+// VolumeHidden reports whether an app of a project ctx is not limited to mounts the named
+// volume.
+func (s *Store) VolumeHidden(ctx context.Context, volume string) (bool, error) {
+	limit := limitFrom(ctx)
+	if limit == "" {
+		return false, nil
+	}
+	var hidden bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps a, json_each(a.mounts) m
+		WHERE json_extract(m.value, '$.type') = 'volume' AND json_extract(m.value, '$.source') = ?
+		AND a.project_id NOT IN (SELECT value FROM json_each(?)))`, volume, limit).Scan(&hidden)
+	return hidden, err
 }
 
 func SameNetwork(project string, vpc *string, otherProject string, other *string) bool {

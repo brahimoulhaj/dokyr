@@ -101,9 +101,9 @@ function UpdatesBody({ u }: { u: Updates }) {
 
           </p>
         </div>
-        <Button variant="ghost" type="button" disabled={busy || check.isPending} onClick={() => check.mutate()}>
+        {can.share && <Button variant="ghost" type="button" disabled={busy || check.isPending} onClick={() => check.mutate()}>
           {check.isPending || u.status === 'checking' ? t.settingsUpdates.checking : t.settingsUpdates.checkNow}
-        </Button>
+        </Button>}
       </div>
 
       {u.error && (

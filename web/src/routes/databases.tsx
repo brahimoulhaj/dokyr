@@ -13,6 +13,7 @@ import { timeAgo } from '../lib/format'
 import { databasesQuery, engineLabel, enginesQuery, userMaxLength, versionLabel, type DatabaseAccepted, type DatabaseInstance } from '../lib/databases'
 import { submitDatabaseOperation } from '../lib/database-operations'
 import { useT } from '../lib/i18n'
+import { useCan } from '../lib/roles'
 
 export function DatabaseStatus({ value }: { value: string }) {
   const t = useT().databases
@@ -25,9 +26,10 @@ export function DatabasesPage() {
   const t = useT()
   const dbs = useQuery(databasesQuery)
   const projects = useQuery(projectsQuery)
+  const can = useCan()
   const [creating, setCreating] = useState(false)
   return <div className="space-y-6">
-    <PageHeader title={t.databases.title} subtitle={t.databases.subtitle} actions={<Button onClick={() => setCreating(true)}>{t.databases.add}</Button>} />
+    <PageHeader title={t.databases.title} subtitle={t.databases.subtitle} actions={can.write && <Button onClick={() => setCreating(true)}>{t.databases.add}</Button>} />
     <Sheet open={creating} onOpenChange={setCreating} title={t.databases.add}>
       {creating && <NewDatabase onDone={() => setCreating(false)} />}
     </Sheet>

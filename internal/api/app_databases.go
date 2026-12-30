@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -46,6 +47,21 @@ func (s *Server) handleAppDatabases(w http.ResponseWriter, r *http.Request) {
 	list, err := s.databases.AccessFrom(r.Context(), a)
 	if s.databaseError(w, err) {
 		return
+	}
+	// Limited to some projects: their databases, and those every project may use.
+	if store.ProjectLimited(r.Context()) {
+		visible := []database.AppAccess{}
+		for _, d := range list {
+			err := s.store.InOrg(r.Context(), store.KindDatabase, d.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.internal(w, "database access", err)
+				return
+			}
+			if err == nil || d.Shared {
+				visible = append(visible, d)
+			}
+		}
+		list = visible
 	}
 	writeJSON(w, http.StatusOK, mapSlice(list, func(d database.AppAccess) appDatabaseJSON {
 		return appDatabaseJSON{ID: d.ID, Name: d.Name, ProjectID: d.ProjectID, Engine: d.Engine, Version: d.Version, DatabaseName: d.DatabaseName,

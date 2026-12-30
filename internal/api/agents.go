@@ -99,7 +99,7 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]agentJSON, 0, len(list))
 	for _, a := range list {
-		out = append(out, s.agentJSON(r.Context(), a))
+		out = append(out, agentFor(userFrom(r.Context()), s.agentJSON(r.Context(), a)))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -109,7 +109,7 @@ func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) {
 	if s.storeError(w, "get agent", err, "") {
 		return
 	}
-	writeJSON(w, http.StatusOK, s.agentJSON(r.Context(), a))
+	writeJSON(w, http.StatusOK, agentFor(userFrom(r.Context()), s.agentJSON(r.Context(), a)))
 }
 
 func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {

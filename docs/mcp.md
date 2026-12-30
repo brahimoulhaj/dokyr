@@ -13,7 +13,8 @@ The endpoint is `https://<panel-domain>/mcp` (Streamable HTTP, stateless). API t
 
 Exactly what its user may do with an [API token](api.md), no more:
 
-- **The role applies.** A maintainer's agent cannot delete; an admin's can. A role change
+- **The role applies.** A maintainer's agent cannot delete; an admin's can; a viewer's only
+  reads. An agent of a member limited to some projects sees only these. A role change
   or a removed user applies to the agent's next request.
 - **Browser-only stays browser-only.** Endpoints that need a signed-in browser session
   answer `session_required`: API tokens, users and invites, the host terminal, cron jobs,
@@ -116,7 +117,8 @@ forbidden: …`), which the agent reads and can explain.
 ## Security notes
 
 - An agent acts with your role. Prefer **read only** for an agent that only needs to
-  look, and a maintainer account for one that must not delete.
+  look, a maintainer account for one that must not delete, and an account limited to
+  [some projects](users-and-roles.md#access-to-some-projects-only) for one that has no business in the others.
 - What an agent reads (logs, variables that are not secret, deployment output) goes to
   the AI provider behind it.
 - `/mcp` refuses an `Origin` other than the panel's own or a local development tool.

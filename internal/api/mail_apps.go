@@ -174,6 +174,9 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 	if cl == nil {
 		return
 	}
+	if !s.ownAddress(w, r, app.ID, d.ID, in.LocalPart) {
+		return
+	}
 	acc, made, ok := s.sendingAccount(w, ctx, cl, d, in.LocalPart, app.Name, app.ID)
 	if !ok {
 		return
@@ -222,6 +225,33 @@ func (s *Server) handleConnectAppMail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "app.connect_mail", "app", app.ID, app.Name, acc.Address)
 	writeJSON(w, http.StatusOK, appMailJSON{Connected: true, Account: &acc, Variables: smtpVars})
+}
+
+// ownAddress answers 403 and reports false when the caller, limited to some projects,
+// picked an address that is already someone's: the app password would open that mailbox.
+// The one the app sends as now is fine.
+func (s *Server) ownAddress(w http.ResponseWriter, r *http.Request, appID, domainID, localPart string) bool {
+	ctx := r.Context()
+	if !store.ProjectLimited(ctx) {
+		return true
+	}
+	accounts, err := s.store.ListMailAccounts(ctx, domainID)
+	if err != nil {
+		s.internal(w, "list mailboxes", err)
+		return false
+	}
+	link, err := s.store.GetMailAppLink(ctx, appID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.internal(w, "app mail", err)
+		return false
+	}
+	for _, a := range accounts {
+		if a.LocalPart == localPart && a.ID != link.AccountID {
+			writeError(w, http.StatusForbidden, "forbidden", "this address is already in use; choose another one, or ask an admin")
+			return false
+		}
+	}
+	return true
 }
 
 // sendingAccount is the mailbox local_part on the domain that an app sends as: an

@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type CSSProperties } from 'react'
 
+// muted is body text: 4.5:1 at least on bg, surface and raised.
 // Every theme fills the same tokens that styles.css declares in @theme, so components never
 // know which theme is on. Applying one sets the variables inline on <html>; a preview sets
 // them on its own box, and everything inside it re-themes through the cascade.
@@ -53,7 +54,7 @@ export const themes: Theme[] = [
     mode: 'dark',
     tokens: {
       bg: '#16161e', surface: '#1a1b26', raised: '#24283b', line: '#292e42', 'line-strong': '#414868',
-      fg: '#c0caf5', muted: '#737aa2', accent: '#7aa2f7', 'accent-fg': '#16161e', danger: '#f7768e', warn: '#e0af68',
+      fg: '#c0caf5', muted: '#868eb7', accent: '#7aa2f7', 'accent-fg': '#16161e', danger: '#f7768e', warn: '#e0af68',
     },
   },
   {
@@ -71,7 +72,7 @@ export const themes: Theme[] = [
     mode: 'light',
     tokens: {
       bg: '#e6e9ef', surface: '#eff1f5', raised: '#dce0e8', line: '#ccd0da', 'line-strong': '#acb0be',
-      fg: '#4c4f69', muted: '#6c6f85', accent: '#8839ef', 'accent-fg': '#eff1f5', danger: '#d20f39', warn: '#b86e00',
+      fg: '#4c4f69', muted: '#5e6179', accent: '#8839ef', 'accent-fg': '#eff1f5', danger: '#d20f39', warn: '#b86e00',
     },
   },
   {
@@ -80,7 +81,7 @@ export const themes: Theme[] = [
     mode: 'dark',
     tokens: {
       bg: '#232a2e', surface: '#2d353b', raised: '#343f44', line: '#3d484d', 'line-strong': '#475258',
-      fg: '#d3c6aa', muted: '#859289', accent: '#a7c080', 'accent-fg': '#2d353b', danger: '#e67e80', warn: '#dbbc7f',
+      fg: '#d3c6aa', muted: '#a9aa98', accent: '#a7c080', 'accent-fg': '#2d353b', danger: '#e67e80', warn: '#dbbc7f',
     },
   },
   {
@@ -98,7 +99,7 @@ export const themes: Theme[] = [
     mode: 'dark',
     tokens: {
       bg: '#242933', surface: '#2e3440', raised: '#353c4a', line: '#3b4252', 'line-strong': '#4c566a',
-      fg: '#eceff4', muted: '#8f9bb3', accent: '#88c0d0', 'accent-fg': '#2e3440', danger: '#bf616a', warn: '#ebcb8b',
+      fg: '#eceff4', muted: '#9ca7bc', accent: '#88c0d0', 'accent-fg': '#2e3440', danger: '#bf616a', warn: '#ebcb8b',
     },
   },
   {
@@ -116,7 +117,7 @@ export const themes: Theme[] = [
     mode: 'dark',
     tokens: {
       bg: '#16161d', surface: '#1f1f28', raised: '#2a2a37', line: '#363646', 'line-strong': '#54546d',
-      fg: '#dcd7ba', muted: '#727169', accent: '#7e9cd8', 'accent-fg': '#1f1f28', danger: '#e46876', warn: '#ff9e3b',
+      fg: '#dcd7ba', muted: '#959384', accent: '#7e9cd8', 'accent-fg': '#1f1f28', danger: '#e46876', warn: '#ff9e3b',
     },
   },
   {
@@ -125,7 +126,7 @@ export const themes: Theme[] = [
     mode: 'light',
     tokens: {
       bg: '#f2f0e5', surface: '#fffcf0', raised: '#e6e4d9', line: '#dad8ce', 'line-strong': '#b7b5ac',
-      fg: '#100f0f', muted: '#6f6e69', accent: '#24837b', 'accent-fg': '#fffcf0', danger: '#af3029', warn: '#ad8301',
+      fg: '#100f0f', muted: '#666561', accent: '#24837b', 'accent-fg': '#fffcf0', danger: '#af3029', warn: '#ad8301',
     },
   },
 ]

@@ -85,6 +85,7 @@ export function UpdateCheck({ updates }: { updates?: Updates }) {
   })
 
   const busy = check.isPending || (!!updates && updates.status !== 'idle')
+  if (!can.share) return null
   return (
     <button
       type="button"

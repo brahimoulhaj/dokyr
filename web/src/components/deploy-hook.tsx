@@ -134,7 +134,7 @@ export function PushDeployPanel({ app }: { app: App }) {
             placeholder={'services/api/\npackages/shared\n!**/*.md'}
             value={text}
             onChange={(e) => setDraft(e.target.value)}
-            className="block w-full border border-line bg-bg px-3 py-2 font-mono text-xs text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+            className="block w-full border border-line bg-bg px-3 py-2 font-mono text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
           />
           <p className="text-xs text-muted">{th.watchPathsHint}</p>
           {save.error && <ErrorNote>{save.error.message}</ErrorNote>}

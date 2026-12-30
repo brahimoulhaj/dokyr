@@ -10,6 +10,7 @@ import { useT } from '../lib/i18n'
 import { DatabaseSelect } from '../routes/databases'
 import { Sheet, SheetActions } from './sheet'
 import { Badge, Button, ErrorNote, Field, QueryState } from './ui'
+import { useCan } from '../lib/roles'
 
 /** The copies already made of a database, and how each one ended. */
 export function DatabaseCopies({ copies }: { copies: DatabaseCopyOffer['copies'] }) {
@@ -95,7 +96,8 @@ export function DatabaseCopyForm({ offer, source, intro, snapshot, next, project
 export function MoveToDatabases({ app, className }: { app: App; className?: string }) {
   const t = useT().databases
   const [open, setOpen] = useState(false)
-  if (!app.database) return null
+  const can = useCan()
+  if (!app.database || !can.write) return null
   return <>
     <Button type="button" variant="ghost" className={className} onClick={() => setOpen(true)} aria-label={`${t.moveApp}: ${app.name}`}>{t.moveApp}</Button>
     <Sheet open={open} onOpenChange={setOpen} title={t.moveAppTitle(app.name)}>

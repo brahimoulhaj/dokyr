@@ -35,7 +35,7 @@ export function RegistryPage() {
           !empty &&
           !loading && (
             <>
-              <Button variant="ghost" onClick={() => setSheet('external')}>{tr.addExternal}</Button>
+              {can.share && <Button variant="ghost" onClick={() => setSheet('external')}>{tr.addExternal}</Button>}
               {canEnable && <Button onClick={() => setSheet('builtin')}>{tr.enableBuiltin}</Button>}
             </>
           )
@@ -65,6 +65,7 @@ export function RegistryPage() {
 /** No registry at all: say what each kind is for, and offer both. */
 function EmptyRegistries({ canEnable, onPick }: { canEnable: boolean; onPick: (k: SheetKind) => void }) {
   const tr = useT().registries
+  const can = useCan()
   return (
     <section className="relative overflow-hidden border border-dashed border-line-strong bg-surface px-6 py-14 text-center">
       {/* A faint stack of image layers, the registry's subject. */}
@@ -73,11 +74,11 @@ function EmptyRegistries({ canEnable, onPick }: { canEnable: boolean; onPick: (k
         <span className="h-2 w-20 border border-line-strong" />
         <span className="h-2 w-24 border border-accent/70 bg-accent/10" />
       </div>
-      <p className="font-pixel text-sm uppercase">{tr.none}</p>
+      <p className="text-sm font-medium">{tr.none}</p>
       <p className="mx-auto mt-3 max-w-md text-sm text-muted">{tr.noneHint}</p>
       <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
         {canEnable && <Button onClick={() => onPick('builtin')}>{tr.enableBuiltin}</Button>}
-        <Button variant="ghost" onClick={() => onPick('external')}>{tr.addExternal}</Button>
+        {can.share && <Button variant="ghost" onClick={() => onPick('external')}>{tr.addExternal}</Button>}
       </div>
     </section>
   )

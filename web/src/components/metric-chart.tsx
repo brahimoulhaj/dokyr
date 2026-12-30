@@ -45,8 +45,8 @@ export default function MetricChart({ data, title, format, axis, lines, peak, li
         <LineChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--color-line)" strokeDasharray="3 4" vertical={false} />
           <XAxis dataKey="ts" type="number" domain={[from, to]} ticks={ticks} tickFormatter={(v: number) => time(v)} interval="preserveStartEnd"
-            stroke="var(--color-line)" tick={{ fill: 'var(--color-muted)', fontSize: 10 }} tickLine={false} />
-          <YAxis tickFormatter={(v: number) => (axis ?? format)(v)} width={80} stroke="var(--color-line)" tick={{ fill: 'var(--color-muted)', fontSize: 10 }}
+            stroke="var(--color-line)" tick={{ fill: 'var(--color-muted)', fontSize: 12 }} tickLine={false} />
+          <YAxis tickFormatter={(v: number) => (axis ?? format)(v)} width={80} stroke="var(--color-line)" tick={{ fill: 'var(--color-muted)', fontSize: 12 }}
             tickLine={false} axisLine={false} tickCount={4} domain={[0, 'auto']} allowDecimals />
           {showLimit && <ReferenceLine y={limit} stroke="var(--color-danger)" strokeDasharray="4 4" ifOverflow="extendDomain" />}
           <Tooltip isAnimationActive={false} cursor={{ stroke: 'var(--color-muted)', strokeDasharray: '2 3' }}
