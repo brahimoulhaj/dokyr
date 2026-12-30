@@ -15,6 +15,48 @@ export type Release = {
 
 export const changelog: Release[] = [
   {
+    version: '0.68.0',
+    date: '2026-12-30',
+    changes: {
+      en: [
+        'Several owners: an owner can make another member an owner too. Nobody but the original owner can change or remove the original owner’s account, or hand the panel over.',
+        'New Viewer role: sees apps, logs, metrics and settings, and cannot change anything, open a terminal or read secrets.',
+        'Maintainers and viewers can be limited to the projects you choose, when you invite them or later under Settings → Users → Role and projects.',
+        'Someone removed after handing over the panel no longer keeps an owner’s access, and maintainers can remove a project from their favorites again.',
+        'The Backup page lists the panel, every database server and every app volume, each with its last result and a warning when it is not backed up. You can back up and add an S3 connection from there, and times are also shown on your own clock.',
+        'Easier to read and to use on a phone: larger text, stronger contrast in several themes, one button for the full menu, and a title for each browser tab.',
+        'Pages open faster, since each one downloads only what it needs, and many open tabs no longer slow the panel down.',
+      ],
+      fr: [
+        'Plusieurs propriétaires : un propriétaire peut rendre un autre membre propriétaire. Seul le propriétaire d’origine peut modifier ou retirer son propre compte et céder le panneau.',
+        'Nouveau rôle Lecteur : il voit les applications, les journaux, les métriques et les paramètres, sans pouvoir rien modifier, ouvrir un terminal ni lire les secrets.',
+        'Les mainteneurs et les lecteurs peuvent être limités aux projets que vous choisissez, à l’invitation ou plus tard dans Paramètres → Utilisateurs → Rôle et projets.',
+        'Une personne retirée après avoir cédé le panneau ne garde plus l’accès d’un propriétaire, et les mainteneurs peuvent de nouveau retirer un projet de leurs favoris.',
+        'La page Sauvegarde liste le panneau, chaque serveur de base de données et chaque volume d’application, avec le dernier résultat et un avertissement quand rien n’est sauvegardé. Vous pouvez y lancer une sauvegarde et ajouter une connexion S3, et les heures s’affichent aussi à votre horloge.',
+        'Plus facile à lire et à utiliser sur téléphone : texte plus grand, contraste renforcé dans plusieurs thèmes, un seul bouton pour tout le menu et un titre pour chaque onglet du navigateur.',
+        'Les pages s’ouvrent plus vite, car chacune ne télécharge que ce qu’il lui faut, et de nombreux onglets ouverts ne ralentissent plus le panneau.',
+      ],
+      ar: [
+        'عدة مالكين: يستطيع المالك أن يجعل عضوًا آخر مالكًا أيضًا. ولا يستطيع أحد غير المالك الأصلي تعديل حسابه أو إزالته أو تسليم اللوحة.',
+        'دور جديد «مشاهد»: يرى التطبيقات والسجلات والمقاييس والإعدادات، ولا يستطيع تغيير أي شيء أو فتح طرفية أو قراءة الأسرار.',
+        'يمكن قصر مشرفي الصيانة والمشاهدين على المشاريع التي تختارها، عند الدعوة أو لاحقًا من الإعدادات ← المستخدمون ← الدور والمشاريع.',
+        'من أُزيل بعد تسليم اللوحة لم يعد يحتفظ بصلاحيات المالك، وعاد بإمكان مشرفي الصيانة إزالة مشروع من المفضلة.',
+        'تعرض صفحة النسخ الاحتياطي اللوحة وكل خادم قاعدة بيانات وكل وحدة تخزين لتطبيق، مع آخر نتيجة وتحذير عند عدم وجود نسخة. ويمكنك منها النسخ الآن وإضافة اتصال S3، وتظهر الأوقات بتوقيتك أيضًا.',
+        'أسهل في القراءة والاستخدام على الهاتف: نص أكبر، وتباين أقوى في عدة سمات، وزر واحد للقائمة كاملة، وعنوان لكل تبويب في المتصفح.',
+        'تُفتح الصفحات أسرع لأن كل صفحة تنزّل ما تحتاجه فقط، ولم تعد كثرة التبويبات المفتوحة تبطئ اللوحة.',
+      ],
+      es: [
+        'Varios propietarios: un propietario puede hacer propietario a otro miembro. Solo el propietario original puede cambiar o quitar su propia cuenta y ceder el panel.',
+        'Nuevo rol Lector: ve las apps, los registros, las métricas y los ajustes, y no puede cambiar nada, abrir un terminal ni leer secretos.',
+        'Los mantenedores y los lectores se pueden limitar a los proyectos que elijas, al invitarlos o después en Ajustes → Usuarios → Rol y proyectos.',
+        'Quien se quitó después de ceder el panel ya no conserva el acceso de propietario, y los mantenedores pueden volver a quitar un proyecto de sus favoritos.',
+        'La página de copias de seguridad muestra el panel, cada servidor de base de datos y cada volumen de app, con el último resultado y un aviso cuando no hay copia. Desde ahí puedes hacer una copia y añadir una conexión S3, y las horas se muestran también en tu reloj.',
+        'Más fácil de leer y de usar en el teléfono: texto más grande, más contraste en varios temas, un solo botón para todo el menú y un título para cada pestaña del navegador.',
+        'Las páginas se abren más rápido, porque cada una descarga solo lo que necesita, y tener muchas pestañas abiertas ya no ralentiza el panel.',
+      ],
+    },
+  },
+  {
     version: '0.67.0',
     date: '2026-12-29',
     changes: {
